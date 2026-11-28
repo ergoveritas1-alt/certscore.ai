@@ -69,6 +69,7 @@ export const apiV2Routes = [
   ["GET", "/api/v2/scans/{scanId}/findings", "List already-projected public findings for a scan."],
   ["GET", "/api/v2/scans/{scanId}/findings/{findingId}", "Retrieve one public-safe finding and capped evidence summary."],
   ["GET", "/api/v2/scans/{scanId}/pulse", "Retrieve the Pulse projection wrapper for a completed public scan."],
+  ["GET", "/api/v2/scans/{scanId}/report-document", "Download the GDPR/ePrivacy or CCPA/CPRA report as PDF or DOCX. Requires advanced workspace access."],
   ["GET", "/api/v2/scans/{scanId}/report-evidence", "Retrieve retained report evidence with pagination or a tracking workpaper."],
   ["GET", "/api/v2/scans/{scanId}/report-evidence/form-snapshot", "Download a retained, verified form screenshot with the same API read credential."],
   ["GET", "/api/v2/scans/{scanId}/pre-consent-cookies-trackers", "Retrieve Pre-consent Cookies & Trackers report table data as public-safe JSON."],
