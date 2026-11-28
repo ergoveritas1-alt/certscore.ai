@@ -71,7 +71,7 @@ export async function GET(request: Request, context: { params: Promise<{ scanId:
 
     const status = await getOrganizationScanStatusProjection({ scanId, organizationId });
     if (!status?.reportReady) return fail(404, "not_found", "A completed report is unavailable in this workspace.");
-    const record = await loadPersistedScanReportProjection({ scanId, organizationId, generation: status.reportGeneration });
+    const record = await loadPersistedScanReportProjection({ bypassCache: true, scanId, organizationId, generation: status.reportGeneration });
     if (!record || record.scan.status !== "completed") return fail(404, "not_found", "A completed report is unavailable in this workspace.");
     const fullSite = record.scan.scanConfigJson?.fullSite === true ? await loadFullSiteExport(scanId) : undefined;
     if (record.scan.scanConfigJson?.fullSite === true && (!fullSite || ["waiting_homepage", "running"].includes(fullSite.summary.state.status))) {

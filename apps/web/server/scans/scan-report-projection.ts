@@ -137,6 +137,7 @@ function projectionFromPersistedRow(row: PersistedScanReportProjectionRow): Scan
       ...(projection.snapshot ?? {}),
       report_projection_computed_at: row.report_projection_computed_at,
       report_projection_source_hash: row.report_projection_source_hash,
+      report_projection_payload_sha256: row.report_projection_payload_sha256,
       report_projection_status: row.report_projection_status,
       report_projection_version: row.report_projection_version
     }
@@ -211,11 +212,12 @@ function primeCompletedReportProjectionCache(input: {
  * unrestricted platform-admin/public scope.
  */
 export async function loadPersistedScanReportProjection(input: {
+  bypassCache?: boolean;
   generation?: string | null;
   organizationId?: string | null;
   scanId: string;
 }) {
-  const cached = getCachedCompletedReportProjection(input);
+  const cached = input.bypassCache ? null : getCachedCompletedReportProjection(input);
   if (cached) {
     // Immutable report bytes may be cached; live publication failure may not.
     const live = await queryOne<{ publication_request_status: string | null }>(
