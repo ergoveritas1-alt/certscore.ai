@@ -72,7 +72,12 @@ test("full-site forms replace the passive homepage inventory and retain the afte
   const page = { ...later[0]!, id: "additional-page:collection_form_0", capturePhase: undefined, form: { ...later[0]!.form, pageUrl: "https://example.test/contact" } };
   const inventory = projectReportFormInventory(scan, scan.canonicalReportProjection!, { rows: [page], limitedPages: 1, pagesWithoutInventory: 0 });
   assert.equal(inventory.scope, "full_site"); assert.equal(inventory.rows.length, 3); assert.equal(inventory.passiveObserved, 1); assert.equal(inventory.passiveLimited, true);
-  const report = buildCanonicalReportExport(scan, { score: { value: 80 }, collectionSurfaces: { rows: [page], limitedPages: 1, pagesWithoutInventory: 0 } } as never)!;
+  const report = buildCanonicalReportExport(scan, {
+    summary: { counts: { completed: 1, partial: 1 } },
+    score: { value: 80, scoredPages: 2, limitedPages: 1 },
+    collectionSurfaces: { rows: [page], limitedPages: 1, pagesWithoutInventory: 0 },
+  } as never)!;
+  assert.equal(report.scan.pagesScanned, 2);
   assert.equal(reportFormInventory(report).totalForms, 3);
   assert.equal(reportFormInventory(report).initialForms, 1);
   assert.equal(reportFormInventory(report).afterAcceptForms, 2);

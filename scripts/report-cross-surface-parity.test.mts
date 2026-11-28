@@ -220,7 +220,9 @@ test("web, PDF/Word content, API, SDK and both MCP profiles retain identical for
         assert.equal(url.searchParams.get("reviewFocus"), focus);
         const section = url.searchParams.get("section") as "forms" | "tracking" | "policy" | null;
         const selected = section ? selectReportEvidenceSection(view as unknown as Record<string, unknown>, section).report : view;
-        return Response.json(buildReportEvidencePage({ scanId, report: buildReportDisplayExport(selected as unknown as Record<string, unknown>), section: section ?? undefined, reviewFocus: focus, cursor: url.searchParams.get("cursor") }));
+        const displayed = buildReportDisplayExport(selected as unknown as Record<string, unknown>);
+        if (url.searchParams.get("format") === "download") return Response.json(displayed);
+        return Response.json(buildReportEvidencePage({ scanId, report: displayed, section: section ?? undefined, reviewFocus: focus, cursor: url.searchParams.get("cursor") }));
       };
       const sdk = new CertScoreClient({ apiKey: "owned-fixture", baseUrl: "https://certscore.ai" });
       assert.deepEqual(await sdk.getScanResource(scanId), resource);

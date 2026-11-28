@@ -15,7 +15,7 @@ test("actual evidence route preserves framework in pages/downloads and rejects c
     export: "export function buildCanonicalReportExport(){throw Error('Unexpected tracking export');}",
     workpaper: "export function buildTrackingWorkpaper(){throw Error('Unexpected workpaper');} export function renderTrackingWorkpaperCsv(){throw Error('Unexpected CSV');}",
     ticket: "export function issueReportDownloadTicket(){throw Error('Unexpected ticket');} export function verifyReportDownloadTicket(){return null;}",
-    fullsite: "export async function loadFullSiteReport(){throw Error('Unexpected full-site read');}",
+    fullsite: "export async function loadFullSiteReport(){throw Error('Unexpected full-site read');} export async function loadFullSiteReportPreview(){throw Error('Unexpected full-site preview read');}",
     access: "import {state} from 'test-state'; export class ReportEvidenceAccessError extends Error{} export async function loadAuthorizedReportEvidence(){return state.record;}",
     resource: "export function deriveApiV2GpcResponse(){return null;} export function deriveApiV2PostAcceptObservation(){return null;} export function deriveApiV2PostRefusalObservation(){return null;} export const API_V2_SCAN_ID_PATTERN=/^[a-f0-9-]{36}$/; export function apiV2JsonResponse({body,status,headers}){return Response.json(body,{status,headers});} export function buildApiV2Error(value){return value;}",
     keys: "export function parseBearerToken(){return 'owned';} export async function validateCertScoreBearerToken(){throw Error('Unexpected credential lookup');}",
