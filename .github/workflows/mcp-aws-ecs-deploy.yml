@@ -59,9 +59,9 @@ concurrency:
 
 jobs:
   deploy-mcp-aws:
-    if: github.event_name != 'push' || vars.AWS_STAGED_COUPLED_RELEASES != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 75
+    if: github.event_name != 'push' || vars.AWS_STAGED_COUPLED_RELEASES != 'true'
     permissions:
       actions: read
       contents: read

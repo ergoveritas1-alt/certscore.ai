@@ -597,7 +597,8 @@ const TARGETS: Target[] = [
           "scripts/assert-forward-web-deploy.test.ts",
           "scripts/deploy-latency.test.ts",
           "scripts/lib/deployment-consumer-barrier.test.ts",
-          "scripts/web-deploy-migration-order.test.ts"
+          "scripts/web-deploy-migration-order.test.ts",
+          "scripts/web-deployment-skew-protection.test.ts"
         ]
       },
       CANONICAL_PROJECTION_CHECK,
