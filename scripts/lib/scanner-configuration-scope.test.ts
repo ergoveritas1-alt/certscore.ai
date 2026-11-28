@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { assertScannerConfigurationScope, configureScannerSettingsUnlessPreserved, scannerOperationalSnapshot,
-  assertScannerOperationalSettingsPreserved } from "./scanner-configuration-scope";
+  assertScannerOperationalSettingsPreserved, assertScannerPromotionSettings } from "./scanner-configuration-scope";
 import { synchronizeScannerImage, type ScannerImageControl } from "./scanner-image-provenance";
 
 test("no-configuration scanner releases fail before promotion regardless of existing settings", () => {
@@ -74,7 +74,13 @@ test("missing, malformed, unhealthy or wrong-capacity worker reads fail without 
   }
   const inventory = { ...configuration(), Timeout: 70, Variables: { ...configuration().Variables, CERTSCORE_FULL_SITE_INVENTORY_WORKER: "1" } };
   assert.doesNotThrow(() => scannerOperationalSnapshot(inventory, { memoryMb: 3008, inventory: true }));
-  for (const value of [{ ...inventory, Timeout: 25 }, { ...inventory, Timeout: 40 }, { ...inventory, Variables: {} }]) {
+  const old = scannerOperationalSnapshot({ ...inventory, Timeout: 25 }, { memoryMb: 3008, inventory: true });
+  const next = scannerOperationalSnapshot(inventory, { memoryMb: 3008, inventory: true });
+  assert.doesNotThrow(() => assertScannerPromotionSettings(old, next, true));
+  assert.throws(() => assertScannerPromotionSettings(next, old, true), /settings changed/);
+  assert.throws(() => assertScannerPromotionSettings(old, next, false), /settings changed/);
+  assert.throws(() => assertScannerPromotionSettings(old, { ...next, environmentSha256: "changed" }, true), /settings changed/);
+  for (const value of [{ ...inventory, Timeout: 40 }, { ...inventory, Variables: {} }]) {
     assert.throws(() => scannerOperationalSnapshot(value, { memoryMb: 3008, inventory: true }));
   }
 });
@@ -113,5 +119,5 @@ test("split artifact and promotion paths retain operational preservation and val
   assert.doesNotMatch(preparation, /configureScannerSettingsUnlessPreserved|synchronizeScannerImage/);
   const promotion = source.slice(source.indexOf("async function promoteScannerArtifact("), source.indexOf("async function deployScanners("));
   assert.equal((promotion.match(/configureScannerSettingsUnlessPreserved\(input.preserveOperationalSettings/g) ?? []).length, 2);
-  assert.match(promotion, /assertScannerOperationalSettingsPreserved\(before, after.get\(key\)!\)/);
+  assert.match(promotion, /assertScannerPromotionSettings\(before, after.get\(key\)!/);
 });

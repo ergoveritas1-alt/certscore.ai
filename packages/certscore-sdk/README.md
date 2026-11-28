@@ -366,6 +366,14 @@ honoring remain `not_assessed`. GPC observation and activity comparison do not
 change the existing California scoring policy.
 
 
+### PDF and Word reports
+
+An advanced workspace member can download an existing report with
+`client.downloadReportDocument(scanId, { format: "pdf", reviewFocus: "ccpa_cpra" })`.
+Use `"docx"` for Word and `"gdpr_eprivacy"` for the EU view. The result includes the
+document bytes, content type, and filename. `getReportDocumentLink` accepts the
+same options and returns a confidential five-minute link.
+
 ### Focused report evidence (0.2.14)
 
 Call `client.getReportEvidencePage(scanId, { section: "gpc" })` to retrieve selected retained report sections with shared scan, score, findings and coverage context. Supported sections are `consent`, `gpc`, `policy`, `tracking`, `transport`, `forms`, `accessibility`, `cmp`, and `cms`. Preserve `section` on every cursor request; it cannot be combined with `workpaper`. Missing or unselected fields do not establish absence. The returned JSON download also preserves selection. No scan is created.

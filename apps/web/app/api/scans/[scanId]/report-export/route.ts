@@ -4,9 +4,6 @@ import {loadGpcResourceInventory} from "../../../../../server/scans/gpc-resource
 import { readFullSiteOptions } from "../../../../../server/scans/full-site-options";
 import { loadFullSiteExport } from "../../../../../server/scans/full-site-report";
 import { NextRequest, NextResponse } from "next/server";
-import { readFile } from "node:fs/promises";
-import path from "node:path";
-import { getVisualEvidenceArtifacts } from "../../../../../lib/scans/visual-evidence";
 import { buildCanonicalReportExport } from "../../../../../server/scans/report-export";
 import { buildTrackingWorkpaper, renderTrackingWorkpaperCsv } from "../../../../../server/scans/tracking-workpaper";
 import { renderCanonicalReportPdf } from "../../../../../server/scans/report-export-pdf";
@@ -15,10 +12,10 @@ import { UnsafeReportPdfContentError } from "../../../../../server/scans/report-
 import { pdfTimeZone } from "../../../../../server/scans/report-pdf-time";
 import { loadPersistedScanReportProjection } from "../../../../../server/scans/scan-report-projection";
 import { getPublicScanStatusProjection } from "../../../../../server/scans/scan-status-projection";
-import { loadVisualEvidenceObject } from "../../../../../server/scans/visual-evidence-object";
+import { loadReportBrandLogo, loadReportCoverEvidence } from "../../../../../server/scans/report-document-assets";
 import { getCurrentUser, getDashboardContext } from "../../../../../server/auth";
 import { isPlatformAdminEmail } from "../../../../../server/admin/platform-admin";
-import { normalizeReportHeaderTheme, type ReportHeaderTheme } from "../../../../../lib/report-header-theme";
+import { normalizeReportHeaderTheme } from "../../../../../lib/report-header-theme";
 import { getWorkspaceBrandingRecord, loadWorkspaceReportLogo } from "../../../../../server/company/report-branding";
 import { getOrganizationScanStatusProjection } from "../../../../../server/scans/scan-status-projection";
 import { canManageCompanyLogo } from "../../../../../server/company/policy";
@@ -33,22 +30,6 @@ function error(status: number, message: string) {
     status,
     headers: { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" },
   });
-}
-
-async function loadReportBrandLogo(headerTheme: ReportHeaderTheme) {
-  const filename = headerTheme === "black" ? "certscore-mark-light.png" : "certscore-mark-dark.png";
-  const candidates = [
-    path.join(process.cwd(), "public", filename),
-    path.join(process.cwd(), "apps", "web", "public", filename),
-  ];
-  for (const candidate of candidates) {
-    try {
-      return { body: await readFile(candidate), contentType: "image/png" };
-    } catch {
-      // Support both app-root and monorepo-root server working directories.
-    }
-  }
-  return null;
 }
 
 export async function GET(request: NextRequest, context: RouteContext) {
@@ -134,16 +115,7 @@ export async function GET(request: NextRequest, context: RouteContext) {
   });
   if (format === "pdf") {
     const brandLogo = workspaceBrand?.image ?? await loadReportBrandLogo(headerTheme);
-    const visualArtifact = getVisualEvidenceArtifacts(scanRecord.runtimeArtifacts)
-      .sort((left, right) => Number(left.captureStep !== "initial_load") - Number(right.captureStep !== "initial_load"))
-      .find((artifact) => artifact.status === "available" && artifact.key) ?? null;
-    const visualEvidence = visualArtifact?.key
-      ? await loadVisualEvidenceObject({
-          bucket: visualArtifact.bucket,
-          contentType: visualArtifact.mimeType,
-          key: visualArtifact.key,
-        })
-      : null;
+    const visualEvidence = await loadReportCoverEvidence(scanRecord.runtimeArtifacts);
     let pdf: ReturnType<typeof renderCanonicalReportPdf>;
     try {
       pdf = renderCanonicalReportPdf(report, { appUrl: process.env.NEXT_PUBLIC_APP_URL, brandLogo, brandName: workspaceBrand?.name, headerTheme, visualEvidence, timeZone: timeZone ?? "UTC" });

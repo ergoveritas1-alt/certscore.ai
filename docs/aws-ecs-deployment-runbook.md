@@ -326,8 +326,9 @@ commands, browser timing coverage, migrations and stability gates remain intact.
 Staged promotion is an opt-in path for a warm coupled release on the exact
 current remote `main` commit. Enabling the repository variable
 `AWS_STAGED_COUPLED_RELEASES=true` defers the web push run to the explicit
-staging dispatch and makes validation push runs verification only. The deferred
-web run starts no runners and shares no concurrency group with staging. Keep the
+staging dispatch and makes validation push runs verification only. The deferred web run starts no
+runners and shares no concurrency group with staging. Hosted MCP push deploys
+are also deferred while the setting is active. Keep the
 flag enabled from before merge through promotion. Review that switch separately
 before adopting it. Existing explicit manual deployments remain available.
 
@@ -354,6 +355,21 @@ private receipt with the exact successful GitHub attempt, the web digest, the
 three scanner image references, and hashes of the existing scanner settings.
 When validation is affected, its workflow also completes the form check,
 typecheck, and pipeline tests before building and recording the worker digest.
+If hosted MCP is affected, dispatch `mcp-aws-ecs-deploy.yml` on main with
+`stage_only=true`. That run tests and scans the exact SHA image under an ECR-only
+session. Its receipt binds the digest to the run and attempt. Include that image
+in pre-promotion smoke tests. After the web API reports the target SHA, dispatch
+the same workflow with `staged_run_id=<run-id>` and
+`staged_image=<attempt>:sha256:<digest>`. This deploys the recorded digest
+without updating the MCP version release tag or publishing SDK or MCP packages.
+
+The scanner stage accepts the prior 25-second and current 70-second inventory
+worker timeouts. After the consumers pass, promotion applies 70 seconds to
+each dedicated inventory worker using a revision-checked timeout update. Image
+promotion verifies the timeout first. The primary worker timeouts, memory, and
+operational environment remain at their recorded values apart from image
+provenance.
+
 The web and validation stage receipts expire after one day. Use a fresh stage
 after a source, image, settings, or workflow-attempt mismatch.
 

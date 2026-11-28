@@ -700,6 +700,39 @@ export function buildCertScoreApiV2OpenApiDocument() {
           },
         },
       },
+      "/api/v2/scans/{scanId}/report-document": {
+        get: {
+          operationId: "downloadReportDocument", tags: ["Scans"],
+          summary: "Download a canonical PDF or Word report.",
+          description: "Requires an advanced member credential for the authorized workspace. Specify reviewFocus for the EU or California report, including aggregate scores and consent counts for a completed site crawl. delivery=link returns one confidential five-minute link scoped to the scan, format, view, and report generation.",
+          security: [{ bearerAuth: [] }, {}],
+          parameters: [
+            { name: "scanId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+            { name: "format", in: "query", description: "Required for a direct request; omitted when redeeming a link.", schema: { type: "string", enum: ["pdf", "docx"] } },
+            { name: "reviewFocus", in: "query", schema: { type: "string", enum: ["gdpr_eprivacy", "ccpa_cpra"] } },
+            { name: "timeZone", in: "query", schema: { type: "string", maxLength: 100 } },
+            { name: "delivery", in: "query", schema: { type: "string", enum: ["link"] } },
+            { name: "downloadTicket", in: "query", description: "Confidential document capability. Submit it by itself.", schema: { type: "string" } },
+          ],
+          responses: {
+            "200": { description: "Document attachment or the explicitly requested document link.", content: {
+              "application/pdf": { schema: { type: "string", format: "binary" } },
+              "application/vnd.openxmlformats-officedocument.wordprocessingml.document": { schema: { type: "string", format: "binary" } },
+              "application/json": { schema: { type: "object", required: ["scanId", "format", "reviewFocus", "url", "expiresAt"], properties: {
+                scanId: { type: "string", format: "uuid" }, format: { type: "string", enum: ["pdf", "docx"] },
+                reviewFocus: { type: "string", enum: ["gdpr_eprivacy", "ccpa_cpra"] },
+                url: { type: "string", format: "uri" }, expiresAt: { type: "string", format: "date-time" },
+              } } },
+            } },
+            "400": { description: "Invalid document request.", content: errorContent },
+            "403": { description: "Insufficient workspace access or an invalid document link.", content: errorContent },
+            "404": { description: "Completed report unavailable in the workspace.", content: errorContent },
+            "409": { description: "Report unavailable or its generation changed.", content: errorContent },
+            "422": { description: "Document unavailable after content safety checks.", content: errorContent },
+            "429": readRateLimitedResponse,
+          },
+        },
+      },
       "/api/v2/scans/{scanId}/report-evidence/form-snapshot": {
         get: {
           operationId: "getRetainedFormSnapshot", tags: ["Scans", "Runtime Inventory"],

@@ -5,6 +5,15 @@ export const REPORT_EVIDENCE_SECTIONS = ["consent", "gpc", "policy", "tracking",
 export const reportEvidenceSectionSchema = z.enum(REPORT_EVIDENCE_SECTIONS);
 export type ReportEvidenceSection = z.infer<typeof reportEvidenceSectionSchema>;
 
+export const reportDocumentFormatSchema = z.enum(["pdf", "docx"]);
+export const reportDocumentLinkSchema = z.object({
+  scanId: z.string().uuid(),
+  format: reportDocumentFormatSchema,
+  reviewFocus: reportReviewFocusSchema,
+  url: z.string().url(),
+  expiresAt: z.string().datetime(),
+}).strict();
+
 export const reportEvidencePageSchema = z.object({
   type: z.literal("certscore_report_evidence_page"),
   version: z.literal(1),
@@ -20,6 +29,7 @@ export const reportEvidencePageSchema = z.object({
     notReturnedFields: z.array(z.string()).max(30),
     interpretation: z.string(),
   }).strict().optional(),
+  document: reportDocumentLinkSchema.optional(),
   download: z.object({
     url: z.string().url(),
     csvUrl: z.string().url().optional(),

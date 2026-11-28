@@ -1,6 +1,11 @@
 import { createHash } from "node:crypto";
 
 export const FULL_SITE_WORKER_TIMEOUT_SECONDS = 70;
+const previousFullSiteWorkerTimeout = 25;
+
+export function inventoryWorkerTimeoutSupported(seconds: number) {
+  return seconds === previousFullSiteWorkerTimeout || seconds === FULL_SITE_WORKER_TIMEOUT_SECONDS;
+}
 
 /** Image promotion maintains SCANNER_IMAGE_DIGEST through guarded environment
  * writes. Never promise an image-only release under a no-configuration grant. */
@@ -37,7 +42,7 @@ export function scannerOperationalSnapshot(value: unknown, input: { memoryMb: nu
       typeof v.RevisionId !== "string" || !v.RevisionId || v.EnvironmentError || v.State !== "Active" || v.LastUpdateStatus !== "Successful" ||
       !variables || typeof variables !== "object" || Array.isArray(variables) || Object.values(variables).some(x => typeof x !== "string")) return fail();
   const env = variables as Record<string, string>;
-  if (input.inventory && (v.Timeout !== FULL_SITE_WORKER_TIMEOUT_SECONDS || env.CERTSCORE_FULL_SITE_INVENTORY_WORKER !== "1")) return fail();
+  if (input.inventory && (!inventoryWorkerTimeoutSupported(v.Timeout) || env.CERTSCORE_FULL_SITE_INVENTORY_WORKER !== "1")) return fail();
   return { memoryMb: input.memoryMb, timeoutSeconds: v.Timeout,
     environmentSha256: createHash("sha256").update(JSON.stringify(Object.entries(env)
       .filter(([key]) => key !== "SCANNER_IMAGE_DIGEST").sort(([a], [b]) => a.localeCompare(b)))).digest("hex") };
@@ -46,4 +51,14 @@ export function scannerOperationalSnapshot(value: unknown, input: { memoryMb: nu
 export function assertScannerOperationalSettingsPreserved(before: ScannerOperationalSnapshot, after: ScannerOperationalSnapshot) {
   if (before.memoryMb !== after.memoryMb || before.timeoutSeconds !== after.timeoutSeconds || before.environmentSha256 !== after.environmentSha256)
     throw new Error("Scanner operational settings changed during image promotion; refusing to overwrite or report successful preservation.");
+}
+
+/** Only the reviewed inventory timeout may advance between staging and promotion. */
+export function assertScannerPromotionSettings(before: ScannerOperationalSnapshot, after: ScannerOperationalSnapshot, inventory: boolean) {
+  const allowedTimeoutAdvance = inventory && before.timeoutSeconds === previousFullSiteWorkerTimeout &&
+    after.timeoutSeconds === FULL_SITE_WORKER_TIMEOUT_SECONDS;
+  assertScannerOperationalSettingsPreserved(
+    allowedTimeoutAdvance ? { ...before, timeoutSeconds: FULL_SITE_WORKER_TIMEOUT_SECONDS } : before,
+    after,
+  );
 }

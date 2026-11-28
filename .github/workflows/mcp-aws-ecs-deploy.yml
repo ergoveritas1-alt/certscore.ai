@@ -1,4 +1,5 @@
 name: MCP AWS ECS Deploy
+run-name: ${{ inputs.stage_only && format('Stage hosted MCP {0}', github.sha) || inputs.staged_run_id != '' && format('Promote hosted MCP {0}', github.sha) || format('Deploy hosted MCP {0}', github.sha) }}
 
 on:
   push:
@@ -28,6 +29,16 @@ on:
       - "turbo.json"
   workflow_dispatch:
     inputs:
+      stage_only:
+        description: Build and scan the immutable image without deploying
+        type: boolean
+        default: false
+      staged_run_id:
+        description: Successful hosted MCP staging run for this SHA
+        type: string
+      staged_image:
+        description: Exact staged attempt and digest in attempt:sha256:digest form
+        type: string
       marketplace_light:
         description: "Marketplace Light API-key access (owner-approved integration)"
         type: choice
@@ -48,9 +59,11 @@ concurrency:
 
 jobs:
   deploy-mcp-aws:
+    if: github.event_name != 'push' || vars.AWS_STAGED_COUPLED_RELEASES != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 75
     permissions:
+      actions: read
       contents: read
       id-token: write
     env:
@@ -67,6 +80,24 @@ jobs:
       OAUTH_SECRET_ID: certscore/oauth-jwt-secret
 
     steps:
+      - name: Validate staged invocation
+        if: inputs.stage_only || inputs.staged_run_id != '' || inputs.staged_image != ''
+        env:
+          STAGING_ENABLED: ${{ vars.AWS_STAGED_COUPLED_RELEASES }}
+          STAGE_ONLY: ${{ inputs.stage_only }}
+          STAGED_RUN_ID: ${{ inputs.staged_run_id }}
+          STAGED_IMAGE: ${{ inputs.staged_image }}
+          PRESERVE_SETTINGS: ${{ inputs.marketplace_light == 'preserve' && inputs.microsoft_delegated_pilot == 'preserve' }}
+        run: |
+          test "$STAGING_ENABLED" = true
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_REF" = refs/heads/main
+          test "$PRESERVE_SETTINGS" = true
+          if [[ "$STAGE_ONLY" == true ]]; then
+            [[ -z "$STAGED_RUN_ID" && -z "$STAGED_IMAGE" ]]
+          else
+            [[ "$STAGED_RUN_ID" =~ ^[1-9][0-9]{0,15}$ ]] && [[ "$STAGED_IMAGE" =~ ^[1-9][0-9]{0,5}:sha256:[0-9a-f]{64}$ ]]
+          fi
       - name: Checkout
         uses: actions/checkout@v6
         with:
@@ -112,8 +143,11 @@ jobs:
         with:
           aws-region: ${{ env.AWS_REGION }}
           role-to-assume: ${{ env.AWS_ROLE_TO_ASSUME }}
+          inline-session-policy: >-
+            ${{ inputs.stage_only && '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["ecr:GetAuthorizationToken","ecr:DescribeImages","ecr:DescribeImageScanFindings","ecr:BatchGetImage","ecr:GetDownloadUrlForLayer","ecr:BatchCheckLayerAvailability","ecr:InitiateLayerUpload","ecr:UploadLayerPart","ecr:CompleteLayerUpload","ecr:PutImage"],"Resource":"*"}]}' || '' }}
 
       - name: Validate live MCP service
+        if: ${{ !inputs.stage_only }}
         run: |
           current_task_definition="$(aws ecs describe-services --cluster "${ECS_CLUSTER_NAME}" --services "${ECS_SERVICE_NAME}" --query 'services[0].taskDefinition' --output text)"
           test -n "${current_task_definition}" && test "${current_task_definition}" != "None"
@@ -130,21 +164,29 @@ jobs:
 
       - name: Select deployment from installed MCP runtime inputs
         id: runtime-selection
-        run: node scripts/select-workflow-deployment.mjs mcp
+        run: |
+          if [[ "${{ inputs.stage_only }}" == true || -n "$STAGED_RUN_ID" ]]; then
+            echo 'deploy=true' >> "$GITHUB_OUTPUT"
+          else
+            node scripts/select-workflow-deployment.mjs mcp
+          fi
+        env:
+          STAGED_RUN_ID: ${{ inputs.staged_run_id }}
 
       - name: Login to Amazon ECR
-        if: steps.runtime-selection.outputs.deploy == 'true'
+        if: steps.runtime-selection.outputs.deploy == 'true' && inputs.staged_run_id == ''
         id: ecr-login
         uses: aws-actions/amazon-ecr-login@v2
 
       - name: Set up Docker Buildx
-        if: steps.runtime-selection.outputs.deploy == 'true'
+        if: steps.runtime-selection.outputs.deploy == 'true' && inputs.staged_run_id == ''
         uses: docker/setup-buildx-action@v3
 
       - name: Build and push immutable MCP image
         timeout-minutes: 45
-        if: steps.runtime-selection.outputs.deploy == 'true'
+        if: steps.runtime-selection.outputs.deploy == 'true' && inputs.staged_run_id == ''
         env:
+          STAGE_ONLY: ${{ inputs.stage_only }}
           REGISTRY: ${{ steps.ecr-login.outputs.registry }}
         run: |
           set -euo pipefail
@@ -168,7 +210,8 @@ jobs:
             heartbeat &
             heartbeat_pid=$!
             trap 'kill "${heartbeat_pid}" 2>/dev/null || true' EXIT
-            build_args=(--progress=plain --provenance=false --sbom=false --cache-from "type=registry,ref=${MCP_CACHE}" --cache-to "type=registry,ref=${MCP_CACHE},mode=max" -f apps/mcp/Dockerfile --build-arg "BUILD_GIT_REF=${GITHUB_REF_NAME}" --build-arg "BUILD_GIT_SHA=${GITHUB_SHA}" --build-arg "BUILD_IMAGE_TAG=${GITHUB_SHA}" --build-arg "BUILD_RUNTIME_TARGET=ecs-fargate" -t "${MCP_IMAGE}:${GITHUB_SHA}" -t "${MCP_IMAGE}:latest")
+            build_args=(--progress=plain --provenance=false --sbom=false --cache-from "type=registry,ref=${MCP_CACHE}" --cache-to "type=registry,ref=${MCP_CACHE},mode=max" -f apps/mcp/Dockerfile --build-arg "BUILD_GIT_REF=${GITHUB_REF_NAME}" --build-arg "BUILD_GIT_SHA=${GITHUB_SHA}" --build-arg "BUILD_IMAGE_TAG=${GITHUB_SHA}" --build-arg "BUILD_RUNTIME_TARGET=ecs-fargate" -t "${MCP_IMAGE}:${GITHUB_SHA}" )
+            if [[ "$STAGE_ONLY" != true ]]; then build_args+=(-t "${MCP_IMAGE}:latest"); fi
             docker buildx build "${build_args[@]}" --push .
             kill "${heartbeat_pid}" 2>/dev/null || true
             wait "${heartbeat_pid}" 2>/dev/null || true
@@ -179,7 +222,24 @@ jobs:
           echo "MCP_VERSION=${MCP_VERSION}" >> "${GITHUB_ENV}"
           echo "MCP_IMAGE=${MCP_IMAGE}" >> "${GITHUB_ENV}"
           echo "MCP_IMAGE_DIGEST=${image_digest}" >> "${GITHUB_ENV}"
+          echo "MCP_DEPLOY_IMAGE=${MCP_IMAGE}:${GITHUB_SHA}" >> "${GITHUB_ENV}"
           echo "RELEASE_TAG=${RELEASE_TAG}" >> "${GITHUB_ENV}"
+
+      - name: Resolve the verified staged MCP digest
+        if: inputs.staged_run_id != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STAGED_RUN_ID: ${{ inputs.staged_run_id }}
+          STAGED_IMAGE: ${{ inputs.staged_image }}
+        run: |
+          set -euo pipefail
+          live="$(curl -fsS https://certscore.ai/api/version | jq -r '.gitSha')"
+          test "$live" = "$GITHUB_SHA"
+          image="$(node scripts/resolve-staged-ecs-image.mjs mcp "$ECR_MCP_REPOSITORY")"
+          echo "MCP_VERSION=$(node -p "require('./packages/certscore-mcp/package.json').version")" >> "$GITHUB_ENV"
+          echo "MCP_IMAGE=${image%@*}" >> "$GITHUB_ENV"
+          echo "MCP_IMAGE_DIGEST=${image#*@}" >> "$GITHUB_ENV"
+          echo "MCP_DEPLOY_IMAGE=$image" >> "$GITHUB_ENV"
 
       - name: Inspect ECR image scan
         if: steps.runtime-selection.outputs.deploy == 'true'
@@ -193,40 +253,56 @@ jobs:
           critical="$(jq -r '.CRITICAL // 0' <<<"${findings}")"
           test "${critical}" = "0" || (echo "MCP image has CRITICAL ECR findings" && exit 1)
 
+      - name: Record scanned staged MCP image
+        if: inputs.stage_only
+        run: |
+          jq -n --arg sha "$GITHUB_SHA" --arg runId "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" \
+            --arg repository "$MCP_IMAGE" --arg digest "$MCP_IMAGE_DIGEST" \
+            '{version:1,sha:$sha,typecheckedSha:$sha,runId:$runId,attempt:$attempt,repository:$repository,digest:$digest}' > "$RUNNER_TEMP/staged-mcp.json"
+
+      - name: Upload staged MCP image receipt
+        if: inputs.stage_only
+        uses: actions/upload-artifact@v4
+        with:
+          name: staged-mcp-image-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/staged-mcp.json
+          if-no-files-found: error
+          retention-days: 1
+
       - name: Promote scanned release tag
-        if: steps.runtime-selection.outputs.deploy == 'true'
+        if: steps.runtime-selection.outputs.deploy == 'true' && !inputs.stage_only && inputs.staged_run_id == ''
         run: |
           node scripts/promote-scanned-ecr-tag.mjs
 
       - name: Register MCP task definition
-        if: steps.runtime-selection.outputs.deploy == 'true'
+        if: steps.runtime-selection.outputs.deploy == 'true' && !inputs.stage_only
         env:
           MICROSOFT_DELEGATED_PILOT: ${{ inputs.microsoft_delegated_pilot || 'preserve' }}
         run: |
-          aws ecs describe-task-definition --task-definition "${PREVIOUS_TASK_DEFINITION_ARN}" | jq '.taskDefinition | del(.taskDefinitionArn,.revision,.status,.requiresAttributes,.compatibilities,.registeredAt,.registeredBy) | .containerDefinitions = (.containerDefinitions | map(if .name == env.ECS_CONTAINER_NAME then .image = "\(env.MCP_IMAGE):\(env.GITHUB_SHA)" else . end))' > /tmp/mcp-task-definition.json
+          aws ecs describe-task-definition --task-definition "${PREVIOUS_TASK_DEFINITION_ARN}" | jq '.taskDefinition | del(.taskDefinitionArn,.revision,.status,.requiresAttributes,.compatibilities,.registeredAt,.registeredBy) | .containerDefinitions = (.containerDefinitions | map(if .name == env.ECS_CONTAINER_NAME then .image = env.MCP_DEPLOY_IMAGE else . end))' > /tmp/mcp-task-definition.json
           node --import tsx scripts/configure-microsoft-mcp-pilot.ts /tmp/mcp-task-definition.json "${MICROSOFT_DELEGATED_PILOT}"
           node --import tsx scripts/configure-marketplace-light.ts /tmp/mcp-task-definition.json "${{ inputs.marketplace_light || 'preserve' }}"
           task_definition_arn="$(aws ecs register-task-definition --cli-input-json file:///tmp/mcp-task-definition.json --query 'taskDefinition.taskDefinitionArn' --output text)"
           echo "MCP_TASK_DEFINITION_ARN=${task_definition_arn}" >> "${GITHUB_ENV}"
 
       - name: Deploy MCP task definition
-        if: steps.runtime-selection.outputs.deploy == 'true'
+        if: steps.runtime-selection.outputs.deploy == 'true' && !inputs.stage_only
         run: |
           aws ecs update-service --cluster "${ECS_CLUSTER_NAME}" --service "${ECS_SERVICE_NAME}" --task-definition "${MCP_TASK_DEFINITION_ARN}" --force-new-deployment >/dev/null
           aws ecs wait services-stable --cluster "${ECS_CLUSTER_NAME}" --services "${ECS_SERVICE_NAME}"
 
       - name: Verify target and deployed image
-        if: steps.runtime-selection.outputs.deploy == 'true'
+        if: steps.runtime-selection.outputs.deploy == 'true' && !inputs.stage_only
         run: |
           healthy_count="$(aws elbv2 describe-target-health --target-group-arn "${MCP_TARGET_GROUP_ARN}" --query 'length(TargetHealthDescriptions[?TargetHealth.State==`healthy`])' --output text)"
           test "${healthy_count}" -ge 1
           deployed_task_definition="$(aws ecs describe-services --cluster "${ECS_CLUSTER_NAME}" --services "${ECS_SERVICE_NAME}" --query 'services[0].taskDefinition' --output text)"
           test "${deployed_task_definition}" = "${MCP_TASK_DEFINITION_ARN}"
           deployed_image="$(aws ecs describe-task-definition --task-definition "${deployed_task_definition}" --query 'taskDefinition.containerDefinitions[?name==`mcp-http`].image' --output text)"
-          test "${deployed_image}" = "${MCP_IMAGE}:${GITHUB_SHA}"
+          test "${deployed_image}" = "${MCP_DEPLOY_IMAGE}"
 
       - name: Verify public metadata and authenticated tools
-        if: steps.runtime-selection.outputs.deploy == 'true'
+        if: steps.runtime-selection.outputs.deploy == 'true' && !inputs.stage_only
         run: |
           live_version=""
           for attempt in {1..30}; do
@@ -243,24 +319,24 @@ jobs:
           unset oauth_secret
 
       - name: Deployment summary
-        if: steps.runtime-selection.outputs.deploy == 'true'
+        if: steps.runtime-selection.outputs.deploy == 'true' && !inputs.stage_only
         run: |
           echo "### CertScore MCP HTTP" >> "${GITHUB_STEP_SUMMARY}"
           echo "- Version: ${MCP_VERSION}" >> "${GITHUB_STEP_SUMMARY}"
-          echo "- Image: ${MCP_IMAGE}:${GITHUB_SHA}" >> "${GITHUB_STEP_SUMMARY}"
+          echo "- Image: ${MCP_DEPLOY_IMAGE}" >> "${GITHUB_STEP_SUMMARY}"
           echo "- Digest: ${MCP_IMAGE_DIGEST}" >> "${GITHUB_STEP_SUMMARY}"
           echo "- Previous task definition: ${PREVIOUS_TASK_DEFINITION_ARN}" >> "${GITHUB_STEP_SUMMARY}"
           echo "- Active task definition: ${MCP_TASK_DEFINITION_ARN}" >> "${GITHUB_STEP_SUMMARY}"
           echo "- Rollback: update ${ECS_SERVICE_NAME} to ${PREVIOUS_TASK_DEFINITION_ARN}" >> "${GITHUB_STEP_SUMMARY}"
 
       - name: Roll back on failed verification
-        if: ${{ steps.runtime-selection.outputs.deploy == 'true' && (failure() && env.MCP_TASK_DEFINITION_ARN != '' && env.PREVIOUS_TASK_DEFINITION_ARN != '') }}
+        if: ${{ steps.runtime-selection.outputs.deploy == 'true' && !inputs.stage_only && (failure() && env.MCP_TASK_DEFINITION_ARN != '' && env.PREVIOUS_TASK_DEFINITION_ARN != '') }}
         run: |
           aws ecs update-service --cluster "${ECS_CLUSTER_NAME}" --service "${ECS_SERVICE_NAME}" --task-definition "${PREVIOUS_TASK_DEFINITION_ARN}" --force-new-deployment >/dev/null
           aws ecs wait services-stable --cluster "${ECS_CLUSTER_NAME}" --services "${ECS_SERVICE_NAME}"
 
       - name: Print diagnostics on failure
-        if: ${{ steps.runtime-selection.outputs.deploy == 'true' && (failure()) }}
+        if: ${{ steps.runtime-selection.outputs.deploy == 'true' && !inputs.stage_only && (failure()) }}
         run: |
           aws ecs describe-services --cluster "${ECS_CLUSTER_NAME}" --services "${ECS_SERVICE_NAME}" || true
           if [[ -n "${MCP_TARGET_GROUP_ARN:-}" ]]; then aws elbv2 describe-target-health --target-group-arn "${MCP_TARGET_GROUP_ARN}" || true; fi

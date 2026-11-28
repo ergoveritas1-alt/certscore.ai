@@ -1,4 +1,4 @@
-import type { ReportEvidencePage } from "./types.js";
+import type { ReportDocumentLink, ReportDocumentOptions, ReportEvidencePage } from "./types.js";
 import { resolveReportDocument, reconstructReportEvidencePages, type ReportEvidenceDocument } from "./detailed-evidence.js";
 import { createHmac } from "node:crypto";
 import { recordCertScoreErrorContext, CertScoreError, CertScoreApiError, InvalidUrlError, CertScoreScanFailedError, ThrottledError } from "./errors.js";
@@ -276,6 +276,39 @@ export class CertScoreClient {
   /** Retrieve one API v2 public-safe finding for an eligible public scan. */
   async getFinding(scanId: string, findingId: string, options: ApiV2RequestOptions = {}): Promise<FindingDetail> {
     return this.fetchJson<FindingDetail>(`/api/v2/scans/${encodeURIComponent(scanId)}/findings/${encodeURIComponent(findingId)}`, options);
+  }
+
+  /** Download the canonical report bytes with an advanced workspace credential. */
+  async downloadReportDocument(scanId: string, options: ApiV2RequestOptions & ReportDocumentOptions & { timeout?: number }) {
+    const endpoint = this.reportDocumentUrl(scanId, options);
+    const response = await this.fetch(endpoint, options);
+    if (!response.ok) return this.throwForResponse(response);
+    const contentType = options.format === "pdf" ? "application/pdf" :
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+    const disposition = response.headers.get("Content-Disposition");
+    if (response.headers.get("Content-Type") !== contentType || !disposition?.startsWith("attachment;")) {
+      throw new Error("Unexpected report document response.");
+    }
+    return { bytes: new Uint8Array(await response.arrayBuffer()), contentType, filename: /filename="([^"]+)"/.exec(disposition)?.[1] };
+  }
+
+  /** Request a confidential, five-minute download link for one report document. */
+  async getReportDocumentLink(scanId: string, options: ApiV2RequestOptions & ReportDocumentOptions & { timeout?: number }): Promise<ReportDocumentLink> {
+    const endpoint = this.reportDocumentUrl(scanId, options);
+    endpoint.searchParams.set("delivery", "link");
+    const link = await this.fetchJson<ReportDocumentLink>(endpoint, options);
+    if (link.scanId !== scanId || link.format !== options.format || (options.reviewFocus && link.reviewFocus !== options.reviewFocus)) {
+      throw new Error("Mismatched report document link.");
+    }
+    return link;
+  }
+
+  private reportDocumentUrl(scanId: string, options: ReportDocumentOptions) {
+    const endpoint = this.url(`/api/v2/scans/${encodeURIComponent(scanId)}/report-document`);
+    endpoint.searchParams.set("format", options.format);
+    if (options.reviewFocus) endpoint.searchParams.set("reviewFocus", options.reviewFocus);
+    if (options.timeZone) endpoint.searchParams.set("timeZone", options.timeZone);
+    return endpoint;
   }
 
   async getReportEvidencePage(scanId: string, options: ApiV2RequestOptions & { cursor?: string; timeout?: number; workpaper?: "tracking"; reviewFocus?: ReportEvidencePage["reviewFocus"]; section?: ReportEvidencePage["section"] } = {}): Promise<ReportEvidencePage> {

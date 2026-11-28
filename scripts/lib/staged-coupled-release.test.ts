@@ -81,6 +81,28 @@ test('validation stages all existing checks and keeps ECS writes and boot checks
   assert.ok(workflow.indexOf('Verify and select staged validation image') < workflow.indexOf('Register validation worker task definition'));
 });
 
+test('hosted MCP suppresses push deployment and promotes only the verified staged digest', async () => {
+  const workflow = await readFile('.github/workflows/mcp-aws-ecs-deploy.yml', 'utf8');
+  const step = (name: string) => workflow.split(/(?=      - name:)/).find(value => value.startsWith(`      - name: ${name}\n`)) ?? '';
+  assert.match(workflow, /if: github.event_name != 'push' \|\| vars.AWS_STAGED_COUPLED_RELEASES != 'true'/);
+  assert.match(step('Configure AWS credentials'), /inputs.stage_only && .*ecr:PutImage/);
+  for (const name of ['Register MCP task definition', 'Deploy MCP task definition', 'Roll back on failed verification']) {
+    assert.match(step(name), /if:.*!inputs.stage_only/);
+  }
+  assert.match(step('Promote scanned release tag'), /!inputs.stage_only && inputs.staged_run_id == ''/);
+  assert.match(step('Resolve the verified staged MCP digest'), /test "\$live" = "\$GITHUB_SHA"[\s\S]*?resolve-staged-ecs-image.mjs mcp/);
+  assert.match(step('Register MCP task definition'), /image = env.MCP_DEPLOY_IMAGE/);
+  const mcpRepository = imageRepository + '-mcp';
+  const expected = { kind: 'mcp', sha, runId, repository, imageRepository: mcpRepository, now };
+  const receipt = { version: 1, sha, typecheckedSha: sha, runId, attempt, repository: mcpRepository, digest };
+  const run = { id: Number(runId), run_attempt: Number(attempt), head_sha: sha, head_branch: 'main',
+    path: '.github/workflows/mcp-aws-ecs-deploy.yml', event: 'workflow_dispatch', status: 'completed',
+    conclusion: 'success', display_title: `Stage hosted MCP ${sha}`, updated_at: stagedAt,
+    repository: { full_name: repository }, head_repository: { full_name: repository } };
+  assert.equal(stagedEcsImage(run, receipt, expected), `${mcpRepository}@${digest}`);
+  assert.throws(() => stagedEcsImage({ ...run, event: 'push' }, receipt, expected), /successful mcp staging run/);
+});
+
 test('offline staged rehearsal preserves exact migration, ECS and scanner promotion ordering', async () => {
   const { deployConsumersBeforeProducer } = await import('./deployment-consumer-barrier');
   const { runScannerPromotions } = await import('./scanner-artifact');

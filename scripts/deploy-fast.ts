@@ -2,7 +2,7 @@ import {activateReviewedOptOutAfterProducer} from "./lib/reviewed-opt-out-releas
 import { spawn } from "node:child_process";
 import { deployConsumersBeforeProducer, deployConsumersWithPreparedProducer } from "./lib/deployment-consumer-barrier";
 import { assertScannerConfigurationScope, configureScannerSettingsUnlessPreserved, scannerOperationalSnapshot,
-  assertScannerOperationalSettingsPreserved, type ScannerOperationalSnapshot } from "./lib/scanner-configuration-scope";
+  assertScannerPromotionSettings, FULL_SITE_WORKER_TIMEOUT_SECONDS, type ScannerOperationalSnapshot } from "./lib/scanner-configuration-scope";
 import { checkReleasePrerequisites } from "./lib/release-prerequisites";
 import { assertScannerArtifact, assertScannerArtifactMetadata, settleScannerOperations, runScannerPromotions, type ScannerArtifact } from "./lib/scanner-artifact";
 import { readStagedEcsReceipt } from "./lib/staged-ecs-image.mjs";
@@ -602,6 +602,10 @@ async function runStagedCoupledRelease(args: Args, changed: ChangedTargets, sha:
       if (receipt.scanner.images[region]?.split("@")[1] !== result.stdout.trim()) throw new Error(`Staged scanner image changed in ${region}.`);
     }),
   ]));
+  const currentScannerSettings = await readScannerOperationalSettings();
+  for (const [key, before] of Object.entries(receipt.scannerSettings)) {
+    assertScannerPromotionSettings(before, currentScannerSettings.get(key)!, key.endsWith("-inventory"));
+  }
   const artifact: PreparedScanner = { ...receipt.scanner, preservedSettings: new Map(Object.entries(receipt.scannerSettings)) };
   const results = await deployConsumersBeforeProducer({
     consumers: [
@@ -815,7 +819,7 @@ async function promoteScannerArtifact(artifact: PreparedScanner, input: { ref: s
     // Recheck interrupted/concurrent operations in all six workers before any write.
     const current = await readScannerOperationalSettings();
     if (artifact.preservedSettings) for (const [key, before] of artifact.preservedSettings) {
-      assertScannerOperationalSettingsPreserved(before, current.get(key)!);
+      assertScannerPromotionSettings(before, current.get(key)!, key.endsWith("-inventory"));
     }
     await configureScannerSettingsUnlessPreserved(input.preserveOperationalSettings, async () => {
       await applyScannerRuntimeConfiguration();
@@ -823,6 +827,10 @@ async function promoteScannerArtifact(artifact: PreparedScanner, input: { ref: s
     await runScannerPromotions(async (region, inventory) => {
       const started = performance.now();
       try {
+        if (inventory) {
+          const functionName = `${SCANNER_FUNCTION_NAME}-inventory`;
+          await convergeInventoryWorkerTimeout(region, functionName, input.preserveOperationalSettings ? current.get(`${region}/${functionName}`) : undefined);
+        }
         await synchronizeScannerImage(awsScannerImageControl(region, inventory), artifact.images[region]!, true,
           timing => console.log(JSON.stringify({ scannerRegion: region, inventory, ...timing })));
       } finally {
@@ -834,7 +842,9 @@ async function promoteScannerArtifact(artifact: PreparedScanner, input: { ref: s
     });
     if (artifact.preservedSettings) {
       const after = await readScannerOperationalSettings();
-      for (const [key, before] of artifact.preservedSettings) assertScannerOperationalSettingsPreserved(before, after.get(key)!);
+      for (const [key, before] of artifact.preservedSettings) {
+        assertScannerPromotionSettings(before, after.get(key)!, key.endsWith("-inventory"));
+      }
     }
     const parityStarted = performance.now();
     await run(["node", "scripts/release-node.mjs", "scripts/check-regional-scanner-parity.ts"]);
@@ -855,22 +865,36 @@ async function deployScanners(input: { pushRuntimeBase: boolean; ref: string; pr
   return promoteScannerArtifact(artifact!, input);
 }
 
+async function readScannerConfiguration(region: typeof SCANNER_REGIONS[number], functionName: string) {
+  const payload = await scannerAws(region, ["lambda", "get-function-configuration",
+    "--function-name", functionName,
+    "--query", "{MemorySize:MemorySize,Timeout:Timeout,Variables:Environment.Variables,RevisionId:RevisionId,EnvironmentError:Environment.Error,State:State,LastUpdateStatus:LastUpdateStatus}"]);
+  return {
+    snapshot: scannerOperationalSnapshot(payload, { memoryMb: SCANNER_MEMORY_SIZE, inventory: functionName.endsWith("-inventory") }),
+    revision: payload.RevisionId as string,
+  };
+}
+
 async function readScannerOperationalSettings() {
   const entries = await Promise.all(SCANNER_REGIONS.flatMap(region =>
     [SCANNER_FUNCTION_NAME, `${SCANNER_FUNCTION_NAME}-inventory`].map(async functionName => {
-      const current = await run(["aws", "lambda", "get-function-configuration", "--region", region,
-        "--function-name", functionName,
-        "--query", "{MemorySize:MemorySize,Timeout:Timeout,Variables:Environment.Variables,RevisionId:RevisionId,EnvironmentError:Environment.Error,State:State,LastUpdateStatus:LastUpdateStatus}",
-        "--output", "json"], { quiet: true });
-      let payload: unknown;
-      try { payload = JSON.parse(current.stdout); }
-      catch { throw new Error("Scanner operational settings readback is invalid JSON; sensitive details omitted."); }
-      const snapshot = scannerOperationalSnapshot(payload, {
-        memoryMb: SCANNER_MEMORY_SIZE, inventory: functionName.endsWith("-inventory"),
-      });
+      const { snapshot } = await readScannerConfiguration(region, functionName);
       return [`${region}/${functionName}`, snapshot] as const;
     })));
   return new Map<string, ScannerOperationalSnapshot>(entries);
+}
+
+async function convergeInventoryWorkerTimeout(region: typeof SCANNER_REGIONS[number], functionName: string, baseline?: ScannerOperationalSnapshot) {
+  const current = await readScannerConfiguration(region, functionName);
+  const before = baseline ?? current.snapshot;
+  assertScannerPromotionSettings(before, current.snapshot, true);
+  if (current.snapshot.timeoutSeconds === FULL_SITE_WORKER_TIMEOUT_SECONDS) return;
+  await scannerAws(region, ["lambda", "update-function-configuration", "--function-name", functionName,
+    "--revision-id", current.revision, "--timeout", String(FULL_SITE_WORKER_TIMEOUT_SECONDS), "--query", "RevisionId"]);
+  await scannerAws(region, ["lambda", "wait", "function-updated-v2", "--function-name", functionName]);
+  const { snapshot } = await readScannerConfiguration(region, functionName);
+  assertScannerPromotionSettings(before, snapshot, true);
+  if (snapshot.timeoutSeconds !== FULL_SITE_WORKER_TIMEOUT_SECONDS) throw new Error(`${region}/${functionName} timeout did not converge.`);
 }
 
 async function readScannerWebBotAuthPrivateKey() {

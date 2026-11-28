@@ -1027,6 +1027,20 @@ export interface PulseErrorResponse {
   [key: string]: unknown;
 }
 
+export type ReportDocumentFormat = "pdf" | "docx";
+export interface ReportDocumentOptions {
+  format: ReportDocumentFormat;
+  reviewFocus?: ReportEvidencePage["reviewFocus"];
+  timeZone?: string;
+}
+export interface ReportDocumentLink {
+  scanId: string;
+  format: ReportDocumentFormat;
+  reviewFocus: NonNullable<ReportEvidencePage["reviewFocus"]>;
+  url: string;
+  expiresAt: string;
+}
+
 /** Versioned, lossless export of the public report projection; observation coverage is separate. */
 export interface ReportEvidencePage {
   type: "certscore_report_evidence_page";
@@ -1038,6 +1052,7 @@ export interface ReportEvidencePage {
   reviewFocus?: "gdpr_eprivacy" | "ccpa_cpra";
   section?: "consent" | "gpc" | "policy" | "tracking" | "transport" | "forms" | "accessibility" | "cmp" | "cms";
   selection?: { version: "certscore.report-evidence-selection.v1"; fields: string[]; notReturnedFields: string[]; interpretation: string };
+  document?: ReportDocumentLink;
   download?: { url: string; csvUrl?: string; mediaType: "application/json"; expiresAt?: string; bytes: number; authentication: "same_access_rules_as_mcp" | "short_lived_report_link" | "public"; instructions: string };
   entries: Array<{ path: string; value: unknown; stringPart?: number; stringParts?: number }>;
   pagination: { offset: number; returned: number; total: number; complete: boolean; nextCursor: string | null };

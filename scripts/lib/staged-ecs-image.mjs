@@ -10,6 +10,7 @@ const digestPattern = /^sha256:[0-9a-f]{64}$/;
 const workflowPaths = {
   web: ['.github/workflows/web-aws-ecs-deploy.yml', 'Stage public web'],
   validation: ['.github/workflows/validation-aws-deploy.yml', 'Stage validation'],
+  mcp: ['.github/workflows/mcp-aws-ecs-deploy.yml', 'Stage hosted MCP'],
 };
 
 export function assertStageRun(run, { kind, sha, runId, repository, now = Date.now() }) {

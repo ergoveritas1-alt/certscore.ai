@@ -18,6 +18,9 @@ export {
 export type {
   AccessibilityAuditSummary,
   ReportEvidencePage,
+  ReportDocumentFormat,
+  ReportDocumentOptions,
+  ReportDocumentLink,
   AfterActionSummary,
   ChoicePathExecution,
   AgentInterpretation,
