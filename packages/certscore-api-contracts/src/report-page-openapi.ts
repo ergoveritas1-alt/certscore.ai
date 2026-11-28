@@ -93,13 +93,37 @@ export const reportEvidencePageOpenApi = {
     "document": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["scanId", "format", "reviewFocus", "url", "expiresAt"],
+      "required": [
+        "scanId",
+        "format",
+        "reviewFocus",
+        "url",
+        "expiresAt"
+      ],
       "properties": {
-        "scanId": { "type": "string", "format": "uuid" },
-        "format": { "type": "string", "enum": ["pdf", "docx"] },
-        "reviewFocus": { "type": "string", "enum": ["gdpr_eprivacy", "ccpa_cpra"] },
-        "url": { "type": "string", "format": "uri" },
-        "expiresAt": { "type": "string", "format": "date-time" }
+        "scanId": {
+          "type": "string"
+        },
+        "format": {
+          "type": "string",
+          "enum": [
+            "pdf",
+            "docx"
+          ]
+        },
+        "reviewFocus": {
+          "type": "string",
+          "enum": [
+            "gdpr_eprivacy",
+            "ccpa_cpra"
+          ]
+        },
+        "url": {
+          "type": "string"
+        },
+        "expiresAt": {
+          "type": "string"
+        }
       }
     },
     "download": {
