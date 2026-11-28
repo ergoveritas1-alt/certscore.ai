@@ -12,6 +12,11 @@ export type ActionTimelineProjection = {
 /** Descriptive timing from the persisted typed action projection. No findings or score effects. */
 export function projectRetainedActionTimeline(value: unknown, assessment: unknown, action: "accept" | "reject", activityTone: "neutral" | "concern" = "neutral"): ActionTimelineProjection | null {
   if (!isAfterActionReportEligible(assessment, action)) return null;
+  return projectVerifiedActionTimeline(value, action, activityTone);
+}
+
+/** Independent site-crawl worker timeline. The typed execution must prove the click. */
+export function projectVerifiedActionTimeline(value: unknown, action: "accept" | "reject", activityTone: "neutral" | "concern" = "neutral"): ActionTimelineProjection | null {
   const parsed = action === "accept" ? postAcceptReportProjectionSchema.safeParse(value) : postRefusalReportProjectionSchema.safeParse(value);
   if (!parsed.success) return null;
   const projection = parsed.data;

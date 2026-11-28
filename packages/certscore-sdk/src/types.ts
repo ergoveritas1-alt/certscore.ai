@@ -304,6 +304,22 @@ export interface GpcResponse {
   evidenceUrl: string;
 }
 
+export interface SiteAssessment {
+  scope: "full_site";
+  gdprEprivacyScore: number | null;
+  ccpaCpraScore: number | null;
+  /** Completed and partially captured crawl pages. Older API versions may omit this field. */
+  pagesScanned?: number;
+  scoredPages: number | null;
+  limitedPages: number | null;
+  choiceCoverage?: {
+    verifiedAcceptClicks: number;
+    verifiedRejectClicks: number;
+    gpcDelivered: number;
+    visibleGpcAcknowledgments: number;
+  };
+}
+
 export interface PostureScores {
   contractVersion: "certscore.posture-scores.v1";
   gdprEprivacy: { posture: "gdpr_eprivacy"; score: number | null; policyVersion: string | null; coverage: "scored" | "unavailable"; scope: "starting_page" };
@@ -331,6 +347,7 @@ export interface ScanResource extends ScanCreationMetadata {
   scanTimeSeconds?: number | null;
   score?: number | null;
   postureScores?: PostureScores;
+  siteAssessment?: SiteAssessment;
   scoreStatus?: "provisional" | "final";
   scoreVersion?: string | null;
   scoreUpdatedAt?: string | null;
@@ -370,6 +387,7 @@ export interface ScanJob extends ScanCreationMetadata {
   scanTimeSeconds?: number | null;
   score?: number | null;
   postureScores?: PostureScores;
+  siteAssessment?: SiteAssessment;
   scoreStatus?: "provisional" | "final";
   scoreVersion?: string | null;
   scoreUpdatedAt?: string | null;
@@ -703,6 +721,7 @@ export interface PulseRequest {
 export interface PulseSummary {
   /** Canonical EU and California starting-page postures; no inferred fallback. */
   postureScores?: PostureScores;
+  siteAssessment?: SiteAssessment;
   headline?: string;
   score?: number | null;
   riskLevel?: string;

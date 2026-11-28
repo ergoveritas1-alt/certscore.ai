@@ -7890,6 +7890,10 @@ export async function handler(event: unknown, options: HandlerOptions = {}) {
   let policyEvidenceHandoff: Promise<LocalV2DagLambdaPolicyEvidenceMessage | undefined> | undefined;
   let runtimePreviewHandoff: Promise<LocalV2DagLambdaRuntimePreviewMessage | undefined> | undefined;
   const dispatchEvent = unwrapLocalV2DagLambdaDispatchEvent(event);
+  if (asRecord(dispatchEvent.payload).contractVersion === "certscore.full-site-privacy-lane.v1") {
+    const {handleSitePrivacyLane} = await import("./full-site-privacy.js");
+    return handleSitePrivacyLane(dispatchEvent.payload);
+  }
   if (asRecord(dispatchEvent.payload).contractVersion === FULL_SITE_PAGE_DISPATCH) {
     const { dispatchFullSitePage } = await import("./full-site-page.js");
     return dispatchFullSitePage(dispatchEvent.payload);

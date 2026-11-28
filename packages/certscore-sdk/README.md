@@ -372,6 +372,8 @@ Call `client.getReportEvidencePage(scanId, { section: "gpc" })` to retrieve sele
 
 ### Typed Detailed Evidence
 
+For a site scan, `client.getScanResource(scanId).then(scan => scan.siteAssessment)` returns the retained site scores and available consent counts. Read `siteAssessment.pagesScanned` for completed and partially captured pages, including the starting page when captured. `postureScores` describes the starting page. Use `await client.getReportEvidence(scanId)` to download the full report in one request, including both regulatory views. Passing `maxPages` selects bounded pagination.
+
 ```ts
 const cmp = await client.getReportEvidence(scanId, { section: "cmp", maxPages: 5 });
 console.log(cmp.detailedEvidence?.sections[0]?.recap); // same recap as the report

@@ -449,6 +449,7 @@ export function withMcpAgentGuidance<T extends Record<string, any>>(
       status: "failed",
       score: null,
       postureScores: undefined,
+      siteAssessment: undefined,
       scoreExplanation: undefined,
       scoreStatus: "provisional",
       scoreVersion: null,
@@ -1554,6 +1555,14 @@ export function scanBundleText(bundle: Record<string, any>, options: { toolProfi
     lines.push(line);
     return true;
   };
+  if (bundle.siteAssessment) {
+    const site = bundle.siteAssessment;
+    const coverageText = typeof site.pagesScanned === "number" ? `Pages scanned: ${site.pagesScanned}. ` : "";
+    const scoredScope = typeof site.scoredPages === "number" ? ` across ${site.scoredPages} scored pages` : "";
+    append(`${coverageText}Full-site scores${scoredScope} · GDPR/ePrivacy ${site.gdprEprivacyScore ?? "unavailable"} · CCPA/CPRA ${site.ccpaCpraScore ?? "unavailable"}.`);
+    const coverage = site.choiceCoverage;
+    if (coverage) append(`Pages with verified clicks · Accept ${coverage.verifiedAcceptClicks} · Reject ${coverage.verifiedRejectClicks}. GPC delivered on ${coverage.gpcDelivered} pages, with ${coverage.visibleGpcAcknowledgments} visible acknowledgments.`);
+  }
   if (bundle.postureScores) {
     const eu = bundle.postureScores.gdprEprivacy;
     const ca = bundle.postureScores.ccpaCpra;
@@ -1858,6 +1867,7 @@ export function buildScanBundle(input: {
     scanFrom: input.scan.scanFrom ?? null,
     status: input.scan.status,
     score: input.scan.score ?? null,
+    ...(input.scan.siteAssessment ? { siteAssessment: input.scan.siteAssessment } : {}),
     ...(input.scan.postureScores ? { postureScores: input.scan.postureScores } : {}),
     scoreLabel: "CertScore score",
     scoreStatus: input.scan.scoreStatus ?? "final",
@@ -2183,6 +2193,7 @@ export function buildScanBundle(input: {
       scanFrom: bundle.scanFrom,
       status: bundle.status,
       score: bundle.score,
+      ...(bundle.siteAssessment ? { siteAssessment: bundle.siteAssessment } : {}),
       ...(bundle.postureScores ? { postureScores: bundle.postureScores } : {}),
       scoreLabel: bundle.scoreLabel,
       scoreStatus: bundle.scoreStatus,

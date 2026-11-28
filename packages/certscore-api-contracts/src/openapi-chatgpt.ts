@@ -1,3 +1,4 @@
+import { siteAssessmentOpenApi } from "./site-assessment-openapi.js";
 import { postureScoresActionOpenApi } from "./posture-scores-openapi.js";
 import { scanReportSummaryOpenApi } from "./scan-report-summary-openapi.js";
 import { accessibilityAuditEvidenceOpenApiProperties } from "./accessibility-audit.js";
@@ -243,6 +244,7 @@ export function buildPulseChatGptOpenApiDocument() {
               properties: {
                 score: { type: "integer", nullable: true },
                 riskLevel: { type: "string" },
+                siteAssessment: siteAssessmentOpenApi,
                 postureScores: postureScoresActionOpenApi(),
                 coverageNote: { type: "string" }
               }

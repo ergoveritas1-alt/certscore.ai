@@ -1,3 +1,4 @@
+import { loadScanSiteAssessment } from "../../../../../../server/scans/site-assessment";
 import { API_V2_SCAN_ID_PATTERN, apiV2JsonResponse, buildApiV2Error, buildApiV2ScanJobFromPulseStatus, buildApiV2ScanStatus } from "../../../../../../lib/api-v2/scan-resource";
 import { loadAnonymousPersistedScanReportProjection } from "../../../../../../server/scans/scan-report-projection";
 import { buildLightweightApiV2ScanStatusInput, getAnonymousScanStatusProjection } from "../../../../../../server/scans/scan-status-projection";
@@ -62,7 +63,7 @@ export async function GET(request: Request, context: RouteContext) {
       ? undefined
       : String(scanStatus.retryAfterSeconds);
     return apiV2JsonResponse({
-      body: scanStatus,
+      body: persistedReport ? { ...scanStatus, siteAssessment: await loadScanSiteAssessment(persistedReport) } : scanStatus,
       headers: retryAfter ? { "Retry-After": retryAfter } : undefined,
       requestId: id,
       route: "api-v2-scan-status",

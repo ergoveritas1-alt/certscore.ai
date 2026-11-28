@@ -34,7 +34,7 @@ import type { FormSnapshotReviewer } from "./collection-surface-snapshots.js";
 import { startPostAcceptFormCapture } from "./post-accept-form-capture.js";
 import { isScopedSitsBorlabsControl, scopedAcceptClickWindowMs } from "./scoped-consent-action-window.js";
 import { readConsentActionLabelFields } from "./consent-action-label-fields.js";
-import { genericConsentActionLabelSupported } from "./consent-action-label-eligibility.js";
+import { expectedCookieUseName, genericConsentActionLabelSupported } from "./consent-action-label-eligibility.js";
 import { terminalConsentDecisionRead } from "./terminal-consent-decision.js";
 import { inspectCustomAcceptControl, isCustomAcceptControlCandidate, sameCustomAcceptControlBinding } from "./custom-accept-control.js";
 import { CONSENT_ACTIONABILITY_TRIAL_MS, CONSENT_ACTION_RECIPE_CANDIDATE_MAX, prioritizeConsentActionRecipes, consentActionBindingDeadline, findRetainedNativeConsentControl, matchRetainedControlBeforeTrial, liveConsentActionCmp, type RetainedNativeConsentSelector } from "./consent-action-recipe-priority.js";
@@ -230,6 +230,8 @@ export interface PostAcceptObserverInput {
    * still requires retained post-action evidence; classification alone never
    * confirms acceptance.
    */
+  /** Child crawl actions may only operate on their admitted exact document. */
+  crawlPageExactUrl?: string;
   allowCanonicalAcceptDiscovery?: boolean;
   /** Default-off exact-element proof/dispatch hardening for paired calibration. */
   boundControlDispatch?: boolean;
@@ -719,7 +721,7 @@ export async function runPostAcceptObserver(
       });
     }
     stage("context_setup");
-    const needsPublicNetworkGuard = input.interactionAuthorization.kind === "scan_target_resolution";
+    const needsPublicNetworkGuard = input.interactionAuthorization.kind === "scan_target_resolution" || !!input.crawlPageExactUrl;
     if (input.preparedActionPage) {
       ({ context, page } = takePreparedConsentActionPage(input.preparedActionPage, needsPublicNetworkGuard, "accept"));
     } else {
@@ -728,6 +730,15 @@ export async function runPostAcceptObserver(
       if (needsPublicNetworkGuard) await operation(() => installPublicNetworkGuardRoute(context!));
       stage("page_setup");
       page = await operation(() => context!.newPage(), value => value.close());
+    }
+    if (input.crawlPageExactUrl) {
+      const exactUrl = input.crawlPageExactUrl;
+      if (exactUrl !== input.url) throw new Error("Crawl page target mismatch");
+      await operation(() => context!.route("**/*", route => {
+        const request = route.request();
+        return request.isNavigationRequest() && !request.frame().parentFrame() && request.url() !== exactUrl
+          ? route.abort("blockedbyclient") : route.fallback();
+      }));
     }
     const setupPage = page;
     await operation(async () => {
@@ -1177,7 +1188,10 @@ export async function runPostAcceptObserver(
     const reviewedCookieChoice = Boolean(input.onWorkerDiscoveredClick) && !firstLayerProof &&
       REVIEWED_COOKIE_ACCEPT_CONTROLS.some(scope => scope.documentUrl === page?.url() &&
         normalizeAcceptControlLabel(scope.label) === selectedRecipe?.controlExpectedNormalizedLabel);
-    if (selectedRecipe.recipeId.startsWith("canonical-control:accept:") && !reviewedCookieChoice &&
+    const expectedName = expectedCookieUseName(selectedRecipe.controlExpectedNormalizedLabel);
+    const explicitCookieUse = expectedName && resolution.scope === page &&
+      (await resolution.control.getAttribute("aria-label", { timeout: 150 }).catch(() => null))?.trim().toLowerCase() === expectedName;
+    if (selectedRecipe.recipeId.startsWith("canonical-control:accept:") && !reviewedCookieChoice && !explicitCookieUse &&
       selectedRecipe.controlExpectedNormalizedLabel !== undefined &&
       (!authorizedExactTargetUrl || normalizeTargetUrl(page.url()) === normalizeTargetUrl(authorizedExactTargetUrl)) &&
       !genericConsentActionLabelSupported(selectedRecipe.controlExpectedNormalizedLabel, "accept")) {

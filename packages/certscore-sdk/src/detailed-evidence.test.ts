@@ -103,3 +103,22 @@ test("explicit report framework survives SDK pagination and drift fails closed",
     assert.throws(() => reconstructReportEvidencePages([a, b]), /mismatched/);
   } finally { globalThis.fetch = original; }
 });
+
+test("a full site report downloads in one read and resolves the selected scan's references", async () => {
+  const original = globalThis.fetch;
+  let calls = 0;
+  try {
+    globalThis.fetch = async input => {
+      calls++;
+      const endpoint = new URL(String(input));
+      assert.equal(endpoint.pathname, `/api/v2/scans/${scanId}/report-evidence`);
+      assert.equal(endpoint.searchParams.get("format"), "download");
+      return Response.json({ scan: { id: scanId }, siteAssessment: { scope: "full_site" }, reportViews: { ccpa_cpra: { siteAssessment: { reportContentRef: "/siteAssessment" } } } });
+    };
+    const result = await new CertScoreClient({ apiKey: "test-key" }).getReportEvidence(scanId);
+    assert.deepEqual((result.reportViews as any).ccpa_cpra.siteAssessment, result.siteAssessment);
+    assert.equal(calls, 1);
+    globalThis.fetch = async () => Response.json({ scan: { id: "different" } });
+    await assert.rejects(new CertScoreClient().getReportEvidence(scanId), /Mismatched report evidence scan/);
+  } finally { globalThis.fetch = original; }
+});

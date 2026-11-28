@@ -301,6 +301,13 @@ export interface RunScanInput {
    * Isolates independently mergeable evidence work for Lambda fan-out. The
    * default preserves the existing single-process scan behavior.
    */
+  /** Internal crawl admission. Both passive lanes enforce the admitted main-document scope. */
+  crawlPageCapture?: {
+    navigationHosts: string[];
+    navigationAllowed: (url: string) => boolean;
+    inventoryGraph?: { pageId: string; attemptId: string };
+    onInventoryEvidence?: (value: PreConsentRuntimeScannerResult) => void;
+  };
   resourceInventoryCrawl?: boolean;
   resourceInventoryDiscovery?: boolean;
   evidenceLane?: "combined" | "consent_proof" | "runtime_evidence" | "policy_evidence" | "gpc_observation";
@@ -614,6 +621,12 @@ export async function runScan(input: RunScanInput): Promise<CanonicalEvidenceBun
           : evidenceLane === "runtime_evidence" || evidenceLane === "gpc_observation"
             ? "runtime_evidence"
             : "combined",
+        ...(input.crawlPageCapture ? {
+          executionProfile: "inventory_only" as const,
+          navigationHosts: input.crawlPageCapture.navigationHosts,
+          navigationAllowed: input.crawlPageCapture.navigationAllowed,
+          pairedInventoryCapture: true,
+        } : {}),
         globalPrivacyControlEnabled: evidenceLane === "gpc_observation",
         gpcOptOutPrototype: evidenceLane === "gpc_observation" && (input.retainGpcObservation === true || typeof input.onGpcObservationSession === "function") ? { scanId } : undefined,
         gpcImpactScanId: evidenceLane === "runtime_evidence" ? scanId : undefined,
@@ -623,7 +636,11 @@ export async function runScan(input: RunScanInput): Promise<CanonicalEvidenceBun
           resourceInventoryContext = { finalUrl: page.url(), configuration, configurationHash: inventoryHash(configuration),
             links: input.resourceInventoryDiscovery ? (await page.locator("a[href]").evaluateAll(nodes => nodes.slice(0, 5000).map(node => (node as HTMLAnchorElement).href))).filter(url => url.length <= 2000) : [] };
         } : undefined,
-        runtimeGraph: input.runtimeGraph && evidenceLane !== "consent_proof" ? {
+        runtimeGraph: input.crawlPageCapture?.inventoryGraph && evidenceLane === "runtime_evidence" ? {
+          scanId: input.crawlPageCapture.inventoryGraph.pageId,
+          captureId: `${input.crawlPageCapture.inventoryGraph.pageId}:${input.crawlPageCapture.inventoryGraph.attemptId}:runtime_evidence`,
+          scenario: "pre_consent", mode: "project", startedAt,
+        } : input.runtimeGraph && evidenceLane !== "consent_proof" ? {
           ...input.runtimeGraph, captureId: `${input.runtimeGraph.scanId}:${evidenceLane}`,
           scenario: evidenceLane === "gpc_observation" ? "gpc" : "pre_consent", startedAt,
         } : undefined,
@@ -755,6 +772,12 @@ export async function runScan(input: RunScanInput): Promise<CanonicalEvidenceBun
           : evidenceLane === "runtime_evidence" || evidenceLane === "gpc_observation"
             ? "runtime_evidence"
             : "combined",
+        ...(input.crawlPageCapture ? {
+          executionProfile: "inventory_only" as const,
+          navigationHosts: input.crawlPageCapture.navigationHosts,
+          navigationAllowed: input.crawlPageCapture.navigationAllowed,
+          pairedInventoryCapture: true,
+        } : {}),
         globalPrivacyControlEnabled: evidenceLane === "gpc_observation",
         gpcOptOutPrototype: evidenceLane === "gpc_observation" && (input.retainGpcObservation === true || typeof input.onGpcObservationSession === "function") ? { scanId } : undefined,
         gpcImpactScanId: evidenceLane === "runtime_evidence" ? scanId : undefined,
@@ -766,7 +789,11 @@ export async function runScan(input: RunScanInput): Promise<CanonicalEvidenceBun
           resourceInventoryContext = { finalUrl: page.url(), configuration, configurationHash: inventoryHash(configuration),
             links: input.resourceInventoryDiscovery ? (await page.locator("a[href]").evaluateAll(nodes => nodes.slice(0, 5000).map(node => (node as HTMLAnchorElement).href))).filter(url => url.length <= 2000) : [] };
         } : undefined,
-        runtimeGraph: input.runtimeGraph && evidenceLane !== "consent_proof" ? {
+        runtimeGraph: input.crawlPageCapture?.inventoryGraph && evidenceLane === "runtime_evidence" ? {
+          scanId: input.crawlPageCapture.inventoryGraph.pageId,
+          captureId: `${input.crawlPageCapture.inventoryGraph.pageId}:${input.crawlPageCapture.inventoryGraph.attemptId}:runtime_evidence`,
+          scenario: "pre_consent", mode: "project", startedAt,
+        } : input.runtimeGraph && evidenceLane !== "consent_proof" ? {
           ...input.runtimeGraph, captureId: `${input.runtimeGraph.scanId}:${evidenceLane}`,
           scenario: evidenceLane === "gpc_observation" ? "gpc" : "pre_consent", startedAt,
         } : undefined,
@@ -1550,6 +1577,7 @@ export async function runScan(input: RunScanInput): Promise<CanonicalEvidenceBun
   await phaseRecorder.record("canonical_bundle_write", "started");
   await artifactWriter.writeJsonArtifact("CanonicalEvidenceBundle.json", bundle);
   await phaseRecorder.record("canonical_bundle_write", "completed");
+  input.crawlPageCapture?.onInventoryEvidence?.(preConsentResult);
   if (preConsentResult.gpcObservationSession && typeof input.onGpcObservationSession === "function") input.onGpcObservationSession(preConsentResult.gpcObservationSession);
   if (runtimeEvidenceFinalizationAfterAbort) {
     await phaseRecorder.record("runtime_evidence_deadline_finalization", "completed", {

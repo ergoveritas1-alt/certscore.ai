@@ -45,7 +45,8 @@ export function fullSitePolicy(env: Record<string, string | undefined> = {}) {
     discoveredUrls: bounded("MAX_DISCOVERED_URLS", 5000, maxPages, 20000),
     wallClockSeconds: bounded("MAX_SECONDS", 14400, 300, 86400),
     pageSeconds: 20,
-    leaseSeconds: 30, // exceeds the inventory-only 25-second Lambda hard timeout
+    leaseSeconds: 80, // covers passive capture, independent choices and verified persistence
+    pagePrivacy: "crawl_page_privacy.v1" as const,
     maxRetries: bounded("MAX_RETRIES", 1, 0, 2),
     sitemapDocuments: 25,
     discoveryBytes: 2 * 1024 * 1024,

@@ -1,3 +1,7 @@
+import { addAdditionalChoiceActivity, addSiteChoiceActivity, addSiteGpcActivity, siteChoiceActivitySchema, siteChoiceTimelineSchema, sitePageTimeline, type SiteChoiceTimeline } from "./full-site-choice-timeline";
+import { projectActionResourceInventory } from "../../lib/scans/action-resource-inventory";
+import { projectCaliforniaRegulatoryPriorities } from "../../lib/scans/california-regulatory-priorities";
+import { pageChoiceCounts, projectFullSiteChoiceEvidence } from "./full-site-choice-evidence";
 import { deriveCaliforniaFullSiteScore } from "../../lib/scans/california-regulatory-score";
 import { retainedConsentAssessment } from "../../lib/scans/after-action-report-eligibility";
 import { siteIntegrityPolicyForScoreVersion } from "../../lib/scans/site-integrity-score-policy";
@@ -60,6 +64,9 @@ const persistedScoreSchema = z.object({
     rules: z.array(z.object({ ruleId: z.string(), label: z.string(), policyDeductionPoints: z.number().int().positive(),
       decisionVerification: z.enum(["confirmed", "unconfirmed", "not_applicable", "unknown"]) })),
   })).optional(),
+  choiceTimelines: siteChoiceTimelineSchema.array().optional(),
+  choiceActivity: siteChoiceActivitySchema.optional(),
+  choiceCoverage: z.object({gpcDelivered:z.number().int().nonnegative(),visibleGpcAcknowledgments:z.number().int().nonnegative(),verifiedAcceptClicks:z.number().int().nonnegative(),verifiedRejectClicks:z.number().int().nonnegative()}).optional(),
   californiaSiteScore: californiaSiteScoreSchema.nullable().optional(),
   evidencePages: z.array(sitewideEvidencePageSchema),
   siteIntegrity: siteIntegritySiteReportSchema,
@@ -82,6 +89,9 @@ export type FullSiteScore = {
   scope: string;
   priorityReview: SitePriorityFinding[];
   deductions?: z.infer<typeof persistedScoreSchema>["deductions"];
+  choiceTimelines?: SiteChoiceTimeline[];
+  choiceActivity?: z.infer<typeof siteChoiceActivitySchema>;
+  choiceCoverage?: ReturnType<typeof pageChoiceCounts>;
   californiaSiteScore?: z.infer<typeof californiaSiteScoreSchema> | null;
   evidencePages?: SitewideEvidencePage[];
   siteIntegrity?: SiteIntegritySiteReport;
@@ -99,7 +109,7 @@ export function countAssessedNonEssentialStorage(rows: GdprEprivacyCoverageCheck
 /** Merge only canonical checklist projections. Repeated identities retain one deduction. */
 export function mergeSiteChecklistRows(home: GdprEprivacyCoverageChecklistItem[], additional: GdprEprivacyCoverageChecklistItem[]) {
   return home.map(row => {
-    // Additional passive captures cannot establish consent-control, policy or action findings.
+    // Only policy-approved rows can contribute an additional page’s evidence.
     if (!SCORING_RULE_BY_ID.get(row.id)?.siteWide) return row;
     const eligible = additional.filter(candidate => candidate.id === row.id && getGdprEprivacyRowDeduction(candidate) > 0);
     if (!eligible.length) return row;
@@ -117,6 +127,12 @@ export function mergeSiteChecklistRows(home: GdprEprivacyCoverageChecklistItem[]
         ...strongest.criticalEvidence.retainedEvidence,
         [field]: { ...(strongest.criticalEvidence.retainedEvidence[field] as Record<string, unknown>), [key]: [...identities] },
       } } };
+    }
+    if (row.id === "post_reject_tracking_reduction") {
+      const strongest = sources[0]!;
+      return { ...strongest, evidenceRefs: refs, criticalEvidence: { ...strongest.criticalEvidence,
+        retainedEvidence: { ...strongest.criticalEvidence.retainedEvidence,
+          sitePostRejectAssessments:sources.map(source => source.criticalEvidence.retainedEvidence.afterRejectScoringAssessment) } } };
     }
     if (EMBED_SCORE_ROW_IDS.some(id => id === row.id)) {
       const embedScoringEvidence = mergeEmbedScoringEvidence(sources.map(source => source.criticalEvidence.retainedEvidence));
@@ -176,8 +192,9 @@ export async function loadFullSiteScore(crawl: FullSiteCrawlRow, pages: CrawlPag
   const canonical = getPersistedCanonicalReportProjection(home);
   if (!canonical) return null;
   const assessment = readCaliforniaPrivacyReviewFromConsent(retainedConsentAssessment(home));
+  const pagePrivacy = (crawl.policy_json as {pagePrivacy?:string}).pagePrivacy === "crawl_page_privacy.v1";
   const scoreKey = (version: string, postureVersion: string) => createHash("sha256").update(JSON.stringify([
-    version, PRIORITY_VERSION, postureVersion, snapshot.report_projection_payload_sha256,
+    version, ...(pagePrivacy ? ["crawl_page_privacy.v1", "site-choice-timelines.v1"] : []), PRIORITY_VERSION, postureVersion, snapshot.report_projection_payload_sha256,
     crawl.configuration_hash, pages.map(p => [p.id, p.status, p.observation?.sourceHash]),
   ])).digest("hex");
   const key = scoreKey(VERSION, GDPR_EPRIVACY_EVIDENCE_SCORE_VERSION);
@@ -202,7 +219,7 @@ export async function loadFullSiteScore(crawl: FullSiteCrawlRow, pages: CrawlPag
       // those results from retained page evidence so site-wide effects remain intact.
       // Historical GDPR amounts stay fixed while the California crawl score is materialized.
       if (parsed.data.version !== VERSION || parsed.data.value !== null || homeScore === null) {
-        retainedSiteScore = groupStoredReportScorePriorities({ ...parsed.data, priorityReview: parsed.data.priorityReview.filter(row => row.id !== "gpc_response") });
+        retainedSiteScore = groupStoredReportScorePriorities({ ...parsed.data, priorityReview: pagePrivacy ? parsed.data.priorityReview : parsed.data.priorityReview.filter(row => row.id !== "gpc_response") });
         if (retainedSiteScore.californiaSiteScore !== undefined || assessment?.scanId !== crawl.scan_id || crawl.status !== "completed") return retainedSiteScore;
         retainedSiteScoreKey = saved.data.fullSiteScore.sourceHash;
       }
@@ -224,6 +241,21 @@ export async function loadFullSiteScore(crawl: FullSiteCrawlRow, pages: CrawlPag
       sourceHash: String(snapshot.report_projection_payload_sha256), homepage: true,
     }, canonical.checklistRows)];
     const additionalFindings: typeof canonical.globalUnifiedFindings = [];
+    const choicePriorityPages: { page: Pick<CrawlPage,"id"|"url">; findings: typeof canonical.globalUnifiedFindings }[] = [];
+    const choicePages: NonNullable<Parameters<typeof deriveCaliforniaFullSiteScore>[2]>[number][] = [];
+    const choiceCoverage = pageChoiceCounts(home.runtimeArtifacts ?? {});
+    const choiceTimelines: SiteChoiceTimeline[] = [];
+    const choiceActivity = {
+      accept: { flaggedItems: 0, measuredPages: 0, partialPages: 0 }, reject: { flaggedItems: 0, measuredPages: 0, partialPages: 0 },
+      gpc: { classifiedRequests: 0, measuredPages: 0, partialPages: 0 },
+    };
+    if (pagePrivacy) {
+      for (const action of ["accept", "reject"] as const) {
+        const projection = action === "accept" ? home.runtimeArtifacts?.postAcceptEvidenceProjection : home.runtimeArtifacts?.postRefusalEvidenceProjection;
+        addSiteChoiceActivity(choiceActivity[action], projectActionResourceInventory({pageId: crawl.scan_id, action, projection, assessment: retainedConsentAssessment(home)}));
+      }
+      addSiteGpcActivity(choiceActivity.gpc, home.runtimeArtifacts ?? {});
+    }
     const homeIntegrity = selectSiteIntegrityFinding(canonical.ownerUnifiedFindings);
     const homeProjection = siteIntegrityProjectionSchema.safeParse(home.runtimeArtifacts?.siteIntegrity);
     const siteIntegrity: SiteIntegritySiteReport = { findings: homeIntegrity ? [homeIntegrity] : [], coverage: pages.filter(page => !["excluded", "cancelled"].includes(page.status)).map(page => ({
@@ -235,7 +267,7 @@ export async function loadFullSiteScore(crawl: FullSiteCrawlRow, pages: CrawlPag
     const sources: FullSiteScore["sources"] = [];
     let scoredPages = 1, limitedPages = 0;
     let evidenceReadFailed = false;
-    const additionalPages = pages.filter(p => !["excluded", "cancelled"].includes(p.status) && p.observation?.executionProfile !== "homepage_baseline");
+    const additionalPages = pages.filter(p => p.source !== "homepage" && !["excluded", "cancelled"].includes(p.status) && p.observation?.executionProfile !== "homepage_baseline");
     const eligible = (page: CrawlPage) => Boolean(page.observation && isFullSiteScoringCaptureComplete(page) &&
       page.observation.parentScanId === crawl.scan_id && page.observation.pageJobId === page.id &&
       page.observation.configurationHash === crawl.configuration_hash && page.observation.runtimeGraph);
@@ -281,10 +313,25 @@ export async function loadFullSiteScore(crawl: FullSiteCrawlRow, pages: CrawlPag
           const finding = selectSiteIntegrityFinding(integrityPackets);
           if (finding) siteIntegrity.findings.push(finding);
         }
-        const pageRows = projectFullSiteScoringEvidence(evidence, page.id, observation.sourceHash, observation.finalUrl ?? observation.requestedUrl);
-        if (!pageRows) { evidenceReadFailed = true; limitedPages++; continue; }
+        const choice = pagePrivacy ? projectFullSiteChoiceEvidence(evidence.pagePrivacy, observation, crawl.region) : null;
+        const pageRows = projectFullSiteScoringEvidence(evidence, page.id, observation.sourceHash, observation.finalUrl ?? observation.requestedUrl, choice ?? {});
         const runtimeCoverage = additionalRuntimeSchema.safeParse(evidence);
+        if (pagePrivacy && pageRows) {
+          const findings = choice ? buildUnifiedFindingDisplayPackets({runtimeArtifacts: choice, reviewFindingCandidates: [],
+            validationFindings: [], validationFindingLookup:new Map()}) : [];
+          choiceTimelines.push(sitePageTimeline(page.id, page.finalUrl ?? page.url, choice, runtimeCoverage.data, findings, observation.attemptId));
+          if (choice) {
+            const counts = pageChoiceCounts(choice);
+            for (const key of Object.keys(counts) as (keyof typeof counts)[]) choiceCoverage[key] += counts[key];
+            addAdditionalChoiceActivity(choiceActivity, page.id, choice);
+            addSiteGpcActivity(choiceActivity.gpc, choice);
+            choicePages.push({scanId:observation.attemptId, findings});
+            choicePriorityPages.push({page:{id:page.id,url:page.finalUrl ?? page.url},findings});
+          }
+        }
+        if (!pageRows) { evidenceReadFailed = true; limitedPages++; continue; }
         if (!runtimeCoverage.success || runtimeCoverage.data.moduleRun.status !== "completed") { evidenceReadFailed = true; limitedPages++; }
+        else if (pagePrivacy && !choice) limitedPages++;
         projected.push(...pageRows);
         evidencePages.push(projectSitewideEvidencePage({
           pageId: page.id, url: page.finalUrl ?? page.url,
@@ -295,20 +342,44 @@ export async function loadFullSiteScore(crawl: FullSiteCrawlRow, pages: CrawlPag
       } catch { evidenceReadFailed = true; limitedPages++; }
     }
     const checklistRows = mergeSiteChecklistRows(canonical.checklistRows, projected);
-    const executive = projectExecutiveFindingsFromUnifiedPackets(canonical.ownerUnifiedFindings.filter(finding => finding.unifiedFindingId === "acceptance_signal_contradicts_action")).topFindings;
+    const acceptFindings = (packets: typeof canonical.ownerUnifiedFindings) =>
+      projectExecutiveFindingsFromUnifiedPackets(packets.filter(finding =>
+        finding.unifiedFindingId === "acceptance_signal_contradicts_action")).topFindings;
+    const homeExecutive = acceptFindings(canonical.ownerUnifiedFindings);
+    const executive = [...homeExecutive];
+    for (const { page, findings } of choicePriorityPages) {
+      const source = sources.find(row => row.pageId === page.id);
+      for (const finding of acceptFindings(findings)) {
+        source?.findingIds.push(finding.id);
+        if (!executive.some(existing => existing.id === finding.id)) executive.push(finding);
+      }
+    }
     const homePage = pages.find(page => page.source === "homepage");
     const homeFindingIds = buildChecklistConcernTopFindings(canonical.checklistRows).map(finding => String(finding.evidenceDetails?.policyEvidenceDetails?.rowId ?? finding.id));
     const priorityReview = buildSitePriorityReview(checklistRows, [
-      ...(homePage ? [{ id: homePage.id, url: homePage.finalUrl ?? homePage.url, homepage: true, findingIds: [...homeFindingIds, ...executive.map(finding => finding.id)] }] : []),
+      ...(homePage ? [{ id: homePage.id, url: homePage.finalUrl ?? homePage.url, homepage: true, findingIds: [...homeFindingIds, ...homeExecutive.map(finding => finding.id)] }] : []),
       ...sources.map(source => { const page = pages.find(page => page.id === source.pageId)!; return { id: page.id, url: page.finalUrl ?? page.url, homepage: false, findingIds: source.findingIds }; }),
     ], executive, [...canonical.ownerUnifiedFindings, ...additionalFindings], siteIntegrity);
+    for (const {page, findings} of choicePriorityPages) {
+      const source = {id:page.id, url:page.url, homepage:false};
+      for (const finding of projectCaliforniaRegulatoryPriorities(findings)) {
+        const existing = priorityReview.find(row => row.id === finding.id);
+        if (existing) {
+          if (!existing.pages.some(row => row.id === source.id)) existing.pages.push(source);
+          existing.observations ??= [];
+          existing.observations.push({id:finding.id,title:finding.title,summary:finding.summary,pages:[source]});
+        } else {
+          priorityReview.push({...finding,rank:priorityReview.length + 1,pages:[source]});
+        }
+      }
+    }
     const assessedNonEssentialStorage = countAssessedNonEssentialStorage(checklistRows);
     const assessedStorageRecords = (checklistRows.find(row => row.id === "pre_consent_cookies_storage")?.criticalEvidence.retainedEvidence.eligiblePreconsentCookieStorageRows ?? []) as Record<string, unknown>[];
     const explanation = deriveCanonicalOverallScoreExplanationForReport({ scanRecord: home, checklistRows, unifiedFindings: [...canonical.globalUnifiedFindings, ...additionalFindings] });
     const californiaSiteScore = crawl.status === "completed" && scoredPages > 1 && !evidenceReadFailed && assessment?.scanId === crawl.scan_id
-      ? deriveCaliforniaFullSiteScore({ assessment, checklistRows: canonical.checklistRows, unifiedFindings: canonical.ownerUnifiedFindings }, additionalFindings)
+      ? deriveCaliforniaFullSiteScore({ assessment, checklistRows: canonical.checklistRows, unifiedFindings: canonical.ownerUnifiedFindings }, additionalFindings, choicePages)
       : null;
-    const computedSiteScore = { siteIntegrity, assessedStorageRecords, evidencePages, assessedNonEssentialStorage, version: VERSION, priorityReview, value: explanation?.score ?? null, deductions: explanation?.deductions ?? [], scoredPages, limitedPages, sources, scope: "Homepage audit plus eligible retained storage, tracking, session replay, fingerprinting, sensitive-surface, embed, site-integrity and any already-retained verified accessibility evidence across scanned pages; duplicate identities count once. Additional-page consent, policy and action checks remain unassessed." };
+    const computedSiteScore = { ...(pagePrivacy ? {choiceCoverage, choiceTimelines, choiceActivity} : {}), siteIntegrity, assessedStorageRecords, evidencePages, assessedNonEssentialStorage, version: VERSION, priorityReview, value: explanation?.score ?? null, deductions: explanation?.deductions ?? [], scoredPages, limitedPages, sources, scope: pagePrivacy ? "Homepage audit and verified page-level privacy evidence across the crawl. Each choice visit is assessed independently. Repeated recipients follow the site scoring caps." : "Homepage audit plus eligible retained storage, tracking, session replay, fingerprinting, sensitive-surface, embed, site-integrity and any already-retained verified accessibility evidence across scanned pages; duplicate identities count once. Additional-page consent, policy and action checks remain unassessed." };
     // Persist the versioned, evidence-bound result once; table filtering and downloads reuse it.
     // Failed/partial scan pages are permanent coverage limitations, not failed reads.
     // Persist their honest limited result; retryable/unverifiable evidence reads must not
@@ -327,7 +398,7 @@ export async function loadFullSiteScore(crawl: FullSiteCrawlRow, pages: CrawlPag
   return result;
 }
 
-export function projectFullSiteScoringEvidence(evidence: Record<string, unknown>, pageId: string, sourceHash: string, documentUrl?: string) {
+export function projectFullSiteScoringEvidence(evidence: Record<string, unknown>, pageId: string, sourceHash: string, documentUrl?: string, choiceRuntime: Record<string, unknown> = {}) {
         const parsed = cookieEventSchema.array().safeParse(evidence.cookieEvents);
         if (!parsed.success) return null;
         // Preserve retained observation type and timing; a snapshot is never turned into a write.
@@ -360,7 +431,7 @@ export function projectFullSiteScoringEvidence(evidence: Record<string, unknown>
           runtimeTimeline: runtime.data.runtimeTimeline.filter(preConsent),
           collectionSurfaceObservations: runtime.data.collectionSurfaceObservations.filter(preConsent),
         }, requests, documentUrl) : {};
-        const runtimeArtifacts = { hybrid_runtime_evidence: { ...runtimeSummary, cookieWriteObservations, requestPurposeClassificationConfidence: requests } };
+        const runtimeArtifacts = { ...choiceRuntime, hybrid_runtime_evidence: { ...runtimeSummary, cookieWriteObservations, requestPurposeClassificationConfidence: requests } };
         const normalizedConcerns = buildNormalizedConcerns({ reviewFindingCandidates, validationFindings: [], runtimeArtifacts });
         const unifiedFindings = buildUnifiedFindingDisplayPackets({ reviewFindingCandidates, validationFindings: [], validationFindingLookup: new Map(), runtimeArtifacts });
         const coverageOutcomes = deriveGdprEprivacyCoveragePolicyOutcomes({ normalizedConcerns, runtimeArtifacts, coverageLimited: false, scanCompleted: true });

@@ -1,3 +1,4 @@
+import { siteAssessmentOpenApi } from "./site-assessment-openapi.js";
 import { gpcCmpStateComparisonOpenApi } from "./gpc-cmp-state-comparison-openapi.js";
 import { gpcGuidanceOpenApi } from "./gpc-guidance-openapi.js";
 import { postureScoresOpenApi } from "./posture-scores-openapi.js";
@@ -1223,6 +1224,7 @@ export function buildCertScoreApiV2OpenApiDocument() {
             completedAt: { type: ["string", "null"] },
             scanTimeSeconds: { type: ["number", "null"] },
             score: { type: ["integer", "null"], minimum: 0, maximum: 100 },
+            siteAssessment: { $ref: "#/components/schemas/SiteAssessment" },
             postureScores: { $ref: "#/components/schemas/PostureScores" },
             scoreStatus: { type: "string", enum: ["provisional", "final"] },
             scoreVersion: { type: ["string", "null"] },
@@ -1274,6 +1276,7 @@ export function buildCertScoreApiV2OpenApiDocument() {
           }
         },
         PrivacyAuditEvidence: privacyAuditEvidenceOpenApi,
+        SiteAssessment: siteAssessmentOpenApi,
         PostureScores: postureScoresOpenApi,
         Scan: {
           type: "object",
@@ -1294,6 +1297,7 @@ export function buildCertScoreApiV2OpenApiDocument() {
             completedAt: { type: ["string", "null"] },
             scanTimeSeconds: { type: ["number", "null"] },
             score: { type: ["integer", "null"], minimum: 0, maximum: 100 },
+            siteAssessment: { $ref: "#/components/schemas/SiteAssessment" },
             postureScores: { $ref: "#/components/schemas/PostureScores" },
             scoreStatus: { type: "string", enum: ["provisional", "final"] },
             scoreVersion: { type: ["string", "null"] },

@@ -324,7 +324,7 @@ test("owner-approved crawl limits and robots subset boundaries", () => {
   assert.deepEqual(policy.concurrency, { min: 1, max: 12, default: 4 });
   assert.equal(policy.wallClockSeconds, 14400);
   assert.equal(policy.pageSeconds, 20);
-  assert.equal(policy.leaseSeconds, 30);
+  assert.equal(policy.leaseSeconds, 80);
   assert.equal(
     validateFullSiteRequest(
       { fullSite: true, crawlOptions: { concurrency: 12 } },
@@ -399,4 +399,15 @@ test("destination summaries survive compaction and aggregate across pages withou
   const historical = aggregateFullSite(state, [page("homepage", [occurrence("request", "legacy")])]).resources[0]!;
   assert.equal(historical.destinationAssessedCount, 0);
   assert.deepEqual(historical.destinations, []);
+});
+
+test("retained page choice evidence round-trips and rejects a mismatched decompression length", async () => {
+  const { gzipSync } = await import("node:zlib");
+  const { readFullSiteChoiceEvidence, storeFullSiteChoiceEvidence } = await import("./full-site-privacy-artifact");
+  const original = {version:"crawl_page_privacy.v1",attemptId:"test",limited:["accept"]};
+  assert.deepEqual(storeFullSiteChoiceEvidence({networkEvents:[]},original),{networkEvents:[],pagePrivacy:original});
+  const raw = Buffer.from(JSON.stringify(original));
+  const envelope = {encoding:"crawl_page_privacy.gzip.v1",decodedBytes:raw.length,payload:gzipSync(raw).toString("base64")};
+  assert.deepEqual(readFullSiteChoiceEvidence(envelope),original);
+  assert.equal(readFullSiteChoiceEvidence({...envelope,decodedBytes:raw.length-1}),null);
 });

@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 
+export const FULL_SITE_WORKER_TIMEOUT_SECONDS = 70;
+
 /** Image promotion maintains SCANNER_IMAGE_DIGEST through guarded environment
  * writes. Never promise an image-only release under a no-configuration grant. */
 export function assertScannerConfigurationScope(input: {
@@ -35,7 +37,7 @@ export function scannerOperationalSnapshot(value: unknown, input: { memoryMb: nu
       typeof v.RevisionId !== "string" || !v.RevisionId || v.EnvironmentError || v.State !== "Active" || v.LastUpdateStatus !== "Successful" ||
       !variables || typeof variables !== "object" || Array.isArray(variables) || Object.values(variables).some(x => typeof x !== "string")) return fail();
   const env = variables as Record<string, string>;
-  if (input.inventory && (v.Timeout !== 25 || env.CERTSCORE_FULL_SITE_INVENTORY_WORKER !== "1")) return fail();
+  if (input.inventory && (v.Timeout !== FULL_SITE_WORKER_TIMEOUT_SECONDS || env.CERTSCORE_FULL_SITE_INVENTORY_WORKER !== "1")) return fail();
   return { memoryMb: input.memoryMb, timeoutSeconds: v.Timeout,
     environmentSha256: createHash("sha256").update(JSON.stringify(Object.entries(env)
       .filter(([key]) => key !== "SCANNER_IMAGE_DIGEST").sort(([a], [b]) => a.localeCompare(b)))).digest("hex") };

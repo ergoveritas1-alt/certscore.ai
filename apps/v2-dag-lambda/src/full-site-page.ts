@@ -123,7 +123,7 @@ export async function requestFullSiteControl(controlUrl: URL, message: z.infer<t
 export async function runFullSitePage(event: unknown, options: { s3Client?: S3Client; control?: (body: Record<string, unknown>) => Promise<any> } = {}) {
   if (process.env.CERTSCORE_FULL_SITE_INVENTORY_WORKER !== "1")
     throw new Error("Inventory requires its dedicated worker.");
-  const invocationDeadline = Date.now() + 24000;
+  const invocationDeadline = Date.now() + 68000;
   const remaining = (cap: number, reserve = 0) => {
     const ms = Math.min(cap, invocationDeadline - Date.now() - reserve);
     if (ms <= 0) throw new Error("Inventory publication deadline reached.");
@@ -151,6 +151,7 @@ export async function runFullSitePage(event: unknown, options: { s3Client?: S3Cl
   });
   if (!admitted.grant) return { status: "not_admitted" };
   const grant = admitted.grant as {
+    pagePrivacy?: "crawl_page_privacy.v1";
     scanId: string;
     pageId: string;
     attemptId: string;
@@ -174,12 +175,14 @@ export async function runFullSitePage(event: unknown, options: { s3Client?: S3Cl
   const abort = new AbortController();
   const deadline = setTimeout(
     () => abort.abort(new Error("Inventory page deadline reached.")),
-    remaining(20000, 4000),
+    remaining(grant.pagePrivacy ? 60000 : 20000, 4000),
   );
   let packet;
   let evidenceBody: string;
   try {
-    const visit = await runInventoryOnly({
+    const visit = grant.pagePrivacy === "crawl_page_privacy.v1"
+      ? await (await import("./full-site-privacy.js")).runPageWithPrivacy(grant, outDir, abort.signal, !!options.control)
+      : await runInventoryOnly({
       parentScanId: grant.scanId,
       url: grant.url,
       region: grant.region,

@@ -58,3 +58,25 @@ test("accidental table pagination and malformed image references fail closed", (
   report.collectionSurfaces.rows[0]!.snapshot = { status: "available", url: "/bad" };
   assert.throws(() => fullSiteEvidenceExport(scanId, report), /Invalid retained/);
 });
+
+test("site exports preserve both aggregate scores and an observed zero across filtered report sections", async () => {
+  const { projectSiteAssessment } = await import("./site-assessment");
+  const { selectReportEvidenceSection } = await import("./report-evidence-selection");
+  const { visibleFullSiteReport } = await import("./report-visible-fields");
+  const coverage = { verifiedAcceptClicks: 8, verifiedRejectClicks: 7, gpcDelivered: 12, visibleGpcAcknowledgments: 0 };
+  const score = { value: 28, californiaSiteScore: null, scoredPages: 12, limitedPages: 0, choiceCoverage: coverage };
+  const summary = { counts: { completed: 11, partial: 2, blockedFailed: 1, excluded: 4 } };
+  const siteAssessment = projectSiteAssessment({ summary, score });
+  assert.deepEqual(siteAssessment, { scope: "full_site", pagesScanned: 13, gdprEprivacyScore: 28, ccpaCpraScore: null, scoredPages: 12, limitedPages: 0, choiceCoverage: coverage });
+  assert.equal(projectSiteAssessment({ summary, score: null }).pagesScanned, 13);
+  assert.equal(projectSiteAssessment({ summary: { counts: { completed: 0, partial: 0 } }, score: null }).pagesScanned, 0);
+  assert.equal(projectSiteAssessment({ summary, score: { ...score, choiceCoverage: undefined } })?.choiceCoverage, undefined);
+  for (const section of ["gpc", "consent"] as const) {
+    const selection = selectReportEvidenceSection({ siteAssessment }, section);
+    assert.deepEqual(selection.report.siteAssessment, siteAssessment);
+  }
+  const visible = visibleFullSiteReport({ score: { ...score, californiaSiteScore: { score: 81 }, deductions: ["private"] } });
+  assert.deepEqual(visible.score?.californiaSiteScore, { score: 81 });
+  assert.deepEqual(visible.score?.choiceCoverage, coverage);
+  assert.ok(!Object.hasOwn(visible.score!, "deductions"));
+});

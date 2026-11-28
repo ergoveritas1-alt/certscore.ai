@@ -655,11 +655,11 @@ export async function loadFullSiteExport(scanId: string) {
   const report = await loadFullSiteReport(scanId, new URLSearchParams({ kind: "all" }), true);
   if (!report) return undefined;
   return {
-    scope: "Full homepage audit plus additional-page resource inventories",
+    scope: report.score?.choiceCoverage ? "Full homepage audit plus resource inventory, GPC, Accept and Reject on eligible additional pages" : "Full homepage audit plus additional-page resource inventories",
     scoreScope: "Full-site score",
     score: report.score,
     ...(report.additionalPageNoticeCoverage ? { additionalPageNoticeCoverage: report.additionalPageNoticeCoverage } : {}),
-    condition: "Fresh visit, no consent action.",
+    condition: report.score?.choiceCoverage ? "Fresh baseline and independent choice visits." : "Fresh visit, no consent action.",
     countingScope:
       "Across observed pages; independent visits. Positive partial evidence included.",
     summary: report.summary,
@@ -743,6 +743,8 @@ export async function loadFullSiteReportPreview(scanId: string, retainedCrawl?: 
       score: score ? { version: score.version, value: score.value, scoredPages: score.scoredPages,
         limitedPages: score.limitedPages, scope: score.scope, priorityReview: score.priorityReview,
         californiaSiteScore: score.californiaSiteScore,
+        choiceCoverage: score.choiceCoverage,
+        choiceActivity: score.choiceActivity,
         assessedNonEssentialStorage: score.assessedNonEssentialStorage } : null,
       finalizationStartedAt: fullSiteFinalizationStartedAt(crawl, records), networkOverview,
       forms: { count: forms.reduce((n, form) => n + (form?.inventory.forms.length ?? 0), 0),

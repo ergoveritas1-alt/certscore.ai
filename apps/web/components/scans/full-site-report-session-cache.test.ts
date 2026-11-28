@@ -31,7 +31,7 @@ test("compact first view is scoped, expiring and excludes transient or oversized
   assert.equal(writeFullSitePreviewSessionCache(storage, "scan-a", "scope", {...preview, score:null}, 2000), false);
   assert.equal(writeFullSitePreviewSessionCache(storage, "scan-a", "scope", {...preview, extra:"x".repeat(500_000)} as FullSiteReportPreview, 2000), false);
   assert.equal(writeFullSitePreviewSessionCache({setItem(){throw new Error("Quota");}}, "scan-a", "scope", preview, 2000), false);
-  storage.setItem("certscore:full-site-overview:v1", "malformed");
+  storage.setItem("certscore:full-site-overview:v2", "malformed");
   assert.equal(readFullSitePreviewSessionCache(storage, "scan-a", "scope", 2000), null);
 });
 

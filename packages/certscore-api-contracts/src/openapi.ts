@@ -1,3 +1,4 @@
+import { siteAssessmentOpenApi } from "./site-assessment-openapi.js";
 import { postureScoresOpenApi } from "./posture-scores-openapi.js";
 import { scanReportSummaryOpenApi } from "./scan-report-summary-openapi.js";
 import { accessibilityAuditEvidenceOpenApiProperties } from "./accessibility-audit.js";
@@ -277,6 +278,7 @@ export function buildPulseV1OpenApiDocument() {
                 headline: { type: "string" },
                 score: { type: ["integer", "null"] },
                 riskLevel: { type: "string" },
+                siteAssessment: siteAssessmentOpenApi,
                 postureScores: postureScoresOpenApi,
                 coverageNote: { type: "string" }
               }

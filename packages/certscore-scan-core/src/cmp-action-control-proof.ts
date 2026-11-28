@@ -1,3 +1,4 @@
+import { cookieUseNameConflicts } from "./consent-action-label-eligibility.js";
 import { isReviewedWorkerNecessaryOnlyRejectProof, workerDiscoveredFrameMatchesTarget } from "./post-refusal-target-authorization.js";
 import { verifyStarfieldConsentListener } from "./starfield-consent-listener.js";
 import { verifyCaiaAcceptListeners } from "./caia-accept-control.js";
@@ -312,6 +313,9 @@ async function buildConsentActionControlProofWithinBoundary(input: ConsentAction
       }
     : await guard.read(() => readControlLabelFields(input.control));
   const bounded = boundFields(fields);
+  if (input.action === "accept" && cookieUseNameConflicts(bounded.visibleText, bounded.ariaLabel)) {
+    return { status: "label_mismatch", reason: "cookie_use_accessible_name_conflicts_with_visible_label" };
+  }
   // Retain the exact bounded label sources read for proof, without another DOM
   // round trip. This is a candidate read, never dispatch or registration proof.
   const labelEntries = ([['aria_label', bounded.ariaLabel], ['visible_text', bounded.visibleText],

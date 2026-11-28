@@ -1,5 +1,5 @@
 import type { ReportEvidencePage } from "./types.js";
-import { reconstructReportEvidencePages, type ReportEvidenceDocument } from "./detailed-evidence.js";
+import { resolveReportDocument, reconstructReportEvidencePages, type ReportEvidenceDocument } from "./detailed-evidence.js";
 import { createHmac } from "node:crypto";
 import { recordCertScoreErrorContext, CertScoreError, CertScoreApiError, InvalidUrlError, CertScoreScanFailedError, ThrottledError } from "./errors.js";
 import { adaptivePollIntervalMs, parseRetryAfter, retryDelayMs, sleep, SUCCESS_STATUSES, throwForTerminalStatus, throwTimeout } from "./poll.js";
@@ -291,6 +291,15 @@ export class CertScoreClient {
 
   /** Read and reconstruct retained report evidence only when explicitly requested. */
   async getReportEvidence(scanId: string, options: ApiV2RequestOptions & { reviewFocus?: ReportEvidencePage["reviewFocus"]; section?: ReportEvidencePage["section"]; maxPages?: number } = {}): Promise<ReportEvidenceDocument> {
+    if (options.section === undefined && options.maxPages === undefined) {
+      const endpoint = this.url(`/api/v2/scans/${encodeURIComponent(scanId)}/report-evidence`);
+      endpoint.searchParams.set("format", "download");
+      if (options.reviewFocus) endpoint.searchParams.set("reviewFocus", options.reviewFocus);
+      const document = await this.fetchJson<Record<string, unknown>>(endpoint, options);
+      if (asRecord(document.scan).id !== scanId) throw new Error("Mismatched report evidence scan.");
+      if (options.reviewFocus && document.reviewFocus !== options.reviewFocus) throw new Error("Mismatched report evidence framework.");
+      return resolveReportDocument(document, scanId);
+    }
     const maxPages = options.maxPages ?? 20;
     if (!Number.isInteger(maxPages) || maxPages < 1 || maxPages > 100) throw new Error("maxPages must be between 1 and 100.");
     const pages: ReportEvidencePage[] = [];

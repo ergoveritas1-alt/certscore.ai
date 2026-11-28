@@ -1,4 +1,4 @@
-import type { PostureScores, ReportEvidencePage } from "./types.js";
+import type { SiteAssessment, PostureScores, ReportEvidencePage } from "./types.js";
 
 import type { DetailedEvidenceReport, PublicCmpAudit, PublicCmsSecurity } from "./detailed-evidence-types.js";
 export type { ReportRequestDetail, CmpAuditAvailability, DetailedEvidenceCounts, DetailedEvidenceRow, DetailedEvidenceSection, DetailedEvidenceReport, PublicCmpAudit, PublicCmsSecurity, ConsentControlMeasurement } from "./detailed-evidence-types.js";
@@ -6,6 +6,7 @@ export type { ReportRequestDetail, CmpAuditAvailability, DetailedEvidenceCounts,
 /** Reconstructed report content; canonical findings and the audit remain separate. */
 export interface ReportEvidenceDocument {
   postureScores?: PostureScores;
+  siteAssessment?: SiteAssessment;
   findings?: Array<{
     id: string;
     status: string;
@@ -57,14 +58,6 @@ export function reconstructReportEvidencePages(pages: readonly ReportEvidencePag
   let root: any;
   const assigned = new Set<string>();
   const chunks = new Map<string, { parts: Map<number, string>; total: number }>();
-  function read(path: string): any {
-    let value = root;
-    for (const key of tokens(path)) {
-      if (!value || typeof value !== "object" || !Object.hasOwn(value, key)) throw new Error("Unresolved report evidence reference.");
-      value = value[key];
-    }
-    return value;
-  }
   function write(path: string, value: unknown) {
     if (assigned.has(path)) throw new Error("Duplicate report evidence entry.");
     assigned.add(path);
@@ -72,7 +65,7 @@ export function reconstructReportEvidencePages(pages: readonly ReportEvidencePag
     const keys = tokens(path);
     if (!keys.length) { root = structuredClone(value); return; }
     const key = keys.pop()!;
-    const parent = read(keys.length ? `/${keys.map(key => key.replace(/~/g, "~0").replace(/\//g, "~1")).join("/")}` : "");
+    const parent = read(root, keys.length ? `/${keys.map(key => key.replace(/~/g, "~0").replace(/\//g, "~1")).join("/")}` : "");
     if (!parent || typeof parent !== "object" || Array.isArray(parent) && !/^(0|[1-9]\d*)$/.test(key)) throw new Error("Invalid report evidence container.");
     parent[key] = structuredClone(value);
   }
@@ -90,6 +83,20 @@ export function reconstructReportEvidencePages(pages: readonly ReportEvidencePag
     if (group.parts.size !== group.total) throw new Error("Incomplete report evidence string chunks.");
     write(path, Array.from({ length: group.total }, (_, i) => group.parts.get(i)!).join(""));
   }
+  return resolveReportDocument(root, first.scanId);
+}
+
+function read(root: any, path: string): any {
+  let value = root;
+  for (const key of tokens(path)) {
+    if (!value || typeof value !== "object" || !Object.hasOwn(value, key)) throw new Error("Unresolved report evidence reference.");
+    value = value[key];
+  }
+  return value;
+}
+
+export function resolveReportDocument(root: any, scanId: string): ReportEvidenceDocument {
+  safeValue(root);
   const active = new Set<object>(), resolved = new Map<object, any>();
   function resolve(value: any): any {
     if (!value || typeof value !== "object") return value;
@@ -97,14 +104,14 @@ export function reconstructReportEvidencePages(pages: readonly ReportEvidencePag
     if (resolved.has(value)) return resolved.get(value);
     active.add(value);
     let result = value;
-    if (Object.keys(value).length === 1 && typeof value.reportContentRef === "string") result = resolve(read(value.reportContentRef));
+    if (Object.keys(value).length === 1 && typeof value.reportContentRef === "string") result = resolve(read(root, value.reportContentRef));
     else for (const key of Object.keys(value)) value[key] = resolve(value[key]);
     active.delete(value); resolved.set(value, result); return result;
   }
   root = resolve(root);
   if (!root || typeof root !== "object" || Array.isArray(root)) throw new Error("Invalid report evidence document.");
   for (const field of ["detailedEvidence", "cmpAudit", "cmsSecurity"]) {
-    if (root[field] && root[field].scanId !== first.scanId) throw new Error("Mismatched retained evidence scan identity.");
+    if (root[field] && root[field].scanId !== scanId) throw new Error("Mismatched retained evidence scan identity.");
   }
   return root as ReportEvidenceDocument;
 }

@@ -1,3 +1,5 @@
+import { projectSiteAssessment } from "../../../../../../lib/api-v2/site-assessment";
+import { loadScanSiteAssessment } from "../../../../../../server/scans/site-assessment";
 import { buildFullEvidencePackage } from "../../../../../../lib/api-v2/full-evidence-package";
 import { buildCanonicalReportExport } from "../../../../../../server/scans/report-export";
 import { buildTrackingWorkpaper, renderTrackingWorkpaperCsv } from "../../../../../../server/scans/tracking-workpaper";
@@ -67,13 +69,15 @@ export async function GET(request: Request, context: { params: Promise<{ scanId:
       displayReport = buildTrackingWorkpaper(report);
     } else {
       const { fullSite: _privateConfiguration, ...baseReport } = await buildVerifiedTimelineReportModel(record, {includeGpcInventory:!section || section === "gpc" || section === "tracking"});
-      const report = reviewFocus ? { ...baseReport, reviewFocus } : baseReport;
+
       const isFullSite = record.scan.scanConfigJson?.fullSite === true && (!section || section === "forms" || section === "tracking");
       const fullSite = isFullSite ? await loadFullSiteReport(scanId, new URLSearchParams({ kind: "all" }), true) : null;
       if (isFullSite && !fullSite) return reply(buildApiV2Error({ code: "not_found", message: "Full-site evidence is unavailable; no partial export was returned." }), 404);
       if (fullSite && ["waiting_homepage", "running"].includes(fullSite.summary.state.status)) {
         return reply(buildApiV2Error({ code: "invalid_url", message: "Full-site capture is still in progress. Wait for the full-site report to finish before starting its export." }), 409);
       }
+      const siteAssessment = fullSite ? projectSiteAssessment(fullSite) : baseReport.resultDisposition !== "no_go" ? await loadScanSiteAssessment(record) : undefined;
+      const report = { ...baseReport, ...(reviewFocus ? { reviewFocus } : {}), ...(siteAssessment ? { siteAssessment } : {}) };
       if (!section && report.resultDisposition !== "no_go") {
         displayReport = buildFullEvidencePackage(record, report, fullSite ? fullSiteEvidenceExport(scanId, fullSite) : undefined);
       } else {

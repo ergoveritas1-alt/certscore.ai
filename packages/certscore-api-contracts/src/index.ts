@@ -1,3 +1,4 @@
+export * from "./site-assessment.js";
 export * from "./api-v2.js";
 export * from "./accessibility-audit.js";
 export * from "./scan-report-summary.js";

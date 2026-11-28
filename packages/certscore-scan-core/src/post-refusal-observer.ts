@@ -250,6 +250,8 @@ export interface PostRefusalObserverInput {
    * still requires retained post-action evidence; classification alone never
    * confirms refusal.
    */
+  /** Child crawl actions may only operate on their admitted exact document. */
+  crawlPageExactUrl?: string;
   allowCanonicalRejectDiscovery?: boolean;
   /** Default-off exact-element proof/dispatch hardening for paired calibration. */
   boundControlDispatch?: boolean;
@@ -801,7 +803,7 @@ export async function runPostRefusalObserver(
       ownsBrowser = true;
     }
     const blankSetupStartedAtMs = prepared ? Date.now() : 0;
-    const needsPublicNetworkGuard = input.interactionAuthorization.kind === "scan_target_resolution";
+    const needsPublicNetworkGuard = input.interactionAuthorization.kind === "scan_target_resolution" || !!input.crawlPageExactUrl;
     let prematureRequest = false;
     const holdBlank = async (route: Route) => {
       prematureRequest = true;
@@ -816,6 +818,15 @@ export async function runPostRefusalObserver(
       if (needsPublicNetworkGuard) await operation(() => installPublicNetworkGuardRoute(context!));
       if (prepared) await operation(() => context!.route("**/*", holdBlank));
       page = await operation(() => context!.newPage(), value => value.close());
+    }
+    if (input.crawlPageExactUrl) {
+      const exactUrl = input.crawlPageExactUrl;
+      if (exactUrl !== input.url) throw new Error("Crawl page target mismatch");
+      await operation(() => context!.route("**/*", route => {
+        const request = route.request();
+        return request.isNavigationRequest() && !request.frame().parentFrame() && request.url() !== exactUrl
+          ? route.abort("blockedbyclient") : route.fallback();
+      }));
     }
     const setupPage = page;
     await operation(async () => {

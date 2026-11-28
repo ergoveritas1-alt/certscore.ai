@@ -196,6 +196,12 @@ export const CONSENT_CONTROL_PHRASE_REGISTRY: ConsentControlTerm[] = [
   // Reviewed direct Portuguese refusal; keep exactness and consent context.
   { locale: "pt", phrase: "rejeitar", intent: "reject", strength: "direct",
     exactLabelOnly: true, requiresConsentContext: true },
+  // These full accessible names explicitly accept cookie use. Short approval
+  // or dismissal labels retain their existing observation-only treatment.
+  { locale: "ru", phrase: "принять использование cookies", intent: "accept", strength: "direct",
+    exactLabelOnly: true, requiresConsentContext: true },
+  { locale: "tr", phrase: "çerez kullanımını kabul et", intent: "accept", strength: "direct",
+    exactLabelOnly: true, requiresConsentContext: true },
   // October 9 retained-cohort audit: exact, contextual observation vocabulary.
   // These aliases do not extend the separately reviewed action recipes.
   ...([

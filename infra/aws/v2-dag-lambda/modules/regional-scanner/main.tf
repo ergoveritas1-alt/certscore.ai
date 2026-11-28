@@ -467,7 +467,7 @@ resource "aws_lambda_function" "inventory" {
   package_type  = "Image"
   image_uri     = var.image_uri
   memory_size   = var.memory_size
-  timeout       = 25
+  timeout       = 70
 
   ephemeral_storage { size = 512 }
 

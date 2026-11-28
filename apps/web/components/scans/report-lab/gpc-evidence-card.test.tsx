@@ -31,6 +31,45 @@ test("GPC detail exposes verified facts without score deduction wording",()=>{
   assert.equal(eu,"","California GPC evidence cannot leak through a direct EU card render");
 });
 
+test("the California GPC card separates visible acknowledgment from qualifying collection", async () => {
+  const { collectionPairFixture, collectionFixtureSource } = await import("../../../../../packages/certscore-scan-core/src/test-fixtures/gpc-collection-pair.cases");
+  const { buildGpcResponseAssessment } = await import("../../../../../packages/certscore-scan-core/src/gpc-response-assessment");
+  const { buildGpcProductionAssessment } = await import("../../../../../packages/certscore-scan-core/src/gpc-production-observation");
+  const { buildGpcActivityComparison } = await import("../../../../../packages/certscore-scan-core/src/gpc-activity-comparison");
+  const { buildGpcResponseReportProjection } = await import("./gpc-report-projection");
+  const pair = collectionPairFixture();
+  const baseline = collectionFixtureSource(pair.baseline), gpc = collectionFixtureSource(pair.gpc);
+  const scanId = pair.gpc.scanId;
+  const comparison = buildGpcResponseAssessment({ ...pair, baselineArtifact: baseline.pointer, gpcArtifact: gpc.pointer });
+  const assessment = buildGpcProductionAssessment({ scanId, comparison, source: gpc });
+  const activityComparison = buildGpcActivityComparison({ scanId, baseline, gpc, observation: assessment.observation });
+  assert.ok(activityComparison?.collectionComparison);
+  const findings = [{ unifiedFindingId: "gpc_response", summary: "Retained GPC observation.",
+    presentationDecision: { status: "surface" }, details: { family: "privacy_signal", kind: "gpc_response", assessment, activityComparison } }] as const;
+  const result = buildGpcResponseReportProjection(findings as never);
+  assert.ok(result);
+  const html = renderToStaticMarkup(<GpcEvidenceIndexCard projection={result} california />);
+  assert.match(html, /Visible GPC acknowledgment/);
+  assert.match(html, /Qualifying advertising collection/);
+  assert.match(html, /Observed with GPC · 1 without GPC, 1 with GPC in the matched/);
+  const limited = structuredClone(activityComparison);
+  limited.collectionComparison!.gpc.rowsTruncated = true;
+  const limitedResult = buildGpcResponseReportProjection(findings as never, { scanId, activityComparison: limited });
+  assert.ok(limitedResult);
+  const limitedHtml = renderToStaticMarkup(<GpcEvidenceIndexCard projection={limitedResult} california />);
+  assert.match(limitedHtml, /Qualifying advertising collection<\/dt><dd[^>]*>Not assessed from this capture/);
+  assert.doesNotMatch(limitedHtml, /1 without GPC, 1 with GPC in the matched/);
+
+  const requestComparisonOnly = structuredClone(activityComparison);
+  delete requestComparisonOnly.collectionComparison;
+  requestComparisonOnly.activity.advertisingMarketing = { baselineRequests: 1, gpcRequests: 0, baselineServices: 1, gpcServices: 0 };
+  const requestResult = buildGpcResponseReportProjection(findings as never, { scanId, activityComparison: requestComparisonOnly });
+  assert.ok(requestResult);
+  const requestHtml = renderToStaticMarkup(<GpcEvidenceIndexCard projection={requestResult} california />);
+  assert.match(requestHtml, /Qualifying advertising collection<\/dt><dd[^>]*>Not assessed · Matched collection proof unavailable/);
+  assert.doesNotMatch(requestHtml, /None observed with GPC/);
+});
+
 test("GPC detail groups qualifying recipients and shows retained request timing without deduction copy",()=>{
   const timed=structuredClone(projection);
   if(timed.assessment.contractVersion !== "certscore.gpc-response-assessment.v3")throw Error('v3 required');

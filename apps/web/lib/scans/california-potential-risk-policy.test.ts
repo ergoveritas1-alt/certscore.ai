@@ -17,7 +17,7 @@ import {deriveConsentControlAssessment,gpcObservationSessionSchema} from "@certs
 import {inspectMeasurementRequest,resolveCanonicalVendor} from "@certscore/vendor-resolver";
 import {assessGpcPotentialRisk,assessRejectPotentialRisk,retainedPotentialRisk,CA_POTENTIAL_RISK_FINDING} from "./california-potential-risk-policy";
 import {buildUnifiedFindingDisplayPackets} from "./unified-findings";
-import {deriveCaliforniaRegulatoryScore} from "./california-regulatory-score";
+import {deriveCaliforniaFullSiteScore,deriveCaliforniaRegulatoryScore} from "./california-regulatory-score";
 import {projectCaliforniaRegulatoryPriorities} from "./california-regulatory-priorities";
 import {californiaCoverageFixture,CA_FIXTURE_SOURCE,CA_FIXTURE_URL} from "../../server/scans/california-review-coverage.fixture";
 import {projectCaliforniaPrivacyReview} from "../../server/scans/california-privacy-review-projection";
@@ -451,4 +451,17 @@ test("a bound GPC cookie alone reaches the California score through the persiste
   assert.match(finding.summary,/cookie snapshot observation under GPC/);
   o.delivery.httpHeaderRetained=false;
   assert.equal(assessGpcPotentialRisk(capture),null);
+});
+
+test("crawl choice findings apply to their own verified attempt and repeat recipients count once", () => {
+  const child = canonical(runtime());
+  const home = canonical({});
+  // Use the fully bound homepage materialization for its own policy findings.
+  const baseline = {assessment:home.assessment, checklistRows:[], unifiedFindings:home.findings};
+  const initial = deriveCaliforniaFullSiteScore(baseline, [])!;
+  const visit = {scanId:child.assessment.scanId, findings:child.findings};
+  const actual = deriveCaliforniaFullSiteScore(baseline, [], [visit])!;
+  assert.ok(actual.score! < initial.score!);
+  assert.deepEqual(deriveCaliforniaFullSiteScore(baseline, [], [visit,visit]),actual);
+  assert.deepEqual(deriveCaliforniaFullSiteScore(baseline, [], [{...visit,scanId:"unrelated-attempt"}]),initial);
 });

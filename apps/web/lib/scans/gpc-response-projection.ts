@@ -141,7 +141,7 @@ export function buildCanonicalGpcResponseProjection(
   const measured = describeMeasuredGpcActivity(activityComparison);
   const presentation = describeCanonicalGpcResponse(parsedAssessment.data);
   const observedFacts = describeGpcObservedFacts(parsedAssessment.data.contractVersion === "certscore.gpc-response-assessment.v3"
-    ? parsedAssessment.data.observation : undefined);
+    ? parsedAssessment.data.observation : undefined, activityComparison);
   if (finding.details.vendorFindings?.length) {
     observedFacts.unshift({label: "Advertising activity with GPC", value: finding.details.vendorFindings.map(row =>
       `${row.entity}${row.firstMs === undefined ? "" : ` · first observed +${row.firstMs} ms from GPC visit start`}`).join("; ")});

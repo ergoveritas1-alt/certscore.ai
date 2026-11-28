@@ -1,5 +1,6 @@
 "use client";
 
+import { FullSiteChoiceSummary } from "./full-site-choice-summary";
 import { californiaAssessmentPresentation } from "../../lib/scans/california-assessment-presentation";
 import { buildRegulatoryAssessmentHighlights } from "../../lib/scans/regulatory-assessment-highlights";
 import type { AssessmentReportIdentity } from "../../lib/scans/california-assessment-result-summary";
@@ -23,7 +24,7 @@ export function FullSiteExecutiveSummary({ score, californiaScore, additionalPag
   reportIdentity?: AssessmentReportIdentity;
   californiaScore?: CaliforniaRegulatoryScore | null;
   additionalPageNoticeCoverage?: FullSiteReportResponse["additionalPageNoticeCoverage"];
-  score?: (Pick<NonNullable<FullSiteReportResponse["score"]>, "value" | "priorityReview" | "scoredPages" | "californiaSiteScore"> & { limitedPages?: number; deductions?: ScoreDeductions }) | null;
+  score?: (Pick<NonNullable<FullSiteReportResponse["score"]>, "value" | "priorityReview" | "scoredPages" | "californiaSiteScore" | "choiceCoverage" | "choiceActivity"> & { limitedPages?: number; deductions?: ScoreDeductions }) | null;
   pending: boolean;
   loadingSavedResult?: boolean;
   statusLabel?: string;
@@ -65,17 +66,17 @@ export function FullSiteExecutiveSummary({ score, californiaScore, additionalPag
   const californiaReview = reviewFocus === "ccpa_cpra";
   const californiaPresentation = californiaAssessmentPresentation(californiaScore?.reviewCoverage);
   const californiaSiteScore = score?.californiaSiteScore?.score;
-  const value = californiaReview ? californiaSiteScore ?? californiaScore?.score ?? null : score?.value ?? null;
+  const value = californiaReview ? californiaSiteScore ?? (scannedPages === 1 ? californiaScore?.score : null) ?? null : score?.value ?? null;
   const color = getGdprEprivacyPostureTone(value).ringColor;
   const singlePage = scannedPages === 1;
   const scope = singlePage ? { kind: "page" as const } : { kind: "site" as const, scannedPages: scannedPages ?? score?.scoredPages ?? null };
-  const limitedSitePages = californiaReview && californiaSiteScore == null ? 0 : score?.limitedPages ?? 0;
+  const limitedSitePages = score?.limitedPages ?? 0;
   const limitedCoverage = californiaReview ? californiaScore?.coverage === "limited" || limitedSitePages > 0 : limitedSitePages > 0;
   const context = { score: value, coverage: { state: limitedCoverage ? "limited" as const : "unknown" as const } };
   const review = reviewFocus && score?.priorityReview ? buildRegulatoryAssessmentHighlights(score.priorityReview, reviewFocus, scope, context, reportIdentity, californiaScore?.reviewCoverage) : null;
   const priorities = review?.topIssues ?? score?.priorityReview;
   const priorityCount = review ? review.topIssues.length - review.reviewItemCount : 0;
-  const scopeLabel = californiaReview ? californiaSiteScore == null ? "Starting-page score" : "California site score" : "Site score";
+  const scopeLabel = californiaReview ? "California site score" : "Site score";
   const scoreLabel = singlePage ? (californiaReview ? "California score" : "Score") : scopeLabel;
   const highlights = review?.highlights ?? (priorities && !singlePage ? buildAssessmentHighlightsPresentation(priorities, scope, context) : null);
   return <section id="report-overview" aria-label="Executive overview" className="my-4 rounded-xl border border-zinc-200 bg-white">
@@ -101,7 +102,7 @@ export function FullSiteExecutiveSummary({ score, californiaScore, additionalPag
         </div>
         {!score && !californiaReview ? <p className="mt-2 text-xs text-zinc-500">{loadingSavedResult ? "The sitewide score will appear when the saved result loads." : pending ? `${singlePage ? "The page score" : "The site-wide score"} will appear when the assessment is ready.` : `${singlePage ? "Page scoring" : "Site-wide scoring"} is unavailable for this scan.`}</p> : null}
         {californiaReview && value === null && !pending && !loadingSavedResult ? <p className="mt-2 text-xs text-zinc-600">{californiaPresentation.unavailableScore}</p> : null}
-        {californiaReview && californiaSiteScore != null && !singlePage ? <p className="mt-2 text-xs text-zinc-600">Privacy notices and choices were assessed on the starting page.</p> : null}
+        {!score?.choiceCoverage && californiaReview && californiaSiteScore != null && !singlePage ? <p className="mt-2 text-xs text-zinc-600">Privacy notices and choices were assessed on the starting page.</p> : null}
         {californiaReview && !singlePage && additionalPageNoticeCoverage &&
           (additionalPageNoticeCoverage.formsWithPersonalFields > 0 || additionalPageNoticeCoverage.pagesWithoutCompleteInventory > 0) ? (
           <details className="mt-3 text-xs leading-5 text-zinc-600">
@@ -115,6 +116,7 @@ export function FullSiteExecutiveSummary({ score, californiaScore, additionalPag
             <p className="mt-1">These inspections cover forms and nearby text. Page-level notice availability and adequacy are unassessed.</p>
           </details>
         ) : null}
+        {!singlePage && score && scannedPages !== null && score.scoredPages !== scannedPages ? <p className="mt-1 text-xs text-zinc-600">{score.scoredPages} of {scannedPages} scanned pages contributed to the score.</p> : null}
         {limitedSitePages > 0 ? <p className="mt-1 text-xs text-amber-800">{limitedSitePages} {limitedSitePages === 1 ? "page has" : "pages have"} limited scoring coverage.</p> : null}
         </div>
         <div data-overview-block>{snapshot ?? <p className="py-3 text-sm text-zinc-500">The signal snapshot will appear when the starting-page assessment is ready.</p>}</div>
@@ -126,6 +128,7 @@ export function FullSiteExecutiveSummary({ score, californiaScore, additionalPag
           : priorities ? <p className="mt-2 text-sm leading-5 text-zinc-700"><AssessmentHighlightsText text={highlights!.text} links={highlights!.links} expanded={highlights!.expanded} /></p>
           : <p className="mt-2 text-sm leading-6 text-zinc-500">{loadingSavedResult ? "Loading the saved site assessment." : pending ? "Page evidence is still being assessed. The site-scan assessment will appear when ready." : "Site assessment is unavailable."}</p>}
         </div>
+        {score?.choiceCoverage ? <FullSiteChoiceSummary coverage={score.choiceCoverage} activity={score.choiceActivity} /> : null}
         {inventorySummary ? <div>{inventorySummary}</div> : null}
       </div>
     </div>

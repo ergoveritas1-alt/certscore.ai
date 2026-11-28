@@ -8,6 +8,7 @@ import { buildReportAppendixEvidence } from "./report-export-evidence";
 import { deriveCanonicalOverallScoreForReport } from "./canonical-overall-score";
 import { projectScanReportNoGo, resolveScanReportScore } from "../../lib/scans/scan-report-disposition";
 import { californiaAssessmentPresentation } from "../../lib/scans/california-assessment-presentation";
+import { projectSiteAssessment } from "../../lib/api-v2/site-assessment";
 import type { FullSiteReportExport } from "./full-site-report";
 import { readAccessibilityAudit, projectAccessibilityAuditSummary } from "../../lib/scans/accessibility-audit-evidence";
 import { deriveApiV2GpcResponse, deriveApiV2PostAcceptObservation, deriveApiV2PostRefusalObservation } from "../../lib/api-v2/scan-resource";
@@ -376,6 +377,7 @@ export function buildCanonicalReportExport(scanRecord: ScanDetailResponse, fullS
     }) : undefined,
     gpcObservation: gpc?.observation?.sourceSha256 === gpc?.comparison.gpcArtifact?.sha256 ? gpc?.observation : undefined,
   }, focus);
+  const siteAssessment = fullSite ? projectSiteAssessment(fullSite) : undefined;
   const executiveSummary = buildExecutiveSummary({ assessment, checklistPresentation: canonical.checklistPresentation,
     findings: findings.filter(finding => finding.unifiedFindingId !== SITE_INTEGRITY_FINDING_ID) });
   if (focus === "ccpa_cpra") executiveSummary.sentences = [
@@ -383,7 +385,7 @@ export function buildCanonicalReportExport(scanRecord: ScanDetailResponse, fullS
     privacyAuditEvidence ? `${privacyAuditEvidence.controls.length} observed privacy-choice/settings surfaces${privacyAuditEvidence.contractVersion === "certscore.privacy-audit-evidence.v2" && privacyAuditEvidence.controlCandidates.length ? ` and ${privacyAuditEvidence.controlCandidates.length} link candidates needing proof` : ""}, plus ${privacyAuditEvidence.notices.length} notice documents, are retained in the bounded workpaper. Presence does not establish a working opt-out or adequate disclosure.`
       : "Verified California privacy-choice and notice evidence is unavailable; absence and disclosure adequacy remain unknown.",
     ...(fullSite?.score?.californiaSiteScore?.score != null ? [
-      `California site score: ${fullSite.score.californiaSiteScore.score}/100. Privacy notices and choices were assessed on the starting page.`,
+      `California site score: ${fullSite.score.californiaSiteScore.score}/100.${fullSite.score.choiceCoverage ? "" : " Privacy notices and choices were assessed on the starting page."}`,
     ] : []),
     californiaScore.score === null ? californiaAssessmentPresentation(californiaScore.reviewCoverage).unavailableScore :
       `California starting-page score: ${californiaScore.score}/100.`,
@@ -391,7 +393,7 @@ export function buildCanonicalReportExport(scanRecord: ScanDetailResponse, fullS
 
   return redactGpcProducerBindings({
     ...(noGo ?? {}),
-    ...(fullSite ? { fullSite } : {}),
+    ...(fullSite ? { fullSite, siteAssessment } : {}),
     artifactType: "certscore_canonical_report_export",
     artifactVersion: CANONICAL_REPORT_EXPORT_VERSION,
     generatedAt: new Date().toISOString(),
@@ -419,7 +421,7 @@ export function buildCanonicalReportExport(scanRecord: ScanDetailResponse, fullS
       durationMs: scanRecord.scan.durationMs ?? (scanRecord.scan.startedAt && scanRecord.scan.completedAt
         ? Math.max(0, new Date(scanRecord.scan.completedAt).getTime() - new Date(scanRecord.scan.startedAt).getTime()) : null),
       pagesRequested: scanRecord.scan.pagesRequested,
-      pagesScanned: scanRecord.scan.pagesScanned,
+      pagesScanned: siteAssessment?.pagesScanned ?? scanRecord.scan.pagesScanned,
     },
     executiveSummary,
     visualReferences:buildReportVisualReferences(scanRecord,assessment?.scan.finalUrl??assessment?.scan.requestedUrl),

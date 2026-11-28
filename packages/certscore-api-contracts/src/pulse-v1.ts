@@ -1,3 +1,4 @@
+import { siteAssessmentSchema } from "./site-assessment.js";
 import { apiV2PostureScoresSchema } from "./posture-scores.js";
 import { scanFormsSummarySchema, scanScoreExplanationSchema } from "./scan-report-summary.js";
 import { apiAccessibilityAuditSummarySchema } from "./accessibility-audit.js";
@@ -87,6 +88,7 @@ export const pulseMetaSchema = z
 export const pulseSummarySchema = z
   .object({
     postureScores: apiV2PostureScoresSchema.optional(),
+    siteAssessment: siteAssessmentSchema.optional(),
     headline: z.string().optional(),
     score: z.number().int().nullable().optional(),
     riskLevel: z.string().optional(),

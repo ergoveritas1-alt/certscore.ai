@@ -91,9 +91,13 @@ export async function GET(request: NextRequest, context: RouteContext) {
     scanId,
   });
   if (!scanRecord) return error(404, "The persisted report projection is not available.");
-  const fullSite = !trackingWorkpaper && scanRecord.scan.scanConfigJson?.fullSite === true && (await readFullSiteOptions()).allowed ? await loadFullSiteExport(scanId) : undefined;
-  if (request.nextUrl.searchParams.get("scope") === "full-site" && !fullSite) {
+  const siteRequested = !trackingWorkpaper && scanRecord.scan.scanConfigJson?.fullSite === true;
+  const fullSite = siteRequested && (await readFullSiteOptions()).allowed ? await loadFullSiteExport(scanId) : undefined;
+  if ((siteRequested || request.nextUrl.searchParams.get("scope") === "full-site") && !fullSite) {
     return error(409, "The full-site report is not available for download.");
+  }
+  if (fullSite && ["waiting_homepage", "running"].includes(fullSite.summary.state.status)) {
+    return error(409, "The site scan is still running. Download its report after the crawl finishes.");
   }
   const effectiveFocus = focus ?? (format === "pdf" || format === "docx" ? "gdpr_eprivacy" : resolveReportReviewFocus(undefined, scanRecord.scan.scanFromValue));
   const report = buildCanonicalReportExport(scanRecord, fullSite, effectiveFocus,

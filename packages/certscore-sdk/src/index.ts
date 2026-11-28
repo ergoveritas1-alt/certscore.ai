@@ -48,6 +48,7 @@ export type {
   PostAcceptObservation,
   PostRefusalObservation,
   PostureScores,
+  SiteAssessment,
   PreConsentCookiesTrackers,
   PulseDetail,
   PulseErrorResponse,

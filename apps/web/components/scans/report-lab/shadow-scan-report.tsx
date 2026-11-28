@@ -39,6 +39,8 @@ import { FullSiteIdentity } from "../full-site-identity";
 import { FullSiteExecutiveSummary } from "../full-site-executive-summary";
 import { ReportInventoryNavigation } from "../report-inventory-navigation";
 import { GpcActivityComparison } from "../gpc-activity-comparison";
+import { GpcObservedFacts } from "../gpc-observed-facts";
+import { QUALIFYING_GPC_COLLECTION, VISIBLE_GPC_ACKNOWLEDGMENT } from "../../../lib/scans/gpc-observed-facts";
 import { ConsentTrackingSummary, GpcInventoryContributors, GpcInventoryProvider, GpcInventoryRecap, GpcInventoryRequestTable } from "../consent-tracking-summary";
 import { buildConsentTrackingOverview, buildGpcTile, getBaselineFlaggedBreakdown } from "../../../lib/scans/consent-tracking-overview";
 import { ReportPageEventTimeline } from "../report-page-event-timeline";
@@ -1480,7 +1482,16 @@ export function GpcEvidenceIndexCard({ projection, california = false, requestDe
   const recipients = gpcCollectionRecipients(projection);
   const scoredRisk = california && projection.californiaDeductionPoints > 0;
   const siteFacts = projection.observedFacts.filter(row =>
-    row.label.startsWith("Site-recorded") || row.label === "Visible GPC acknowledgment" || row.label === "GPC signal");
+    row.label.startsWith("Site-recorded") || row.label === "GPC signal");
+  const collectionFallback = projection.activityComparison && !projection.activityComparison.collectionComparison
+    ? "Not assessed · Matched collection proof unavailable"
+    : "Not assessed from this capture";
+  const outcomeFacts = projection.assessment.contractVersion === "certscore.gpc-response-assessment.v3"
+    ? [
+      { label: VISIBLE_GPC_ACKNOWLEDGMENT, value: "Not assessed from this capture" },
+      { label: QUALIFYING_GPC_COLLECTION, value: collectionFallback },
+    ].map(fallback => projection.observedFacts.find(row => row.label === fallback.label) ?? fallback)
+    : [];
   const hasVisitInventory = projection.assessment.contractVersion !== "certscore.gpc-response-assessment.v1" &&
     (projection.assessment.comparison.deltas.cookies.gpcCount > 0 || projection.assessment.comparison.deltas.trackers.gpcCount > 0);
   const adverse = projection.guidance?.items.filter(item => item.kind === "adverse") ?? [];
@@ -1493,6 +1504,7 @@ export function GpcEvidenceIndexCard({ projection, california = false, requestDe
         recap={<GpcInventoryRecap fallback={scoredRisk ? "Risk observed" : gpcEvidenceHeaderLabel(projection)} />}
         badge={<EvidenceHeaderStatus rows={scoredRisk ? [{status: "Partial concern"}] : projection.assessment.status === "indeterminate" && !projection.activityComparison ? [{status: "Limited"}] : []} />} />
       <div className="mt-4 space-y-3 text-xs leading-5 text-zinc-600">
+        <GpcObservedFacts facts={outcomeFacts} />
         <AdTechRequestDetails rows={requestDetails} />
         {projection.activityComparison ? <GpcActivityComparison comparison={projection.activityComparison}
           requestTable={<GpcInventoryRequestTable comparison={projection.activityComparison} />}>

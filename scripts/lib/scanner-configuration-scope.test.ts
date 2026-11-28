@@ -72,9 +72,9 @@ test("missing, malformed, unhealthy or wrong-capacity worker reads fail without 
     { ...configuration(), State: "Pending" }, { ...configuration(), LastUpdateStatus: "InProgress" }]) {
     assert.throws(() => snapshot(value), /refusing to normalize/);
   }
-  const inventory = { ...configuration(), Timeout: 25, Variables: { ...configuration().Variables, CERTSCORE_FULL_SITE_INVENTORY_WORKER: "1" } };
+  const inventory = { ...configuration(), Timeout: 70, Variables: { ...configuration().Variables, CERTSCORE_FULL_SITE_INVENTORY_WORKER: "1" } };
   assert.doesNotThrow(() => scannerOperationalSnapshot(inventory, { memoryMb: 3008, inventory: true }));
-  for (const value of [{ ...inventory, Timeout: 40 }, { ...inventory, Variables: {} }]) {
+  for (const value of [{ ...inventory, Timeout: 25 }, { ...inventory, Timeout: 40 }, { ...inventory, Variables: {} }]) {
     assert.throws(() => scannerOperationalSnapshot(value, { memoryMb: 3008, inventory: true }));
   }
 });

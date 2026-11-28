@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
+import { GetObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { handleSitePrivacyLane, FULL_SITE_PRIVACY_LANE } from "./full-site-privacy";
 import { readFile } from "node:fs/promises";
 import { LambdaClient } from "@aws-sdk/client-lambda";
 import {
@@ -177,7 +179,7 @@ test("inventory hard timeout fits the lease without changing homepage runtime or
       'resource "aws_lambda_function_event_invoke_config" "inventory"',
     )[0]!;
   assert.match(homepage, /timeout\s*= 75/);
-  assert.match(inventory, /timeout\s*= 25/);
+  assert.match(inventory, /timeout\s*= 70/);
   assert.doesNotMatch(inventory, /reserved_concurrent_executions/);
   assert.match(inventory, /CERTSCORE_FULL_SITE_INVENTORY_WORKER = "1"/);
   const retryConfig = terraform
@@ -294,4 +296,33 @@ test("callback retries one transient failure with identical credentials inside t
     keys.forEach((key,index)=>{if(previous[index]===undefined)delete process.env[key];else process.env[key]=previous[index];});
     await new Promise<void>(resolve=>server.close(()=>resolve()));
   }
+});
+
+test("separate privacy workers require an exact persisted page grant and a single-use claim", async t => {
+  const env = {
+    CERTSCORE_V2_DAG_LAMBDA_ARTIFACT_BUCKET:"offline",
+    CERTSCORE_FULL_SITE_INVENTORY_WORKER:"1",
+    CERTSCORE_V2_DAG_LAMBDA_ARTIFACT_PREFIX:"local",
+  };
+  const original = Object.fromEntries(Object.keys(env).map(key => [key,process.env[key]]));
+  Object.assign(process.env,env);
+  t.after(() => {for (const [key,value] of Object.entries(original)) {
+    if (value === undefined) delete process.env[key]; else process.env[key] = value;
+  }});
+  const job = {contractVersion:FULL_SITE_PRIVACY_LANE,parentScanId:randomUUID(),pageId:randomUUID(),
+    attemptId:randomUUID(),lane:"accept",url:"https://example.test/a",finalUrl:"https://example.test/a",
+    region:"us-west-1",configurationHash:"a".repeat(64),profile:"standard",waitMode:"fast",deadline:Date.now()+15000};
+  let grant = JSON.stringify({...job,finalUrl:"https://example.test/b"});
+  let claims = 0;
+  t.mock.method(S3Client.prototype,"send",async (command: {input:{IfNoneMatch?:string}}) => {
+    if (command instanceof GetObjectCommand) return {ContentLength:Buffer.byteLength(grant),Body:{transformToString:async()=>grant}};
+    claims++;
+    assert.equal(command.input.IfNoneMatch,"*");
+    throw new Error("already claimed");
+  });
+  await assert.rejects(handleSitePrivacyLane(job),/grant mismatch/);
+  assert.equal(claims,0);
+  grant=JSON.stringify(job);
+  await assert.rejects(handleSitePrivacyLane(job),/already claimed/);
+  assert.equal(claims,1);
 });

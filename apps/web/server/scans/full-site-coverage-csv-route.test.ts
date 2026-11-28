@@ -8,7 +8,7 @@ import { gunzipSync } from "node:zlib";
 
 test("coverage CSV enforces full-site access and quota, reads all page metadata and supports compressed downloads", async () => {
   const directory = await mkdtemp(resolve("apps/web/.coverage-route-"));
-  const fixture = {allowed:true, access:true, throttle:false, crawl:true, reads:0, sql:"", parameters:[] as string[]};
+  const fixture = {signedIn:true,allowed:true, access:true, throttle:false, crawl:true, reads:0, sql:"", parameters:[] as string[]};
   const globals = globalThis as typeof globalThis & {coverageRouteFixture?:typeof fixture};
   globals.coverageRouteFixture = fixture;
   try {
@@ -18,6 +18,7 @@ test("coverage CSV enforces full-site access and quota, reads all page metadata 
       plugins:[{name:"fixture",setup(builder) {
         const fixtures: Record<string,string> = {
           "server-only":"",
+          "auth":`export async function getFreshCurrentUser(){return globalThis.coverageRouteFixture.signedIn ? {id:"viewer"} : null;}`,
           "full-site-options":`export async function readFullSiteOptions(){return {allowed:globalThis.coverageRouteFixture.allowed};}`,
           "scan-status-projection":`export async function getPublicScanStatusProjection(){return globalThis.coverageRouteFixture.access;}`,
           "api-v2-read-throttle":`export async function enforceApiV2ScanReadThrottle(){return globalThis.coverageRouteFixture.throttle?new Response(null,{status:429}):null;}`,
@@ -35,6 +36,8 @@ test("coverage CSV enforces full-site access and quota, reads all page metadata 
     const id = "10000000-0000-4000-8000-000000000001";
     const read = (scanId=id, encoding="") => GET(new Request(`http://localhost:3000/api/scans/${scanId}/full-site/coverage.csv?status=completed&page=2`,
       {headers:{"accept-encoding":encoding}}),{params:Promise.resolve({scanId})});
+    fixture.signedIn=false; assert.equal((await read()).status,401);
+    fixture.signedIn=true;
     fixture.allowed=false; assert.equal((await read()).status,404);
     fixture.allowed=true; assert.equal((await read("invalid")).status,400);
     fixture.access=false; assert.equal((await read()).status,404);

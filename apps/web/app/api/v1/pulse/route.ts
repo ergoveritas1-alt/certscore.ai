@@ -1,3 +1,4 @@
+import { loadScanSiteAssessment } from "../../../../server/scans/site-assessment";
 import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { isCanonicalScanId } from "@certscore/api-contracts";
@@ -256,6 +257,7 @@ async function buildAndLogCompletedPulse(input: {
 }) {
   const startedAt = Date.now();
   const pulse = buildPulseProjection({
+    siteAssessment: await loadScanSiteAssessment(input.scanRecord),
     detail: input.detail,
     format: input.format,
     freshnessMode: input.freshness,

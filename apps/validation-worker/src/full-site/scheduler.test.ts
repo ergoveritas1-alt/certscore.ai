@@ -62,9 +62,9 @@ test(
   async () => {
     const url = new URL(databaseUrl!);
     assert.equal(url.hostname, "127.0.0.1");
-    assert.equal(
+    assert.match(
       url.pathname,
-      "/full_site_test",
+      /^\/full_site_test(?:_[a-f0-9]{12})?$/,
       "Use a dedicated disposable local database.",
     );
     process.env.DATABASE_URL = databaseUrl;

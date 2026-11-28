@@ -259,3 +259,15 @@ test("California shows additional-page form notice evidence separately from the 
   assert.doesNotMatch(renderToStaticMarkup(<FullSiteExecutiveSummary {...props} reviewFocus="gdpr_eprivacy" />),
     /Notice at Collection evidence on additional pages/);
 });
+
+test("site choice coverage distinguishes verified clicks, delivered GPC, measured activity and unavailable counts", () => {
+  const html = renderToStaticMarkup(<FullSiteExecutiveSummary pending={false} scannedPages={12}
+    score={{ ...score, choiceCoverage: {verifiedAcceptClicks: 8, verifiedRejectClicks: 0, gpcDelivered: 12, visibleGpcAcknowledgments: 1},
+      choiceActivity: {accept: {measuredPages: 4, partialPages: 1, flaggedItems: 9}, reject: {measuredPages: 0, partialPages: 0, flaggedItems: 0},
+        gpc: {measuredPages: 10, partialPages: 0, classifiedRequests: 0}} }} />);
+  assert.match(html, /Consent &amp; tracking behavior/);
+  assert.match(html, /9 flagged items across 4 measured pages · 1 partial/);
+  assert.match(html, /Activity count unavailable/);
+  assert.match(html, /1 visible acknowledgment observed/);
+  assert.match(html, /0 classified tracking requests across 10 measured pages/);
+});

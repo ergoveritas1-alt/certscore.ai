@@ -48,7 +48,7 @@ for (const action of ["accept", "reject"] as const) {
     assert.equal(result.events[1]?.atMs, 200);
     assert.equal(result.events.at(-1)?.atMs, 1000);
     assert.equal(result.events.at(-1)?.label, "Observation ended early");
-    assert.match(result.events.at(-1)?.detail ?? "", /After confirmation, observation ended at 0\.8s.*maximum was 8s/);
+    assert.match(result.events.at(-1)?.detail ?? "", /After confirmation, observation ended at 0\.8 s.*maximum was 8 s/);
     const laterCapture = { ...projection, afterActionCapture: { ...base.afterActionCapture, captureEndedAtMs: 1300 } };
     const separate = projectRetainedActionTimeline(laterCapture, observedControlAssessment, action)!;
     assert.deepEqual(separate.events.slice(-2).map(event => [event.atMs, event.label]),

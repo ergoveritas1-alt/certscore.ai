@@ -399,7 +399,13 @@ function reportLines(report: CanonicalReportExport, image: PdfImage | null, appU
     const f=report.fullSite, {state,counts,totals,timing}=f.summary;
     lines.push(...[
       sectionHeading("Scan scope and resource inventory"),
-      ...wrappedLines(`${f.scope}. Additional pages: Not assessed for consent, CMP, policy, GDPR transparency or transport.`),
+      ...wrappedLines(f.score?.choiceCoverage ? f.scope : `${f.scope}. Additional pages: Not assessed for consent, CMP, policy, GDPR transparency or transport.`),
+      ...(f.score?.choiceCoverage ? pdfEvidenceTable("site-choice-coverage", ["Consent and tracking across the crawl", "Pages"], [
+        ["Verified Accept click", String(f.score.choiceCoverage.verifiedAcceptClicks)],
+        ["Verified Reject click", String(f.score.choiceCoverage.verifiedRejectClicks)],
+        ["GPC delivered", String(f.score.choiceCoverage.gpcDelivered)],
+        ["Visible GPC acknowledgment", String(f.score.choiceCoverage.visibleGpcAcknowledgments)],
+      ]) : []),
       ...(report.reviewFocus === "gdpr_eprivacy" ? wrappedLines(`${f.scoreScope} (overall, GDPR/ePrivacy-weighted): ${f.score?.value ?? "Unavailable"}/100. ${f.score?.scope ?? "Scored evidence unavailable."}`) : []),
       ...wrappedLines(`${f.condition} ${f.countingScope}`),
       ...wrappedLines(`Max pages including homepage: ${state.requested.maxPages}; requested concurrency: ${state.requested.concurrency}; wait between starts: ${formatReportSeconds(state.requested.waitSeconds * 1_000)}; region: ${state.region}.`),

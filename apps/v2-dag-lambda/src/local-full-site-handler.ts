@@ -5,7 +5,7 @@ import { createLocalInventoryArtifacts } from "./local-full-site-artifacts";
 import { runFullSitePage } from "./full-site-page";
 const request = z.object({
   message: z.object({ contractVersion: z.literal("certscore.full-site-page-dispatch.v1"), pageId: z.string().uuid(), attemptId: z.string().uuid(), token: z.string().regex(/^[a-f0-9]{64}$/) }).strict(),
-  grant: z.object({ scanId:z.string().uuid(), pageId:z.string().uuid(), attemptId:z.string().uuid(), url:z.string().url(), hosts:z.array(z.string()).min(1), region:z.string(), configurationHash:z.string(), configuration:z.object({profile:z.enum(["tiny","standard"]),waitMode:z.enum(["fast","full"])}).passthrough(), robots:z.record(z.unknown()), bucket:z.string(), artifactPrefix:z.string() }).strict(),
+  grant: z.object({ pagePrivacy:z.literal("crawl_page_privacy.v1").optional(),scanId:z.string().uuid(), pageId:z.string().uuid(), attemptId:z.string().uuid(), url:z.string().url(), hosts:z.array(z.string()).min(1), region:z.string(), configurationHash:z.string(), configuration:z.object({profile:z.enum(["tiny","standard"]),waitMode:z.enum(["fast","full"])}).passthrough(), robots:z.record(z.unknown()), bucket:z.string(), artifactPrefix:z.string() }).strict(),
 }).strict();
 export async function handler(event: unknown) {
   if (process.env.CERTSCORE_FULL_SITE_LOCAL_BRIDGE !== "1") throw new Error("Local inventory bridge disabled");

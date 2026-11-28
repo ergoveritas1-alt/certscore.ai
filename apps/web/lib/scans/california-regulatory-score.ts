@@ -151,7 +151,7 @@ export function deriveCaliforniaRegulatoryScore(input: {
   assessment: CaliforniaPrivacyReview | null | undefined;
   checklistRows: GdprEprivacyCoverageChecklistItem[];
   unifiedFindings: UnifiedFindingDisplayPacket[];
-}): CaliforniaRegulatoryScore {
+}, choicePages: ReadonlyArray<{ scanId: string; findings: UnifiedFindingDisplayPacket[] }> = []): CaliforniaRegulatoryScore {
   const parsed = californiaPrivacyReviewSchema.safeParse(input.assessment);
   const assessment = parsed.success ? parsed.data : null;
   const unavailable = { policyVersion: CALIFORNIA_REGULATORY_SCORE_VERSION, score: null,
@@ -249,25 +249,29 @@ export function deriveCaliforniaRegulatoryScore(input: {
     const increment = Math.max(0, rule.points - rightsPoints);
     if (increment) deductions.push({...rule, points: increment});
   }
+  const visitFindings = [{scanId: assessment.scanId, findings:input.unifiedFindings}, ...choicePages]
+    .flatMap(page => page.findings.map(finding => ({scanId:page.scanId, finding})));
   if (assessment.contractVersion === "certscore.california-privacy-review.v10") {
-    const finding=input.unifiedFindings.find(row=>row.unifiedFindingId === "gpc_response" && row.presentationDecision.status === "surface" &&
-      row.surfacingDecision?.reportable === true && row.concernContext?.promotionEligibilities.includes("eligible") &&
-      row.concernContext?.externalSurfacingEligibilities.includes("eligible"));
-    if (finding?.details?.family === "privacy_signal" && finding.details.kind === "gpc_response") {
-      const policy=deriveCaliforniaGpcResponsePolicy(finding.details.assessment);
-      const effect=finding.scoreEffects?.find(e=>e.appliesTo === "california_posture" && e.policyVersion === policy.policyVersion &&
-        e.policyKey === policy.policyKey && e.deductionPoints === policy.deductionPoints);
-      if (policy.scoreEffect === "deduction" && effect && finding.details.assessment.contractVersion === "certscore.gpc-response-assessment.v3" &&
-        finding.details.assessment.observation.scanId === assessment.scanId) {
-        choiceSupported = true;
-        gpcChoiceSupported = true;
-        policy.recipientIds?.forEach(id => visits.gpc.add(id));
+    for (const {scanId, finding} of visitFindings) {
+      if (!(finding.unifiedFindingId === "gpc_response" && finding.presentationDecision.status === "surface" &&
+        finding.surfacingDecision?.reportable === true && finding.concernContext?.promotionEligibilities.includes("eligible") &&
+        finding.concernContext?.externalSurfacingEligibilities.includes("eligible"))) continue;
+      if (finding?.details?.family === "privacy_signal" && finding.details.kind === "gpc_response") {
+        const policy=deriveCaliforniaGpcResponsePolicy(finding.details.assessment);
+        const effect=finding.scoreEffects?.find(e=>e.appliesTo === "california_posture" && e.policyVersion === policy.policyVersion &&
+          e.policyKey === policy.policyKey && e.deductionPoints === policy.deductionPoints);
+        if (policy.scoreEffect === "deduction" && effect && finding.details.assessment.contractVersion === "certscore.gpc-response-assessment.v3" &&
+          finding.details.assessment.observation.scanId === scanId) {
+          choiceSupported = true;
+          gpcChoiceSupported = true;
+          policy.recipientIds?.forEach(id => visits.gpc.add(id));
+        }
       }
     }
   }
-  if(assessment.contractVersion==="certscore.california-privacy-review.v10")for(const finding of input.unifiedFindings) {
+  if(assessment.contractVersion==="certscore.california-privacy-review.v10")for(const {scanId, finding} of visitFindings) {
     const a = verifiedCaliforniaPostRejectFinding(finding);
-    if (!a || a.scanId !== assessment.scanId) continue;
+    if (!a || a.scanId !== scanId) continue;
     if (a.policyVersion === PER_VISIT_POST_REJECT_POLICY) perVisitFull = true;
     a.recipientIds.forEach(id=>visits.reject.add(id));choiceSupported=true;rejectChoiceSupported=true;
     if(a.policyVersion===CALIFORNIA_POST_REJECT_POLICY||a.policyVersion===INDEX_AUCTION_POST_REJECT_POLICY||a.policyVersion===MAGNITE_AUCTION_POST_REJECT_POLICY)rejectScopePolicyApplied=true;
@@ -286,13 +290,13 @@ export function deriveCaliforniaRegulatoryScore(input: {
   let potentialRiskRecipientIds:string[]=[];
   let riskVersion:string=CA_POTENTIAL_RISK_POLICY;
   if(assessment.contractVersion==="certscore.california-privacy-review.v10") {
-    const eligible=input.unifiedFindings.flatMap(f=>{
+    const eligible=visitFindings.flatMap(({scanId,finding:f})=>{
       if(f.unifiedFindingId!==CA_POTENTIAL_RISK_FINDING||f.presentationDecision.status!=="surface"||!f.surfacingDecision?.reportable||
         !f.concernContext?.promotionEligibilities.includes("eligible")||!f.concernContext?.externalSurfacingEligibilities.includes("eligible")||f.details?.family!=="california_collection_review"||
         !f.scoreEffects?.some(e=>e.appliesTo==="california_posture"&&e.framework==="california"&&e.policyKey===e.policyVersion&&
           f.details?.family==="california_collection_review"&&collectionReviewScorePolicy(f.details.assessments)===e.policyVersion&&
           e.deductionPoints===scoreCaliforniaCollectionReview(f.details.assessments).reviewPoints))return [];
-      return f.details.assessments.flatMap(a=>{const p=californiaPotentialRiskSchema.safeParse(a);return p.success&&p.data.scanId===assessment.scanId?[p.data]:[];});
+      return f.details.assessments.flatMap(a=>{const p=californiaPotentialRiskSchema.safeParse(a);return p.success&&p.data.scanId===scanId?[p.data]:[];});
     });
     riskVersion=collectionReviewScorePolicy(eligible)??CA_POTENTIAL_RISK_POLICY;
     const review = scoreCaliforniaCollectionReview(eligible, visits);
@@ -305,12 +309,12 @@ export function deriveCaliforniaRegulatoryScore(input: {
   // Separate capped signaling-risk family. It neither changes the recipient
   // union nor interprets a malformed payload as an opt-out being off.
   if (assessment.contractVersion === "certscore.california-privacy-review.v10") {
-    const supported=input.unifiedFindings.some(finding=>{
+    const supported=visitFindings.some(({scanId,finding})=>{
       if (finding.unifiedFindingId !== GPP_PROPAGATION_FINDING_ID || finding.presentationDecision.status !== "surface" ||
         finding.surfacingDecision?.reportable !== true || !finding.concernContext?.promotionEligibilities.includes("eligible") ||
         !finding.concernContext?.externalSurfacingEligibilities.includes("eligible") || finding.details?.family !== "privacy_signal" ||
         finding.details.kind !== GPP_PROPAGATION_FINDING_ID || finding.details.assessment.contractVersion !== "certscore.gpc-response-assessment.v3" ||
-        finding.details.assessment.observation.scanId !== assessment.scanId) return false;
+        finding.details.assessment.observation.scanId !== scanId) return false;
       const policy=deriveGppPropagationPolicy(finding.details.assessment);
       return policy.scoreEffect === "deduction" && finding.scoreEffects?.some(effect=>effect.appliesTo === "california_posture" &&
         effect.framework === "california" && effect.policyKey === policy.policyKey && effect.policyVersion === policy.policyVersion &&
@@ -409,12 +413,13 @@ export function deriveCaliforniaRegulatoryScore(input: {
 export function deriveCaliforniaFullSiteScore(
   startingPage: Parameters<typeof deriveCaliforniaRegulatoryScore>[0],
   additionalFindings: readonly UnifiedFindingDisplayPacket[],
+  choicePages: Parameters<typeof deriveCaliforniaRegulatoryScore>[1] = [],
 ) {
   const base = deriveCaliforniaRegulatoryScore(startingPage);
   if (base.score === null) return null;
   const result = deriveCaliforniaRegulatoryScore({
     ...startingPage,
     unifiedFindings: [...startingPage.unifiedFindings, ...additionalFindings],
-  });
+  }, choicePages);
   return { score: result.score, scope: "full_site" as const, policyVersion: result.policyVersion };
 }

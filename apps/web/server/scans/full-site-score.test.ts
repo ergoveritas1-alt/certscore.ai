@@ -262,3 +262,29 @@ test("site scoring unions versioned embed groups across pages without multiplyin
   }));
   assert.equal(score(mergeSiteChecklistRows(home, distinctWidget)), 90, "a separate widget still adds its existing category deduction");
 });
+
+test("site Reject scoring counts distinct proven entities across pages and preserves the family cap", () => {
+  const rowsFor = (index: number) => {
+    const entityId = "ent_" + index.toString(16).padStart(12, "0");
+    const entity = "Test recipient " + index;
+    const source = index.toString(16).padStart(64, "0");
+    const assessment = {
+      policyVersion: "after_reject_nonessential_presence.v4-choice-cookies", tier: "high_risk",
+      registration:"unconfirmed", sourcePacketSha256:source, deductionPoints:15,
+      reasons:["verified_reject_click","verified_optional_activity","nonessential_services_after_reject"],
+      requestIds:["hit"],cookieRefs:[],entityEvidence:{resolverVersion:"test",
+        entities:[{entityId,entity,vendor:entity}],
+        observations:[{entityId,entity,vendor:entity,kind:"service_request",evidenceRef:"request:hit",
+          name:"request",purpose:"advertising",msAfterClick:100}]},
+    };
+    return baseline().filter(row => row.id === "post_reject_tracking_reduction").map(row => ({
+      ...row, assessmentStatus:"gap_observed" as const, evidenceState:"observed" as const, status:"Gap observed" as const,
+      criticalEvidence:{...row.criticalEvidence, missingOrIncompleteSourceSignals:[], retainedEvidence:{afterRejectScoringAssessment:assessment}},
+    }));
+  };
+  const {getGdprEprivacyRowDeduction} = require("../../lib/scans/regulatory-coverage-score");
+  const deduction = (other: number[]) => getGdprEprivacyRowDeduction(mergeSiteChecklistRows(rowsFor(1),other.flatMap(rowsFor))[0]!);
+  assert.equal(deduction([1]),15);
+  assert.equal(deduction([2,2]),20);
+  assert.equal(deduction([2,3,4,5,6,7,8,9]),30);
+});

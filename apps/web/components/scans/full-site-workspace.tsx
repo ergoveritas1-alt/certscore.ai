@@ -16,6 +16,7 @@ import type { SiteMetadataProjection } from "@certscore/contracts";
 import { useTableRowLimit } from "./use-table-row-limit";
 import { TableScrollHint } from "./compact-scroll-hint";
 import { RegulatoryReviewFocus } from "./report-posture-tabs";
+import { FullSitePageTimeline } from "./full-site-page-timeline";
 import { FullSiteExecutiveSummary } from "./full-site-executive-summary";
 import type { ExecutiveRuntimeCard } from "../../lib/scans/executive-runtime-cards";
 import { ReportInventorySummary } from "./report-inventory-summary";
@@ -611,7 +612,7 @@ export function FullSiteWorkspace({
             <FullSiteReviewFocusContext.Provider value={reviewFocus && <RegulatoryReviewFocus
               focus={reviewFocus}
               scoredPages={comparableScoredPages}
-              scores={{ gdpr_eprivacy: reviewScore?.value, ccpa_cpra: reviewScore?.californiaSiteScore?.score ?? californiaScore?.score }}
+              scores={{ gdpr_eprivacy: reviewScore?.value, ccpa_cpra: reviewScore?.californiaSiteScore?.score ?? (scannedPages === 1 ? californiaScore?.score : null) }}
             />}>
               {completed && tab !== "resources" ? identity : identityWithoutSharing ?? identity}
             </FullSiteReviewFocusContext.Provider>
@@ -659,7 +660,7 @@ export function FullSiteWorkspace({
           {tab === "resources" ? <>
           <FullSiteExecutiveSummary reportIdentity={homepageUrl ? {scanId, documentUrl: homepageUrl, sourceHash: californiaAssessment?.sourceHash} : undefined} reviewFocus={reviewFocus} californiaScore={californiaScore} additionalPageNoticeCoverage={overview?.additionalPageNoticeCoverage} inventorySummary={inventorySummary} actions={reportActionsAvailable ? executiveActions : null} statusLabel={reportStatus} score={reviewScore} pending={!overview || valuesUpdating} loadingSavedResult={!initialPending && !overview && !["waiting_homepage", "running"].includes(initialNotice?.status ?? "")} scannedPages={scannedPages} snapshot={executiveSnapshot} homepageVerdict={homepageVerdict} homepageHighlightLinks={homepageHighlightLinks} homepageHighlightExpansion={homepageHighlightExpansion} />
           {!(initialPending && !overview?.score) ? <SitePriorityReview reportIdentity={homepageUrl ? {scanId, documentUrl: homepageUrl, sourceHash: californiaAssessment?.sourceHash} : undefined} californiaAssessment={californiaAssessment} reviewFocus={reviewFocus} scannedPages={scannedPages} findings={priorityFindings} pending={!overview || valuesUpdating} sitewideAvailable={Boolean(overview?.score)} /> : null}
-          {homepageTimeline}
+          <FullSitePageTimeline homepage={homepageTimeline} homepageUrl={homepageUrl} coverage={reviewScore?.choiceCoverage} pages={reviewScore?.choiceTimelines} />
           </> : null}
           {!data && !partialSupporting ? <section id="site-resource-inventory" className="my-5 rounded-xl border border-zinc-200 bg-white p-5">
             <h2 className="text-xl font-semibold">Supporting details</h2>
@@ -698,7 +699,7 @@ export function FullSiteWorkspace({
               <InventoryResourceProvider projection={homepageGraph}><table className="w-full min-w-[1000px] text-left text-xs">
                 <caption className="sr-only">
                   {tab === "pages" ? "Page observations" : "Resource evidence"};
-                  additional pages receive inventory classification, not full diagnostic audits.
+                  {data?.score?.choiceCoverage ? "Page-level inventory and privacy observations." : "Additional pages receive inventory classification."}
                 </caption>
                 {tab === "pages" ? (
                   <>

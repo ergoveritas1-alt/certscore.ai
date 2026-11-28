@@ -103,6 +103,7 @@ import {
 } from "../api-v2/scan-resource";
 
 type PulseProjectionInput = {
+  siteAssessment?: import("@certscore/api-contracts").SiteAssessment;
   /** Fixed projection time for immutable customer-evidence pagination; does not change scan timestamps. */
   generatedAtIso?: string;
   detail: PulseDetail;
@@ -2324,7 +2325,7 @@ export function buildPulseProjection(input: PulseProjectionInput) {
   const benchmark = hydratedScanRecord.domainBenchmark
     ? `${hydratedScanRecord.domainBenchmark.industry} / ${hydratedScanRecord.domainBenchmark.estimatedRankLabel}`
     : null;
-  const summary = { ...buildSummary({
+  const summary = { ...(input.siteAssessment ? { siteAssessment: input.siteAssessment } : {}), ...buildSummary({
     benchmark,
     coverageLimited: coverage.status !== "complete",
     domain,
@@ -2443,6 +2444,7 @@ export function buildPulseProjection(input: PulseProjectionInput) {
     summary.score !== null &&
     (summary.score < 70 || !["clear", "monitor"].includes(summary.riskLevel))
       ? {
+          ...(summary.siteAssessment ? { siteAssessment: summary.siteAssessment } : {}),
           ...(summary.postureScores ? { postureScores: summary.postureScores } : {}),
           headline: summary.headline,
           score: summary.score,
@@ -2451,6 +2453,7 @@ export function buildPulseProjection(input: PulseProjectionInput) {
             "Score reflects scan coverage limitations. No specific findings were surfaced. Review the full report for coverage diagnostics."
         }
       : {
+          ...(summary.siteAssessment ? { siteAssessment: summary.siteAssessment } : {}),
           ...(summary.postureScores ? { postureScores: summary.postureScores } : {}),
           headline: summary.headline,
           score: summary.score,

@@ -24,7 +24,7 @@ export async function dispatchLocalInventory(job: {pageId:string;attemptId:strin
         env: { ...process.env, AWS_REGION: job.region, CERTSCORE_FULL_SITE_INVENTORY_WORKER: "1", CERTSCORE_FULL_SITE_LOCAL_BRIDGE: "1", CERTSCORE_PUBLIC_NETWORK_GUARD_FORCE: "true" },
         stdio: ["pipe", "ignore", "inherit"],
       });
-      const timer=setTimeout(() => child.kill("SIGKILL"), 35000);
+      const timer=setTimeout(() => child.kill("SIGKILL"), grant.pagePrivacy ? 80000 : 35000);
       child.once("error", reject);
       child.once("exit", code => {clearTimeout(timer); code===0 ? resolve() : reject(new Error("Local inventory process failed"));});
       child.stdin.end(JSON.stringify({message,grant}));

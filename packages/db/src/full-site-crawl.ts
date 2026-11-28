@@ -19,6 +19,7 @@ export type FullSiteCrawlRow = {
   policy_json: {
     wallClockSeconds: number;
     leaseSeconds: number;
+    pagePrivacy?: "crawl_page_privacy.v1";
     maxRetries: number;
     maxBackoffSeconds: number;
     discoveredUrls: number;
@@ -309,6 +310,7 @@ export async function claimFullSitePage(input: {
       hosts: c.hosts,
       region: c.region,
       configuration: c.configuration_json,
+      ...(c.policy_json.pagePrivacy ? {pagePrivacy:c.policy_json.pagePrivacy} : {}),
       robots: c.robots_json,
       configurationHash: c.configuration_hash,
       bucket: c.bucket,

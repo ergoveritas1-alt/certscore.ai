@@ -1,3 +1,4 @@
+import { loadScanSiteAssessment } from "../../../../../server/scans/site-assessment";
 import { apiV2ScanResourceSchema } from "@certscore/api-contracts";
 import { API_V2_SCAN_ID_PATTERN, apiV2JsonResponse, buildApiV2Error, buildApiV2ScanResource, buildApiV2ScanStatus } from "../../../../../lib/api-v2/scan-resource";
 import { getPublicScanRecord } from "../../../../../server/scans/get-public-scan-record";
@@ -67,7 +68,7 @@ export async function GET(request: Request, context: RouteContext) {
     }
 
     return apiV2JsonResponse({
-      body: apiV2ScanResourceSchema.parse(canonicalScan),
+      body: apiV2ScanResourceSchema.parse({ ...canonicalScan, siteAssessment: await loadScanSiteAssessment(scanRecord) }),
       requestId: id,
       route: "api-v2-scan",
       status: 200

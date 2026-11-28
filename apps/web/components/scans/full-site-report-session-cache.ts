@@ -3,7 +3,7 @@ import type { FullSiteReportResponse } from "../../server/scans/full-site-report
 
 // Keep the key stable so a refreshed report replaces the old payload without
 // consuming a second report-sized entry in session storage.
-const CACHE_KEY = "certscore:full-site-report:v1";
+const CACHE_KEY = "certscore:full-site-report:v2";
 // A completed site report can exceed the previous 1.5M-character cutoff.
 // Storage quota errors remain caught below; this only allows a larger report
 // to survive a refresh in browsers with sufficient session storage.
@@ -52,7 +52,7 @@ export function writeFullSiteReportSessionCache(storage: Pick<Storage, "setItem"
 }
 
 // The first view has its own small browser entry; detailed inventories remain optional.
-const PREVIEW_KEY = "certscore:full-site-overview:v1";
+const PREVIEW_KEY = "certscore:full-site-overview:v2";
 type Preview = import("../../server/scans/full-site-report").FullSiteReportPreview;
 export function isCompletedFullSitePreview(data: Preview) {
   return Boolean(data.cacheable && data.score && Number.isFinite(data.score.value) &&

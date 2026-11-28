@@ -7,7 +7,7 @@ import { detailedEvidenceReportSchema, publicCmpAuditSchema, publicCmsSecuritySc
 import { scopeReportPresentation } from "../scans/report-framework-scope";
 /** Report content only: omit diagnostic downloads and encode repeated records once. */
 const REPORT_FIELDS = new Set([
-  "scan", "reviewFocus", "score", "postureScores", "californiaScore", "formsSummary", "scoreExplanation", "verdict", "executiveHeadline", "findings", "nextStep", "metrics",
+  "scan", "reviewFocus", "siteAssessment", "score", "postureScores", "californiaScore", "formsSummary", "scoreExplanation", "verdict", "executiveHeadline", "findings", "nextStep", "metrics",
   "gpcResponse", "gpcLaneStatus", "gpcTimeline", "coverage", "controls", "consentControlsAvailable", "consentVendor", "consentRows", "gdprTransparencyRows", "detailedEvidence", "cmpAudit", "cmsSecurity",
   "preConsentRuntimeRows", "trackingExternalRows", "transportRows", "relatedRows",
   "privacyAuditEvidence", "californiaPrivacyReview", "policySurfaceCoverage", "acceptPath", "rejectPath", "accessibilityAudit", "accessibilityEvidence",

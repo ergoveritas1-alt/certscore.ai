@@ -38,6 +38,6 @@ export function ReportPageEventTimeline({ events, accept, reject, gpc, selectedP
       </div> : null}
     </div>
     {path ? <p className="mt-1 text-[11px] text-zinc-500">{path.clockLabel}{path.coverage === "limited" ? <span className="ml-2 rounded bg-slate-100 px-1.5 py-0.5 text-slate-600">Limited</span> : null}</p> : null}
-    <div id={id} className="mt-1"><RuntimeObservationTimeline dominant compact responsive events={path?.events ?? events} /></div>
+    <div id={id} className="mt-1">{(path?.events ?? events).length ? <RuntimeObservationTimeline dominant compact responsive events={path?.events ?? events} /> : <p className="text-xs text-slate-600">No event times retained for this visit.</p>}</div>
   </section>;
 }

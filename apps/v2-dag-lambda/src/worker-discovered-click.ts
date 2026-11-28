@@ -1,3 +1,4 @@
+import { matchesDirectQueryActionTarget } from "@website-signal-risk-scanner/shared/dist/direct-action-target";
 import { createHash } from "node:crypto";
 import { consentActionControlProofSchema, reviewedConsentProofMatchesRequestedUrl, type ConsentActionControlProof } from "@certscore/contracts";
 import { canonicalSha256 } from "@certscore/scan-core/post-refusal-reconciliation";
@@ -69,15 +70,14 @@ export function assessWorkerDiscoveredClick(binding: Binding, click: WorkerDisco
     const exactTargetSha256 = packet.exactTargetSha256 ?? displayTargetSha256;
     const navigation = packet.interactionDiagnostics.navigation;
     const redirect = navigation?.redirectResolution;
-    // Report URLs drop query values. Only a committed, authorized redirect can
-    // substitute the retained exact destination digest for the display URL.
+    const verifiedDirectQuery = matchesDirectQueryActionTarget(packet, binding.requestedUrl);
     const verifiedRedirect = navigation?.documentCommitted === true && navigation.finalUrlAuthorized === true &&
       redirect?.status === "resolved" && redirect.requestedTargetSha256 === requestedTargetSha256 &&
       redirect.finalExactTargetSha256 === exactTargetSha256 && packet.targetUrl === displayTarget(packet.targetUrl);
-    if (!digest.test(exactTargetSha256) ||
+    if (!verifiedDirectQuery && (!digest.test(exactTargetSha256) ||
         (digestTarget(packet.normalizedUrl) !== requestedTargetSha256 &&
           !(verifiedRedirect && packet.normalizedUrl === displayTarget(binding.requestedUrl))) ||
-        (exactTargetSha256 !== displayTargetSha256 && !verifiedRedirect)) return {reason: "target_mismatch"};
+        (exactTargetSha256 !== displayTargetSha256 && !verifiedRedirect))) return {reason: "target_mismatch"};
     if (!consentActionControlProofSchema.safeParse(click.control).success || !packet.actionControlProof ||
         click.control.action !== binding.action ||
         !reviewedConsentProofMatchesRequestedUrl(binding.requestedUrl, click.control) ||

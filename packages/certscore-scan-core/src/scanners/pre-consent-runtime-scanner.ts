@@ -290,6 +290,7 @@ export interface PreConsentRuntimeScannerInput {
   executionProfile?: "inventory_only";
   onInventoryPage?: (page: Page) => Promise<void>;
   formSnapshotReviewer?: FormSnapshotReviewer;
+  pairedInventoryCapture?: boolean;
   navigationHosts?: string[];
   navigationAllowed?: (url: string) => boolean;
   runtimeGraph?: RuntimeGraphCaptureInput;
@@ -711,7 +712,7 @@ export async function preConsentRuntimeScanner(
     expectedEnabled: input.globalPrivacyControlEnabled === true, now: () => elapsed(input.scanStartedAtMs),
     quietSnapshot: (readbackAtMs: number) => passiveEvidenceActivity.snapshot(input.scanStartedAtMs + readbackAtMs),
   };
-  const impactEnabled = captureScope === "runtime_evidence" && input.executionProfile !== "inventory_only";
+  const impactEnabled = captureScope === "runtime_evidence" && (input.executionProfile !== "inventory_only" || input.pairedInventoryCapture === true);
   const navigationRecovery = impactEnabled && input.localGpcNavigationRecovery === true
     ? createGpcNavigationRecovery({...impactOptions, deadlineMs: moduleStartedAtMs - input.scanStartedAtMs + input.internalBudgetMs}) : undefined;
   const impactCapture = navigationRecovery ?? (impactEnabled ? createGpcImpactCapture(impactOptions) : undefined);

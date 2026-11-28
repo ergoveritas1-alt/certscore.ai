@@ -45,6 +45,12 @@ export function projectActionResourceInventory(input: {
   projection: unknown; assessment: unknown; reviewedPolicies?: ReviewedPolicy[];
 }): ActionResourceInventory | null {
   if (!isAfterActionReportEligible(input.assessment, input.action)) return null;
+  return projectVerifiedActionResourceInventory(input);
+}
+
+export function projectVerifiedActionResourceInventory(input: {
+  pageId: string; action: "accept" | "reject"; projection: unknown; reviewedPolicies?: ReviewedPolicy[];
+}): ActionResourceInventory | null {
   const parsed = input.action === "accept" ? postAcceptReportProjectionSchema.safeParse(input.projection)
     : postRefusalReportProjectionSchema.safeParse(input.projection);
   if (!parsed.success || !parsed.data.packetSha256) return null;

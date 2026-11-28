@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 test("document exports require accounts and retain workspace branding gates", async () => {
   const route = fileURLToPath(new URL("../../app/api/scans/[scanId]/report-export/route.ts", import.meta.url));
   const mocks: Record<string, string> = {
-    state: `export const state={signedIn:true,role:'advanced',accessible:true,logo:true,failLogo:false,loaded:[],rendered:[],theme:"white",settings:[],ready:true,projection:true,canonical:true,fullSite:false,builds:[],word:[]};`,
+    state: `export const state={signedIn:true,role:'advanced',accessible:true,logo:true,failLogo:false,loaded:[],rendered:[],theme:"white",settings:[],ready:true,projection:true,canonical:true,fullSite:false,crawlStatus:"completed",builds:[],word:[]};`,
     next: `export class NextResponse extends Response { static json(body,options){return new NextResponse(JSON.stringify(body),options);} }`,
     auth: `import {state} from 'test-state'; export async function getCurrentUser(){return state.signedIn ? {id:'viewer'} : null;} export const getFreshCurrentUser=getCurrentUser; export async function getDashboardContext(){return {membership:{role:state.role},organization:{id:'viewer-workspace'},user:{email:'viewer@example.test'}};}`,
     admin: `export function isPlatformAdminEmail(){return false;}`,
@@ -19,7 +19,7 @@ test("document exports require accounts and retain workspace branding gates", as
     visual: `export function getVisualEvidenceArtifacts(){return [];}`,
     object: `export async function loadVisualEvidenceObject(){return null;}`,
     options: `import {state} from 'test-state'; export async function readFullSiteOptions(){return {allowed:state.fullSite};}`,
-    fullSite: `export async function loadFullSiteExport(){return {scope:'full-site'};}`,
+    fullSite: `import {state} from 'test-state'; export async function loadFullSiteExport(){return {scope:'full-site',summary:{state:{status:state.crawlStatus}}};}`,
     gpcInventory: `export async function loadGpcResourceInventory(){return null;}`,
     workpaper: `export function buildTrackingWorkpaper(report){return report;} export function renderTrackingWorkpaperCsv(){return '';}`,
   };
@@ -136,6 +136,9 @@ test("document exports require accounts and retain workspace branding gates", as
   assert.equal((await request("format=docx&reviewFocus=invalid")).status, 400);
   assert.equal((await request("format=docx&scope=full-site")).status, 409);
   state.fullSite = true;
+  state.crawlStatus = "running";
+  assert.equal((await request("format=json")).status, 409);
+  state.crawlStatus = "completed";
   assert.equal((await request("format=docx&scope=full-site&reviewFocus=ccpa_cpra")).status, 200);
   assert.equal(state.word.at(-1).report.fullSite.scope, "full-site");
   state.ready = false; assert.equal((await request("format=docx")).status, 404);

@@ -1,7 +1,11 @@
-import type { GpcBoundedObservation } from "@certscore/contracts";
+import { isQualifyingSaleSharingRequest, type GpcActivityComparison, type GpcBoundedObservation } from "@certscore/contracts";
+import { formatReportSeconds } from "./report-time";
+
+export const VISIBLE_GPC_ACKNOWLEDGMENT = "Visible GPC acknowledgment";
+export const QUALIFYING_GPC_COLLECTION = "Qualifying advertising collection";
 
 /** Describes an already-projected observation; never changes its outcome or score. */
-export function describeGpcObservedFacts(observation?: GpcBoundedObservation) {
+export function describeGpcObservedFacts(observation?: GpcBoundedObservation, comparison?: GpcActivityComparison) {
   if (!observation || observation.status === "unavailable" || !observation.sourceSha256 ||
     !observation.sessionSha256 || !observation.documentUrlSha256) return [];
 
@@ -24,9 +28,26 @@ export function describeGpcObservedFacts(observation?: GpcBoundedObservation) {
     facts.push({ label: "Site-recorded GPC receipt", value: observation.registration.cmpGpcSignal === "received" ? "Received" : "Not received" });
   }
   if (observation.acknowledgment.observed) {
-    facts.push({ label: "Visible GPC acknowledgment", value: "Observed" });
+    facts.push({ label: VISIBLE_GPC_ACKNOWLEDGMENT, value: "Observed" });
   } else if (delivered && observation.acknowledgment.captureComplete) {
-    facts.push({ label: "Visible GPC acknowledgment", value: "Not observed in this capture" });
+    facts.push({ label: VISIBLE_GPC_ACKNOWLEDGMENT, value: "Not observed in this capture" });
+  }
+  const collection = comparison?.collectionComparison;
+  if (delivered && observation.status === "complete" && requests.complete && !requests.samplesTruncated &&
+    collection && !collection.baseline.rowsTruncated && !collection.gpc.rowsTruncated) {
+    // The baseline sample retains URL-only proof and a coarse privacy context flag.
+    // Use only baseline rows whose eligibility can be stated from those fields.
+    const baselineCount = collection.baseline.rows.filter(row =>
+      row.identifierActivity !== "not_established" && row.processing === "no_supported_privacy_context_observed").length;
+    const gpcIds = new Set(collection.gpc.rows.map(row => row.evidenceId));
+    const gpcCount = requests.advertisingCollectionQualification?.rows.filter(row =>
+      gpcIds.has(row.evidenceId) && isQualifyingSaleSharingRequest(row)).length ?? 0;
+    if (baselineCount > 0 || gpcCount > 0) {
+      const outcome = gpcCount === 0 ? "None observed with GPC" : "Observed with GPC";
+      const window = formatReportSeconds(collection.durationMs);
+      facts.push({ label: QUALIFYING_GPC_COLLECTION,
+        value: `${outcome} · ${baselineCount} without GPC, ${gpcCount} with GPC in the matched ${window} sample` });
+    }
   }
   return facts;
 }

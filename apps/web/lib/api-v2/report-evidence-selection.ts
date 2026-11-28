@@ -2,7 +2,7 @@ import type { ReportEvidenceSection } from "@certscore/api-contracts";
 import { scopeReportPresentation } from "../scans/report-framework-scope";
 
 // Select existing display projections only. Never classify findings or infer observations.
-const CONTEXT_FIELDS = ["scan", "reviewFocus", "score", "postureScores", "californiaScore", "scoreExplanation", "verdict", "findings", "nextStep", "coverage"] as const;
+const CONTEXT_FIELDS = ["scan", "reviewFocus", "siteAssessment", "score", "postureScores", "californiaScore", "scoreExplanation", "verdict", "findings", "nextStep", "coverage"] as const;
 const SECTION_FIELDS: Record<ReportEvidenceSection, readonly string[]> = {
   consent: ["controls", "consentControlsAvailable", "consentVendor", "consentRows", "acceptPath", "rejectPath", "choicePathComparison", "actionTimelines", "actionInventories", "cmpAudit"],
   cmp: ["cmpAudit", "consentVendor"],
@@ -31,7 +31,7 @@ export function selectReportEvidenceSection(report: Record<string, unknown>, sec
       version: "certscore.report-evidence-selection.v1" as const,
       fields,
       notReturnedFields: requested.filter(key => !fields.includes(key)),
-      interpretation: "Only the selected retained report sections and shared scan, score, findings and coverage context are returned. Associated full-site context is included for forms and tracking when retained. Not returned does not mean absent or compliant. Preserve each section's evidence limitations; no finding, confidence or score was changed.",
+      interpretation: "Only the selected retained report sections and shared scan, score, findings and coverage context are returned. Site scans include the retained site assessment. Forms and tracking also include the full-site inventory. Not returned does not mean absent or compliant. Preserve each section's evidence limitations; no finding, confidence or score was changed.",
     },
   };
 }

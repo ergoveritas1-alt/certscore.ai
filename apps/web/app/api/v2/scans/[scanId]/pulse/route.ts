@@ -1,3 +1,4 @@
+import { loadScanSiteAssessment } from "../../../../../../server/scans/site-assessment";
 import { pulseResponseSchema } from "@certscore/api-contracts";
 import { API_V2_SCAN_ID_PATTERN, apiV2JsonResponse, buildApiV2Error, buildApiV2ScanPulse } from "../../../../../../lib/api-v2/scan-resource";
 import { buildPulseProjection } from "../../../../../../lib/pulse/projection";
@@ -46,6 +47,7 @@ export async function GET(request: Request, context: RouteContext) {
 
     const requestedUrl = scanRecord.scan.domainHostname ? `https://${scanRecord.scan.domainHostname}` : null;
     const pulse = buildPulseProjection({
+      siteAssessment: await loadScanSiteAssessment(scanRecord),
       detail: "standard",
       format: "json",
       freshnessMode: "latest",

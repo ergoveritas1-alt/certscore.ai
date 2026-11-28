@@ -34,6 +34,25 @@ for (const action of ["accept", "reject"] as const) {
     assert.equal(buildWorkerDiscoveredClick(binding, { ...click, deadlineAtMs: 1319 }, packetBytes), undefined);
     assert.equal(buildWorkerDiscoveredClick(binding, { ...click, control: { ...control, selectorHint: "#different" } }, packetBytes), undefined);
     assert.equal(buildWorkerDiscoveredClick(binding, click, Buffer.from(JSON.stringify({ ...packet, targetUrl: url + "changed" }))), undefined);
+    const queryUrl = url + "?language=de_DE&langRedirect=1";
+    const queryHash = sha(queryUrl);
+    const queryControl = { ...control, authorizedTargetSha256: queryHash, frameIdentitySha256: queryHash };
+    const navigation = { documentCommitted: true, finalUrlAuthorized: true };
+    const queryPacket = { ...packet, exactTargetSha256: queryHash, actionControlProof: queryControl,
+      interactionDiagnostics: { ...packet.interactionDiagnostics, navigation } };
+    const queryBinding = { ...binding, requestedUrl: queryUrl };
+    const queryClick = { ...click, control: queryControl };
+    const queryBytes = Buffer.from(JSON.stringify(queryPacket));
+    const queryBody = buildWorkerDiscoveredClick(queryBinding, queryClick, queryBytes);
+    assert.ok(queryBody);
+    assert.equal(verifyWorkerDiscoveredClick({ ...input, body: queryBody, metadataSha256: sha(queryBody),
+      binding: queryBinding, packetBytes: queryBytes, packetSha256: sha(queryBytes) })?.reserveMs, 200);
+    for (const bad of [
+      { ...queryPacket, exactTargetSha256: sha(url + "?language=en") },
+      { ...queryPacket, targetUrl: url + "other" },
+      { ...queryPacket, interactionDiagnostics: { ...queryPacket.interactionDiagnostics, navigation: { ...navigation, documentCommitted: false } } },
+      { ...queryPacket, interactionDiagnostics: { ...queryPacket.interactionDiagnostics, navigation: { ...navigation, finalUrlAuthorized: false } } },
+    ]) assert.equal(buildWorkerDiscoveredClick(queryBinding, queryClick, Buffer.from(JSON.stringify(bad))), undefined);
     const lucidLogin = "https://lucid.app/users/login";
     const lucidControl = {
       ...control, cmpId: "Osano",

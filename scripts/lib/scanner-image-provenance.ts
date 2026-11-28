@@ -3,6 +3,7 @@ import { promisify } from "node:util";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { FULL_SITE_WORKER_TIMEOUT_SECONDS } from "./scanner-configuration-scope";
 
 export const SCANNER_PROVENANCE_REGIONS = ["eu-central-1", "eu-west-1", "us-west-1"] as const;
 export type ScannerRegion = typeof SCANNER_PROVENANCE_REGIONS[number];
@@ -149,7 +150,7 @@ export function awsScannerImageControl(region: ScannerRegion, inventory = false)
       const value = await scannerAws(region, ["lambda", "get-function", "--function-name", functionName, "--query", "{imageUri:Code.ResolvedImageUri,revisionId:Configuration.RevisionId,state:Configuration.State,updateStatus:Configuration.LastUpdateStatus,timeout:Configuration.Timeout,variables:Configuration.Environment.Variables,environmentError:Configuration.Environment.Error}"]);
       if (value?.environmentError || !value?.variables || Object.values(value.variables).some(item => typeof item !== "string")) throw new Error("Scanner environment is unavailable.");
       healthy(value);
-      if (inventory && (value.timeout !== 25 || value.variables.CERTSCORE_FULL_SITE_INVENTORY_WORKER !== "1")) throw new Error("Inventory worker must have its dedicated 25-second configuration before image promotion.");
+      if (inventory && (value.timeout !== FULL_SITE_WORKER_TIMEOUT_SECONDS || value.variables.CERTSCORE_FULL_SITE_INVENTORY_WORKER !== "1")) throw new Error(`Inventory worker must have its dedicated ${FULL_SITE_WORKER_TIMEOUT_SECONDS}-second configuration before image promotion.`);
       if (!value.imageUri.startsWith(`199536052647.dkr.ecr.${region}.amazonaws.com/`)) throw new Error("Scanner image region mismatch.");
       return value;
     },

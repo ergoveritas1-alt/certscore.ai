@@ -1,3 +1,4 @@
+import { siteAssessmentSchema } from "./site-assessment.js";
 import { apiV2PostureScoresSchema } from "./posture-scores.js";
 import { scanFormsSummarySchema, scanScoreExplanationSchema } from "./scan-report-summary.js";
 import { apiAccessibilityAuditSummarySchema } from "./accessibility-audit.js";
@@ -244,6 +245,7 @@ export const apiV2ScanJobSchema = z
     scanTimeSeconds: z.number().nullable().optional(),
     score: z.number().int().min(0).max(100).nullable().optional(),
     postureScores: apiV2PostureScoresSchema.optional(),
+    siteAssessment: siteAssessmentSchema.optional(),
     scoreStatus: z.enum(["provisional", "final"]).optional(),
     scoreVersion: z.string().nullable().optional(),
     formsSummary: scanFormsSummarySchema.nullable().optional(),
@@ -307,6 +309,7 @@ export const apiV2ScanResourceSchema = z
     scanTimeSeconds: z.number().nullable().optional(),
     score: z.number().int().min(0).max(100).nullable().optional(),
     postureScores: apiV2PostureScoresSchema.optional(),
+    siteAssessment: siteAssessmentSchema.optional(),
     scoreStatus: z.enum(["provisional", "final"]).optional(),
     scoreVersion: z.string().nullable().optional(),
     formsSummary: scanFormsSummarySchema.nullable().optional(),
