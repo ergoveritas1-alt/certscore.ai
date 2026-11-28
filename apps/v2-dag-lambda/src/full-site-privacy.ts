@@ -1,5 +1,5 @@
-import { matchesDirectQueryActionTarget } from "@website-signal-risk-scanner/shared/dist/direct-action-target";
-import { storeFullSiteChoiceEvidence } from "@website-signal-risk-scanner/shared/dist/full-site-privacy-artifact";
+import { matchesDirectQueryActionTarget } from "@website-signal-risk-scanner/shared/direct-action-target";
+import { storeFullSiteChoiceEvidence } from "@website-signal-risk-scanner/shared/full-site-privacy-artifact";
 import { createHash } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";

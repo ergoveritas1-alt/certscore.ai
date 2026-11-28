@@ -1,4 +1,4 @@
-import { matchesDirectQueryActionTarget } from "@website-signal-risk-scanner/shared/dist/direct-action-target";
+import { matchesDirectQueryActionTarget } from "@website-signal-risk-scanner/shared/direct-action-target";
 import { createHash } from "node:crypto";
 import { consentActionControlProofSchema, reviewedConsentProofMatchesRequestedUrl, type ConsentActionControlProof } from "@certscore/contracts";
 import { canonicalSha256 } from "@certscore/scan-core/post-refusal-reconciliation";
