@@ -23,7 +23,7 @@ export function streamFullSiteReport(
         );
         if (report) {
           // These fields were already delivered; do not transmit large score evidence twice.
-          const { score, summary, finalizationStartedAt, ...details } = report;
+          const { score, summary, finalizationStartedAt, additionalPageNoticeCoverage, ...details } = report;
           send({ type: "report", data: details, elapsedMs: Math.round(performance.now() - start) });
         }
         else send({ type: "error", message: "Report is unavailable. Please retry." });

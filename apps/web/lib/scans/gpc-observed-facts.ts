@@ -7,12 +7,13 @@ export function describeGpcObservedFacts(observation?: GpcBoundedObservation) {
 
   const facts: Array<{ label: string; value: string }> = [];
   const requests = observation.requests;
+  const delivered = observation.delivery.httpHeaderRetained && observation.delivery.mainNavigatorReadbackRetained;
   if (requests.classifiedCount > 0) {
     facts.push({ label: "Activity with GPC", value: `${requests.classifiedCount} tracking request${requests.classifiedCount === 1 ? "" : "s"} observed with GPC` });
   } else if (observation.status === "complete" && requests.complete) {
     facts.push({ label: "Activity with GPC", value: "No classified tracking requests observed in this capture" });
   }
-  if (observation.delivery.httpHeaderRetained && observation.delivery.mainNavigatorReadbackRetained) {
+  if (delivered) {
     facts.push({ label: "GPC signal", value: "Observed on the page request and in the browser" });
   }
   for (const [key, label] of [["sale", "Site-recorded sale opt-out"], ["sharing", "Site-recorded sharing opt-out"]] as const) {
@@ -24,6 +25,8 @@ export function describeGpcObservedFacts(observation?: GpcBoundedObservation) {
   }
   if (observation.acknowledgment.observed) {
     facts.push({ label: "Visible GPC acknowledgment", value: "Observed" });
+  } else if (delivered && observation.acknowledgment.captureComplete) {
+    facts.push({ label: "Visible GPC acknowledgment", value: "Not observed in this capture" });
   }
   return facts;
 }

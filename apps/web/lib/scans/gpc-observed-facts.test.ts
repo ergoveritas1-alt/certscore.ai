@@ -36,7 +36,7 @@ test("partial observations retain positive facts but cannot turn zero into absen
   observation.registration.sale = "unknown";
   observation.registration.sharing = "unknown";
   observation.registration.cmpGpcSignal = "unknown";
-  observation.acknowledgment.observed = false;
+  observation.acknowledgment = { observed: false, captureComplete: false };
   assert.deepEqual(describeGpcObservedFacts(observation), [{ label: "GPC signal", value: "Observed on the page request and in the browser" }]);
   observation.status = "complete";
   observation.requests.complete = true;
@@ -49,4 +49,14 @@ test("missing or unavailable observations do not acquire facts from comparison d
   for (const key of ["sourceSha256", "sessionSha256", "documentUrlSha256"] as const) {
     assert.deepEqual(describeGpcObservedFacts({ ...observedGpcFixture(), [key]: null }), []);
   }
+});
+
+test("reports absent visible acknowledgment only for completed capture with verified delivery", () => {
+  const observation = observedGpcFixture();
+  observation.acknowledgment = { observed: false, captureComplete: true };
+  const visibleStatus = (packet: GpcBoundedObservation) => describeGpcObservedFacts(packet)
+    .find(fact => fact.label === "Visible GPC acknowledgment")?.value;
+  assert.equal(visibleStatus(observation), "Not observed in this capture");
+  observation.delivery.mainNavigatorReadbackRetained = false;
+  assert.equal(visibleStatus(observation), undefined);
 });

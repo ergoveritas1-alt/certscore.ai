@@ -13,6 +13,7 @@ import { identifyCrawlService, describeCrawlService } from "../../lib/scans/full
 import { loadFullSiteReviewedPolicies } from "./full-site-reviewed-policies";
 import { loadFullSiteRelationshipCounts } from "./full-site-relationship-counts";
 import { loadFullSiteScore } from "./full-site-score";
+import { summarizeAdditionalPageNoticeCoverage, type AdditionalPageNoticeCoverage } from "./full-site-california-notice-coverage";
 import { fullSiteReportSourceKey, isDefaultFullSiteReport, readFullSiteReportCache, writeFullSiteReportCache } from "./full-site-report-cache";
 import type { CollectionSurfaceTableRow } from "../../components/scans/collection-surfaces-table";
 import { unscannedCrawlPageLimitation } from "../../lib/scans/full-site-crawl-limitation";
@@ -38,6 +39,7 @@ import {
 export type FullSiteReportOverview = {
   summary: Omit<ReturnType<typeof aggregateFullSite>, "resources"> & { resources: undefined };
   score: Awaited<ReturnType<typeof loadFullSiteScore>>;
+  additionalPageNoticeCoverage?: AdditionalPageNoticeCoverage;
   finalizationStartedAt: ReturnType<typeof fullSiteFinalizationStartedAt>;
 };
 
@@ -63,7 +65,8 @@ export async function loadFullSiteReport(
       const cached = await readFullSiteReportCache(scanId, sourceKey) as FullSiteReportResponse | null;
       if (cached?.summary?.state?.scanId === scanId && cached.summary.state.status === "completed" &&
           Array.isArray(cached.resources?.rows) && Array.isArray(cached.pages?.rows)) {
-        options.onOverview?.({ summary: cached.summary, score: cached.score, finalizationStartedAt: cached.finalizationStartedAt });
+        options.onOverview?.({ summary: cached.summary, score: cached.score,
+          additionalPageNoticeCoverage: cached.additionalPageNoticeCoverage, finalizationStartedAt: cached.finalizationStartedAt });
         console.info("[full-site-report]", { scanId, cache: "hit", elapsedMs: Math.round(performance.now() - started) });
         return cached;
       }
@@ -166,7 +169,8 @@ async function loadFullSiteReportInputs(scanId: string, retainedCrawl?: FullSite
   }));
   const aggregate = aggregateFullSite(state, pages);
   const score = await loadFullSiteScore(crawl, pages, { onIncompleteEvidence });
-  return { crawl, records, pagesLoadedAt, state, pages, aggregate, score };
+  const additionalPageNoticeCoverage = summarizeAdditionalPageNoticeCoverage(pages, scanId, state.configurationHash);
+  return { crawl, records, pagesLoadedAt, state, pages, aggregate, score, additionalPageNoticeCoverage };
 }
 
 async function buildFullSiteReport(
@@ -178,9 +182,9 @@ async function buildFullSiteReport(
   const buildStarted = performance.now();
   const inputs = await loadFullSiteReportInputs(scanId, options.crawl, options.onIncompleteDetails);
   if (!inputs) return null;
-  const { crawl, records, pagesLoadedAt, state, pages, aggregate, score } = inputs;
+  const { crawl, records, pagesLoadedAt, state, pages, aggregate, score, additionalPageNoticeCoverage } = inputs;
   // Publish the canonical assessment before fetching supporting policy/graph details.
-  options.onOverview?.({ summary: { ...aggregate, resources: undefined }, score,
+  options.onOverview?.({ summary: { ...aggregate, resources: undefined }, score, additionalPageNoticeCoverage,
     finalizationStartedAt: fullSiteFinalizationStartedAt(crawl, records) });
   const overviewAt = performance.now();
   const { storageReconciliation, inventoryClassification } = classifyReportInventory(score, aggregate.resources);
@@ -524,6 +528,7 @@ async function buildFullSiteReport(
       }),
     })).sort((a,b) => a.name.localeCompare(b.name)),
     collectionSurfaces,
+    additionalPageNoticeCoverage,
     executiveRuntimeCards: score ? projectSiteExecutiveRuntimeCards(score) : undefined,
     score,
     storageReconciliation: { matched: storageReconciliation.matched.size, unmatched: storageReconciliation.unmatched },
@@ -643,9 +648,8 @@ async function buildFullSiteReport(
     },
   };
 }
-export type FullSiteReportResponse = NonNullable<
-  Awaited<ReturnType<typeof buildFullSiteReport>>
->;
+export type FullSiteReportResponse = Omit<NonNullable<Awaited<ReturnType<typeof buildFullSiteReport>>>,
+  "additionalPageNoticeCoverage"> & Pick<FullSiteReportOverview, "additionalPageNoticeCoverage">;
 
 export async function loadFullSiteExport(scanId: string) {
   const report = await loadFullSiteReport(scanId, new URLSearchParams({ kind: "all" }), true);
@@ -654,6 +658,7 @@ export async function loadFullSiteExport(scanId: string) {
     scope: "Full homepage audit plus additional-page resource inventories",
     scoreScope: "Full-site score",
     score: report.score,
+    ...(report.additionalPageNoticeCoverage ? { additionalPageNoticeCoverage: report.additionalPageNoticeCoverage } : {}),
     condition: "Fresh visit, no consent action.",
     countingScope:
       "Across observed pages; independent visits. Positive partial evidence included.",
@@ -684,6 +689,7 @@ export type FullSiteReportPreview = {
   version: "full-site-report-preview.v1";
   summary: FullSiteReportOverview["summary"];
   score: Omit<NonNullable<FullSiteReportOverview["score"]>, "sources"> | null;
+  additionalPageNoticeCoverage?: AdditionalPageNoticeCoverage;
   finalizationStartedAt: FullSiteReportOverview["finalizationStartedAt"];
   networkOverview: FullSiteReportResponse["networkOverview"];
   forms: { count: number; limited: boolean };
@@ -711,7 +717,7 @@ export async function loadFullSiteReportPreview(scanId: string, retainedCrawl?: 
     let complete = true;
     const inputs = await loadFullSiteReportInputs(scanId, retainedCrawl, () => { complete = false; });
     if (!inputs) return null;
-    const { crawl, records, state, pages, aggregate, score } = inputs;
+    const { crawl, records, state, pages, aggregate, score, additionalPageNoticeCoverage } = inputs;
     const { inventoryClassification } = classifyReportInventory(score, aggregate.resources);
     const identities = new Map<string, ReturnType<typeof identifyCrawlService>>();
     const networkOverview = buildNetworkInventoryOverview(aggregate.resources.map(row => {
@@ -731,6 +737,7 @@ export async function loadFullSiteReportPreview(scanId: string, retainedCrawl?: 
     const preview: FullSiteReportPreview = {
       version: "full-site-report-preview.v1", cacheable: complete,
       summary: { ...aggregate, resources: undefined },
+      additionalPageNoticeCoverage,
       // Keep complete priority findings: California editorial joins require their
       // bound evidence. Bulk page/checklist and inventory evidence stays deferred.
       score: score ? { version: score.version, value: score.value, scoredPages: score.scoredPages,

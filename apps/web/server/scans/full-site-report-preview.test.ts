@@ -71,6 +71,7 @@ test("prepared first view preserves report facts, skips supporting reads, surviv
     assert.deepEqual(preview.networkOverview, full.networkOverview);
     assert.deepEqual(preview.coverage, full.coverage);
     assert.deepEqual(preview.timing, full.timing);
+    assert.deepEqual(preview.additionalPageNoticeCoverage, full.additionalPageNoticeCoverage);
     assert.equal(preview.forms.count, full.collectionSurfaces.rows.length);
     assert.equal(preview.forms.limited, Boolean(full.collectionSurfaces.limitedPages || full.collectionSurfaces.pagesWithoutInventory));
     assert.deepEqual(preview.score.priorityReview, full.score.priorityReview);

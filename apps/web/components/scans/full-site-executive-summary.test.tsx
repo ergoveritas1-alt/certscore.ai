@@ -241,3 +241,21 @@ test("California scores still loading are not presented as unavailable or comple
     assert.doesNotMatch(html,/California score unavailable|Assessment incomplete|0 CCPA\/CPRA issues|out of 100/);
   }
 });
+
+test("California shows additional-page form notice evidence separately from the homepage privacy assessment", () => {
+  const props = { pending: false, scannedPages: 29,
+    score: { ...score, californiaSiteScore: { score: 70, scope: "full_site" as const, policyVersion: "fixture" } },
+    additionalPageNoticeCoverage: { formsWithPersonalFields: 5, disclosureRetained: 1,
+      noDisclosureNearForm: 3, limitedForms: 1, pagesWithoutCompleteInventory: 0 },
+  };
+  const html = renderToStaticMarkup(<FullSiteExecutiveSummary {...props} reviewFocus="ccpa_cpra" />);
+  assert.match(html, /California site score 70 out of 100/);
+  assert.match(html, /Privacy notices and choices were assessed on the starting page/);
+  assert.match(html, /Notice at Collection evidence on additional pages/);
+  assert.match(html, /Nearby disclosure text retained for 1 form/);
+  assert.match(html, /No nearby disclosure observed in 3 completed form inspections/);
+  assert.match(html, /Disclosure inspection incomplete for 1 form/);
+  assert.match(html, /Page-level notice availability and adequacy are unassessed/);
+  assert.doesNotMatch(renderToStaticMarkup(<FullSiteExecutiveSummary {...props} reviewFocus="gdpr_eprivacy" />),
+    /Notice at Collection evidence on additional pages/);
+});

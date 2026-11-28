@@ -18,10 +18,11 @@ export function buildSiteAssessmentSummary(priorities: ReadonlyArray<AssessmentH
   return buildAssessmentHighlights(priorities, { kind: "site", scannedPages }, context);
 }
 
-export function FullSiteExecutiveSummary({ score, californiaScore, pending, loadingSavedResult = false, scannedPages, statusLabel, actions, snapshot, homepageVerdict, homepageHighlightLinks, homepageHighlightExpansion, inventorySummary, reviewFocus, reportIdentity }: {
+export function FullSiteExecutiveSummary({ score, californiaScore, additionalPageNoticeCoverage, pending, loadingSavedResult = false, scannedPages, statusLabel, actions, snapshot, homepageVerdict, homepageHighlightLinks, homepageHighlightExpansion, inventorySummary, reviewFocus, reportIdentity }: {
   reviewFocus?: ReportReviewFocus;
   reportIdentity?: AssessmentReportIdentity;
   californiaScore?: CaliforniaRegulatoryScore | null;
+  additionalPageNoticeCoverage?: FullSiteReportResponse["additionalPageNoticeCoverage"];
   score?: (Pick<NonNullable<FullSiteReportResponse["score"]>, "value" | "priorityReview" | "scoredPages" | "californiaSiteScore"> & { limitedPages?: number; deductions?: ScoreDeductions }) | null;
   pending: boolean;
   loadingSavedResult?: boolean;
@@ -101,6 +102,19 @@ export function FullSiteExecutiveSummary({ score, californiaScore, pending, load
         {!score && !californiaReview ? <p className="mt-2 text-xs text-zinc-500">{loadingSavedResult ? "The sitewide score will appear when the saved result loads." : pending ? `${singlePage ? "The page score" : "The site-wide score"} will appear when the assessment is ready.` : `${singlePage ? "Page scoring" : "Site-wide scoring"} is unavailable for this scan.`}</p> : null}
         {californiaReview && value === null && !pending && !loadingSavedResult ? <p className="mt-2 text-xs text-zinc-600">{californiaPresentation.unavailableScore}</p> : null}
         {californiaReview && californiaSiteScore != null && !singlePage ? <p className="mt-2 text-xs text-zinc-600">Privacy notices and choices were assessed on the starting page.</p> : null}
+        {californiaReview && !singlePage && additionalPageNoticeCoverage &&
+          (additionalPageNoticeCoverage.formsWithPersonalFields > 0 || additionalPageNoticeCoverage.pagesWithoutCompleteInventory > 0) ? (
+          <details className="mt-3 text-xs leading-5 text-zinc-600">
+            <summary className="cursor-pointer font-medium text-zinc-800">Notice at Collection evidence on additional pages</summary>
+            <ul className="mt-1 list-disc pl-4">
+              {additionalPageNoticeCoverage.disclosureRetained > 0 ? <li>Nearby disclosure text retained for {additionalPageNoticeCoverage.disclosureRetained} {additionalPageNoticeCoverage.disclosureRetained === 1 ? "form" : "forms"}.</li> : null}
+              {additionalPageNoticeCoverage.noDisclosureNearForm > 0 ? <li>No nearby disclosure observed in {additionalPageNoticeCoverage.noDisclosureNearForm} completed {additionalPageNoticeCoverage.noDisclosureNearForm === 1 ? "form inspection" : "form inspections"}.</li> : null}
+              {additionalPageNoticeCoverage.limitedForms > 0 ? <li>Disclosure inspection incomplete for {additionalPageNoticeCoverage.limitedForms} {additionalPageNoticeCoverage.limitedForms === 1 ? "form" : "forms"}.</li> : null}
+              {additionalPageNoticeCoverage.pagesWithoutCompleteInventory > 0 ? <li>Form inventory incomplete or unavailable on {additionalPageNoticeCoverage.pagesWithoutCompleteInventory} {additionalPageNoticeCoverage.pagesWithoutCompleteInventory === 1 ? "page" : "pages"}.</li> : null}
+            </ul>
+            <p className="mt-1">These inspections cover forms and nearby text. Page-level notice availability and adequacy are unassessed.</p>
+          </details>
+        ) : null}
         {limitedSitePages > 0 ? <p className="mt-1 text-xs text-amber-800">{limitedSitePages} {limitedSitePages === 1 ? "page has" : "pages have"} limited scoring coverage.</p> : null}
         </div>
         <div data-overview-block>{snapshot ?? <p className="py-3 text-sm text-zinc-500">The signal snapshot will appear when the starting-page assessment is ready.</p>}</div>
