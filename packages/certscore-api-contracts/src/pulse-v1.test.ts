@@ -606,9 +606,13 @@ test("API v2 draft OpenAPI locks resource path and operation names", () => {
   assert.ok(document.paths["/api/v2/scans/{scanId}/findings/{findingId}"]);
   assert.ok(document.paths["/api/v2/domains/{domain}/latest"]);
   assert.ok(document.paths["/api/v2/scans/{scanId}/pulse"]);
+  const documentDownload = document.paths["/api/v2/scans/{scanId}/report-document"].get;
+  assert.equal(documentDownload.responses["200"].content["application/pdf"].schema.format, "binary");
+  assert.equal(documentDownload.responses["200"].content["application/vnd.openxmlformats-officedocument.wordprocessingml.document"].schema.format, "binary");
   assert.deepEqual(operations.sort(), [
     "checkIntegrationCredential",
     "createScan",
+    "downloadReportDocument",
     "getApiV2Health",
     "getLatestDomainPreConsentCookiesTrackers",
     "getLatestDomainScan",
