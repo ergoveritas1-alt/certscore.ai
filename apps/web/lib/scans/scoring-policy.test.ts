@@ -15,7 +15,8 @@ test("approved registry has exactly the reviewed rows and caps", () => {
     sensitive_runtime: 25, tracking_technology: 25, embedded_third_party: 20, policy_transparency: 12, transport_security: 20, gpc: 0, site_integrity: 37, accessibility: 12,
   });
   assert.deepEqual(SCORING_RULES.find(rule => rule.id === "post_reject_tracking_reduction")?.entityTotals, [15,20,23,25,27,28,29,30]);
-  assert.equal(SCORING_RULES.filter(rule => rule.siteWide).length, 16);
+  assert.equal(SCORING_RULES.filter(rule => rule.siteWide).length, 17);
+  assert.equal(SCORING_RULES.find(rule => rule.id === "post_reject_tracking_reduction")?.siteWide, true);
   for (const rule of SCORING_RULES.filter(rule => rule.identity)) {
     assert.match(scoringRuleDescription(rule), /First .* · second: [45] · each additional:/);
   }
