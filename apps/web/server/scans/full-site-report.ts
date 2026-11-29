@@ -697,6 +697,7 @@ export type FullSiteReportPreview = {
   hiddenLinkDestinations: Array<[string, number]>;
   coverage: FullSiteReportResponse["coverage"];
   timing: FullSiteReportResponse["timing"];
+  completedPages?: Array<Pick<FullSiteReportResponse["pageChoices"][number], "id" | "url" | "status" | "source">>;
   failedPages: Array<Omit<FullSiteReportResponse["pageChoices"][number], "graphSource">>;
   cacheable: boolean;
   homepageUrl: string | null;
@@ -743,8 +744,11 @@ export async function loadFullSiteReportPreview(scanId: string, retainedCrawl?: 
       score: score ? { version: score.version, value: score.value, scoredPages: score.scoredPages,
         limitedPages: score.limitedPages, scope: score.scope, priorityReview: score.priorityReview,
         californiaSiteScore: score.californiaSiteScore,
+        pageScores: score.pageScores,
         choiceCoverage: score.choiceCoverage,
         choiceActivity: score.choiceActivity,
+        additionalAcceptForms: score.additionalAcceptForms,
+        additionalAcceptFormsLimited: score.additionalAcceptFormsLimited,
         assessedNonEssentialStorage: score.assessedNonEssentialStorage } : null,
       finalizationStartedAt: fullSiteFinalizationStartedAt(crawl, records), networkOverview,
       forms: { count: forms.reduce((n, form) => n + (form?.inventory.forms.length ?? 0), 0),
@@ -754,6 +758,7 @@ export async function loadFullSiteReportPreview(scanId: string, retainedCrawl?: 
       hiddenLinkDestinations: [...destinations].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])),
       coverage: summarizeDiscoveredCoverage(records.map(row => row.target_url), crawl.robots_json as RobotsPolicy | null, crawl.hosts),
       timing: { crawlStartedAt: crawl.crawl_started_at ? new Date(crawl.crawl_started_at).toISOString() : null },
+      completedPages: pages.filter(page => page.status === "completed").map(({ id, url, source, status }) => ({ id, url, source, status })),
       failedPages: pages.filter(page => ["partial", "failed", "blocked"].includes(page.status)).map(page => ({
         id: page.id, url: page.url, source: page.source, status: page.status, limitation: page.limitation,
         httpStatus: page.observation?.configurationHash === state.configurationHash ? page.observation.httpStatus : null,

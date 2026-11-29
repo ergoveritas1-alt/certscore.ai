@@ -3,6 +3,7 @@ import { contextualFindingSummary, contextualFindingTitle } from "../../lib/scan
 import { californiaAssessmentPresentation } from "../../lib/scans/california-assessment-presentation";
 import type { CaliforniaPrivacyReview } from "@certscore/contracts";
 import React, { useLayoutEffect, useRef, useState } from "react";
+import { useHasDetailedEvidence } from "./evidence-jump-link";
 import { AssessmentHighlightsText } from "./assessment-highlights-text";
 import { FindingRow } from "./report-finding-row";
 import { CompactScrollHint } from "./compact-scroll-hint";
@@ -15,9 +16,10 @@ import type { SitePriorityFinding } from "../../lib/scans/full-site-priority-rev
 
 type ReviewProps = { reportIdentity?: AssessmentReportIdentity; californiaAssessment?: CaliforniaPrivacyReview | null; findings: SitePriorityFinding[]; pending: boolean; sitewideAvailable: boolean; scannedPages?: number | null; reviewFocus?: ReportReviewFocus };
 export function SitePriorityReview({ reviewFocus = "gdpr_eprivacy", ...props }: ReviewProps) {
+  const hasDetailedEvidence = useHasDetailedEvidence();
   const coverage = props.californiaAssessment && "reviewCoverage" in props.californiaAssessment ? props.californiaAssessment.reviewCoverage : undefined;
   const { topIssues, highlights } = buildRegulatoryAssessmentHighlights(props.findings, reviewFocus,
-    props.scannedPages === 1 ? { kind: "page" } : { kind: "site", scannedPages: props.scannedPages ?? null }, {}, props.reportIdentity, coverage);
+    props.scannedPages === 1 ? { kind: "page" } : { kind: "site", scannedPages: props.scannedPages ?? null }, {}, props.reportIdentity, coverage, hasDetailedEvidence);
   return <PrioritySection {...props} findings={topIssues} highlights={highlights} reviewFocus={reviewFocus} />;
 }
 function PrioritySection({ californiaAssessment, findings, pending, sitewideAvailable, scannedPages, highlights, reviewFocus = "gdpr_eprivacy" }: ReviewProps & { highlights: AssessmentHighlightsPresentation }) {

@@ -28,6 +28,7 @@ const VENDOR_BRAND_MARKS: Array<{ pattern: RegExp; mark: VendorBrandMark }> = [
   { pattern: /amazon/i, mark: { initials: "a", logoPath: "/vendor-logos/amazon.png", logoDomain: "amazon.com", tone: "border-amber-200 bg-amber-50 text-amber-800" } },
   { pattern: /akamai/i, mark: { initials: "A", logoPath: "/vendor-logos/akamai.png", logoDomain: "akamai.com", tone: "border-sky-200 bg-sky-50 text-sky-800" } },
   { pattern: /onetrust|cookielaw|optanon/i, mark: { initials: "OT", logoPath: "/vendor-logos/onetrust.png", logoDomain: "onetrust.com", tone: "border-cyan-200 bg-cyan-50 text-cyan-800" } },
+  { pattern: /^klaro!?$/i, mark: { initials: "KL", logoPath: "/vendor-logos/klaro.png", logoDomain: "klaro.org", tone: "border-slate-200 bg-white text-slate-800" } },
   { pattern: /cookiebot/i, mark: { initials: "CB", logoPath: "/vendor-logos/cookiebot.png", logoDomain: "cookiebot.com", tone: "border-indigo-200 bg-indigo-50 text-indigo-800" } },
   { pattern: /cookieyes/i, mark: { initials: "CY", logoDomain: "cookieyes.com", tone: "border-sky-200 bg-sky-50 text-sky-800" } },
   { pattern: /trustarc|truste/i, mark: { initials: "TA", logoPath: "/vendor-logos/trustarc.png", logoDomain: "trustarc.com", tone: "border-emerald-200 bg-emerald-50 text-emerald-800" } },

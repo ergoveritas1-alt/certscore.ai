@@ -8,6 +8,8 @@ import { deriveGdprEprivacyCoveragePolicyOutcomes } from "../../lib/scans/gdpr-e
 import { deriveGdprEprivacyCoverageChecklist } from "../../lib/scans/gdpr-eprivacy-coverage-checklist";
 import { buildSitePriorityReview } from "../../lib/scans/full-site-priority-review";
 import { buildExecutiveOverview } from "./report-lab/executive-overview-copy";
+import { FullSiteChoiceSummary } from "./full-site-choice-summary";
+import { CrawlReportScope, ReportScopeSelect } from "./full-site-report-scope";
 import { ConsentTrackingSummary } from "./consent-tracking-summary";
 import { buildConsentTrackingOverview } from "../../lib/scans/consent-tracking-overview";
 import { SHADOW_REPORT } from "./report-lab/shadow-report-data";
@@ -68,6 +70,20 @@ test("consent tiles showing zero or NA are static even when details are retained
     assert.doesNotMatch(tile, /<svg|aria-expanded/);
   }
   assert.match(html, /<button id="[^"]+-reject" type="button" aria-expanded="false"[^>]*>.*?<svg/);
+});
+
+test("GPC captions never expand a zero-count tile and each zero classification is hidden", () => {
+  for (const [nonEssential, review] of [[0, 0], [1, 0], [0, 1]] as const) {
+    const count = nonEssential + review;
+    const html = renderToStaticMarkup(<ConsentTrackingSummary tiles={[{
+      id: "gpc", label: "GPC enabled", count, unit: "classified requests", state: "recorded",
+      caption: "Classified requests during the GPC visit", breakdown: { nonEssential, review },
+    }]} />);
+    assert.equal(/<button id="[^"]+-gpc"/.test(html), count > 0);
+    assert.equal(html.includes('title="1 non-essential"'), nonEssential > 0);
+    assert.equal(html.includes('title="1 review"'), review > 0);
+    assert.doesNotMatch(html, /title="0 (?:non-essential|review)"/);
+  }
 });
 
 test("the storage tile shows the distinct total without a classification caption", () => {
@@ -242,7 +258,7 @@ test("California scores still loading are not presented as unavailable or comple
   }
 });
 
-test("California shows additional-page form notice evidence separately from the homepage privacy assessment", () => {
+test("California overview keeps the site score and homepage coverage concise", () => {
   const props = { pending: false, scannedPages: 29,
     score: { ...score, californiaSiteScore: { score: 70, scope: "full_site" as const, policyVersion: "fixture" } },
     additionalPageNoticeCoverage: { formsWithPersonalFields: 5, disclosureRetained: 1,
@@ -251,23 +267,39 @@ test("California shows additional-page form notice evidence separately from the 
   const html = renderToStaticMarkup(<FullSiteExecutiveSummary {...props} reviewFocus="ccpa_cpra" />);
   assert.match(html, /California site score 70 out of 100/);
   assert.match(html, /Privacy notices and choices were assessed on the starting page/);
-  assert.match(html, /Notice at Collection evidence on additional pages/);
-  assert.match(html, /Nearby disclosure text retained for 1 form/);
-  assert.match(html, /No nearby disclosure observed in 3 completed form inspections/);
-  assert.match(html, /Disclosure inspection incomplete for 1 form/);
-  assert.match(html, /Page-level notice availability and adequacy are unassessed/);
+  assert.doesNotMatch(html, /Notice at Collection evidence on additional pages/);
   assert.doesNotMatch(renderToStaticMarkup(<FullSiteExecutiveSummary {...props} reviewFocus="gdpr_eprivacy" />),
     /Notice at Collection evidence on additional pages/);
 });
 
 test("site choice coverage distinguishes verified clicks, delivered GPC, measured activity and unavailable counts", () => {
-  const html = renderToStaticMarkup(<FullSiteExecutiveSummary pending={false} scannedPages={12}
-    score={{ ...score, choiceCoverage: {verifiedAcceptClicks: 8, verifiedRejectClicks: 0, gpcDelivered: 12, visibleGpcAcknowledgments: 1},
-      choiceActivity: {accept: {measuredPages: 4, partialPages: 1, flaggedItems: 9}, reject: {measuredPages: 0, partialPages: 0, flaggedItems: 0},
-        gpc: {measuredPages: 10, partialPages: 0, classifiedRequests: 0}} }} />);
-  assert.match(html, /Consent &amp; tracking behavior/);
-  assert.match(html, /9 flagged items across 4 measured pages · 1 partial/);
-  assert.match(html, /Activity count unavailable/);
-  assert.match(html, /1 visible acknowledgment observed/);
-  assert.match(html, /0 classified tracking requests across 10 measured pages/);
+  const html = renderToStaticMarkup(<CrawlReportScope pages={[
+    {id:"home", url:"https://example.test/", source:"homepage",status:"completed"},
+    {id:"other",url:"https://example.test/page",source:"discovered",status:"completed"},
+    {id:"failed",url:"https://example.test/failed",source:"discovered",status:"failed"}]}>
+    <FullSiteExecutiveSummary pending={false} statusLabel="Completed" scannedPages={2} score={score}
+      inventorySummary={<FullSiteChoiceSummary focus="ccpa_cpra" coverage={{verifiedAcceptClicks:8, verifiedRejectClicks:0, gpcDelivered:12, visibleGpcAcknowledgments:1}}
+        activity={{accept:{measuredPages:4, partialPages:1, flaggedItems:9, breakdown:{nonEssential:7, review:2}}, reject:{measuredPages:0, partialPages:0, flaggedItems:0},
+          gpc:{measuredPages:10, partialPages:0, classifiedRequests:19, breakdown:{nonEssential:15, review:4}}}} />} /></CrawlReportScope>);
+  assert.match(html, /Full site \(2 pages\)/);
+  assert.doesNotMatch(html, /example.test\/failed|Site assessment · Completed|Timeline page|Pre-consent resource counts/);
+  assert.equal((html.match(/min-h-\[85px\]/g) ?? []).length,6);
+  assert.match(html, /7 non-essential/);
+  assert.match(html, /2 review/);
+  assert.match(html, /Verified clicks across the crawl · Accept 8 · Reject 0/);
+  assert.doesNotMatch(html, /12 delivered|1 acknowledged/);
+  assert.match(html, /GPC enabled/);
+  assert.match(html, /15 non-essential/);
+  assert.match(html, /4 review/);
+  assert.match(html, /After Opt-out/);
+});
+
+test("page selector preserves a zero EU score and an unavailable California score", () => {
+  const pages = [{ id: "one", url: "https://example.org/", source: "homepage", status: "completed" }];
+  const html = renderToStaticMarkup(<CrawlReportScope pages={pages} selected="one">
+    <ReportScopeSelect current={{ eu: 0, ca: null }} />
+  </CrawlReportScope>);
+  assert.match(html, /EU score 0 out of 100/);
+  assert.match(html, /CA score unavailable/);
+  assert.match(html, /aria-label="Report scope: https:\/\/example.org\/, EU 0, CA unavailable"/);
 });

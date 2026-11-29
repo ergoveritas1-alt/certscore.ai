@@ -1,3 +1,4 @@
+import type { CrawlObservation } from "@website-signal-risk-scanner/shared";
 import { createHash } from "node:crypto";
 import { apiRuntimeEvidenceGraphProjectionSchema, projectCustomerRuntimeGraph as customerRuntimeGraph, type ApiRuntimeEvidenceGraph, type ApiRuntimeEvidenceGraphProjection } from "@certscore/api-contracts";
 export {customerRuntimeGraph};
@@ -126,6 +127,15 @@ function label(node: RuntimeGraphNode) {
 }
 
 /** Additional-page graph: verified raw inventory artifact, never a synthetic canonical bundle. */
+export function verifiedCrawlPageGraph(evidence: unknown, observation: CrawlObservation) {
+  if (!observation.runtimeGraph) return null;
+  const source = { sha256: observation.sourceHash, sizeBytes: observation.runtimeGraph.sourceSizeBytes, verificationStatus: "verified" };
+  const projection = projectCrawlRuntimeGraph({ graph: (evidence as { runtimeEvidenceGraph?: unknown })?.runtimeEvidenceGraph, pageId: observation.pageJobId, attemptId: observation.attemptId, source });
+  const graph = projection.graphs[0];
+  if (!graph || graph.sourceHash !== observation.runtimeGraph.sha256 || graph.nodes.length !== observation.runtimeGraph.nodeCount || graph.edges.length !== observation.runtimeGraph.edgeCount) return null;
+  return projection;
+}
+
 export function projectCrawlRuntimeGraph(input: {
   graph: unknown; pageId: string; attemptId: string;
   source: { sha256: string; sizeBytes: number; verificationStatus: string };

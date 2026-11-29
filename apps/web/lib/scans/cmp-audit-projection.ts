@@ -319,6 +319,18 @@ function canonicalCmpProvider(value: string | null | undefined) {
     .some(name => name.toLowerCase() === value?.trim().toLowerCase()))?.canonicalName ?? null;
 }
 
+/** A crawl page may identify a provider during a verified choice visit even when
+ * its baseline did not identify one. Preserve the baseline criteria and coverage. */
+export function cmpAuditWithChoiceProvider(audit: CmpAuditProjection | undefined, choiceProvider: string | null) {
+  const provider = canonicalCmpProvider(choiceProvider);
+  const experience = audit?.experience;
+  if (!audit || !experience || experience.provider || !provider) return audit;
+  const limited = experience.mode === "capture_limited";
+  return { ...audit, experience: { ...experience, provider, mode: limited ? "capture_limited" as const : "cmp_details" as const,
+    summary: `${provider} identified from verified consent controls on this page.`,
+  }};
+}
+
 /** Read-only grouping of retained conclusions. Never changes a row, counts,
  * applicability, findings, scoring or action authorization. */
 function projectCmpExperience({ assessment, controls, explicitCustom, provider, rows, availability }: {
@@ -357,6 +369,7 @@ export function cmpDetailsExperience(audit: CmpAuditProjection | undefined, prov
     const summary = experience.mode === "consent_controls"
       ? explicitlyCustomConsentVendor(provider) ? "Custom consent banner observed." : "Consent banner observed; provider not identified."
       : experience.mode === "consent_signals" ? "No CMP identified. No consent banner observed on this visit."
+      : experience.mode === "capture_limited" && experience.summary === "Control evidence unavailable" ? limitedCmpSummary(retainedProvider, experience.availability?.observation)
       : experience.mode === "capture_limited" && experience.summary === "CMP identification and consent banner detection could not be determined on this visit." ? limitedCmpSummary(retainedProvider)
       : experience.summary;
     return { ...experience, provider: retainedProvider, title: "CMP details", summary };

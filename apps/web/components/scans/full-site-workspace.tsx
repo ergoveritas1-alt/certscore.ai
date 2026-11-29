@@ -1,12 +1,9 @@
 "use client";
 import { formatReportSeconds } from "../../lib/scans/report-time";
 import { mergeHomepagePriorityFindings } from "../../lib/scans/report-priority-merge";
-import { formCountStatus } from "@certscore/api-contracts";
 import { trackFullSiteCompletion } from "../../lib/analytics/scan-conversions";
-import { flushSync } from "react-dom";
 import { ServicesSnapshotContext } from "./services-signal-snapshot";
 
-import { INVENTORY_METRIC_LABELS } from "../../lib/scans/inventory-resource-semantics";
 import { ReportCoverageTiming } from "./report-coverage-timing";
 import { focusReportEvidence } from "./evidence-jump-link";
 import { useFullSiteReportContinuity } from "./full-site-report-continuity";
@@ -16,11 +13,11 @@ import type { SiteMetadataProjection } from "@certscore/contracts";
 import { useTableRowLimit } from "./use-table-row-limit";
 import { TableScrollHint } from "./compact-scroll-hint";
 import { RegulatoryReviewFocus } from "./report-posture-tabs";
-import { FullSitePageTimeline } from "./full-site-page-timeline";
 import { FullSiteExecutiveSummary } from "./full-site-executive-summary";
 import type { ExecutiveRuntimeCard } from "../../lib/scans/executive-runtime-cards";
-import { ReportInventorySummary } from "./report-inventory-summary";
 import { preliminarySiteInventoryMetrics } from "./preliminary-site-inventory-metrics";
+import { FullSiteChoiceSummary } from "./full-site-choice-summary";
+import type { ConsentTrackingTile } from "../../lib/scans/consent-tracking-overview";
 import { SitePriorityReview } from "./site-priority-review";
 import type { ShadowFinding } from "./report-lab/shadow-report-data";
 import { CopyJsonButton } from "./copy-json-button";
@@ -131,6 +128,7 @@ export function FullSiteWorkspace({
   executiveSnapshot,
   executiveActions,
   homepageTimeline,
+  homepageOptOut,
   evidenceDirectory,
   homepageVerdict,
   homepageHighlightLinks,
@@ -159,6 +157,7 @@ export function FullSiteWorkspace({
   executiveSnapshot?: ReactNode;
   executiveActions?: ReactNode;
   homepageTimeline?: ReactNode;
+  homepageOptOut?: ConsentTrackingTile;
   evidenceDirectory?: ReactNode;
   homepageVerdict?: string;
   homepageHighlightExpansion?: import("../../lib/scans/assessment-highlights").AssessmentHighlightCopy;
@@ -552,18 +551,13 @@ export function FullSiteWorkspace({
     pagesCsvHref={`/api/scans/${encodeURIComponent(scanId)}/full-site/coverage.csv`}
   />;
   const reportStatus = running ? progressLabel : !state ? "Loading report…" : retainedAssessment ? "Starting page completed · Crawl limited" : crawlLimited ? "Crawl limited" : state?.status === "cancelled" ? "Cancelled" : state?.status === "stopped" ? "Unsuccessful" : state?.status === "completed" ? "Completed" : state?.status.replaceAll("_", " ") ?? "Loading";
-  const previewMetrics = initialPending && valuesUpdating && !overview?.score && (scannedPages ?? 0) === 0
-    ? preliminarySiteInventoryMetrics(preConsentPreview) : null;
-  // The overview counts observations; final inventory cards count distinct resources.
-  // Wait for the canonical inventory projection rather than switching count semantics.
-  const inventoryMetrics = previewMetrics ?? [
-          { label: INVENTORY_METRIC_LABELS.storage, value: inventoryOverview?.distinctStorage, group: "cookies" },
-          { label: INVENTORY_METRIC_LABELS.requests, value: inventoryOverview?.distinctResources, group: "requests" },
-          { label: INVENTORY_METRIC_LABELS.frames, value: inventoryOverview?.distinctEmbeds, group: "embeds" },
-        ].map(metric => ({ ...metric, counts: data?.priorityTotals?.[metric.group], overview: metric.group === "requests" ? inventoryOverview : undefined }));
   const formCount = data?.collectionSurfaces?.rows.length ?? preview?.forms.count;
   const formsLimited = data ? Boolean(data.collectionSurfaces.limitedPages || data.collectionSurfaces.pagesWithoutInventory) : preview?.forms.limited ?? true;
-  const inventorySummary = <ReportInventorySummary formCountStatus={formCountStatus((formCount ?? 0) + afterAcceptForms.length, formsLimited || afterAcceptFormsLimited)} forms={[...(data?.collectionSurfaces?.rows ?? []), ...afterAcceptForms]} onLoadDetails={() => requestDetails()} detailsLoading={!data && loadDetails} onViewEvidence={anchor => { flushSync(() => { setTab("resources"); requestDetails(anchor ?? "report-forms"); }); }} formCount={formCount} updating={valuesUpdating} metrics={inventoryMetrics} siteIntegrity={overview?.score?.siteIntegrity} hiddenLinkSummary={preview?.hiddenLinks} hiddenLinkDestinations={preview?.hiddenLinkDestinations} />;
+  const preliminary = initialPending && valuesUpdating && !overview?.score && !scannedPages && preliminarySiteInventoryMetrics(preConsentPreview);
+  const inventorySummary = <FullSiteChoiceSummary focus={reviewFocus} inventory={inventoryOverview} preliminary={preliminary || undefined} coverage={overview?.score?.choiceCoverage}
+    activity={overview?.score?.choiceActivity} forms={formCount == null ? undefined : formCount + afterAcceptForms.length + (overview?.score?.additionalAcceptForms ?? 0)}
+    formsLimited={formsLimited || afterAcceptFormsLimited || overview?.score?.additionalAcceptFormsLimited || Boolean(overview?.score?.choiceCoverage && overview.score.additionalAcceptForms == null)}
+    optOut={homepageOptOut && { ...homepageOptOut, evidence: undefined, caption: homepageOptOut.count == null ? undefined : "Starting page" }} />;
   const homePriorities = homepageFindings.map(finding => ({ ...finding, pages: homepageUrl ? [{ id: scanId, url: homepageUrl, homepage: true }] : [] }));
   const cachedPriorities = overview?.score?.priorityReview;
   const priorityFindings = mergeHomepagePriorityFindings(cachedPriorities, homePriorities);
@@ -658,9 +652,12 @@ export function FullSiteWorkspace({
       {tab !== "homepage" ? (
         <>
           {tab === "resources" ? <>
-          <FullSiteExecutiveSummary reportIdentity={homepageUrl ? {scanId, documentUrl: homepageUrl, sourceHash: californiaAssessment?.sourceHash} : undefined} reviewFocus={reviewFocus} californiaScore={californiaScore} additionalPageNoticeCoverage={overview?.additionalPageNoticeCoverage} inventorySummary={inventorySummary} actions={reportActionsAvailable ? executiveActions : null} statusLabel={reportStatus} score={reviewScore} pending={!overview || valuesUpdating} loadingSavedResult={!initialPending && !overview && !["waiting_homepage", "running"].includes(initialNotice?.status ?? "")} scannedPages={scannedPages} snapshot={executiveSnapshot} homepageVerdict={homepageVerdict} homepageHighlightLinks={homepageHighlightLinks} homepageHighlightExpansion={homepageHighlightExpansion} />
+          <FullSiteExecutiveSummary scopePages={data?.pageChoices ?? preview?.completedPages} reportIdentity={homepageUrl ? {scanId, documentUrl: homepageUrl, sourceHash: californiaAssessment?.sourceHash} : undefined} reviewFocus={reviewFocus} californiaScore={californiaScore} inventorySummary={inventorySummary} actions={reportActionsAvailable ? executiveActions : null} statusLabel={reportStatus} score={reviewScore} pending={!overview || valuesUpdating} loadingSavedResult={!initialPending && !overview && !["waiting_homepage", "running"].includes(initialNotice?.status ?? "")} scannedPages={scannedPages} snapshot={executiveSnapshot} homepageVerdict={homepageVerdict} homepageHighlightLinks={homepageHighlightLinks} homepageHighlightExpansion={homepageHighlightExpansion} />
           {!(initialPending && !overview?.score) ? <SitePriorityReview reportIdentity={homepageUrl ? {scanId, documentUrl: homepageUrl, sourceHash: californiaAssessment?.sourceHash} : undefined} californiaAssessment={californiaAssessment} reviewFocus={reviewFocus} scannedPages={scannedPages} findings={priorityFindings} pending={!overview || valuesUpdating} sitewideAvailable={Boolean(overview?.score)} /> : null}
-          <FullSitePageTimeline homepage={homepageTimeline} homepageUrl={homepageUrl} coverage={reviewScore?.choiceCoverage} pages={reviewScore?.choiceTimelines} />
+          {homepageTimeline && <section className="my-3 bg-white" aria-label="Starting page timeline">
+            <p className="text-xs text-slate-600">Starting page · {homepageUrl}</p>
+            {homepageTimeline}
+          </section>}
           </> : null}
           {!data && !partialSupporting ? <section id="site-resource-inventory" className="my-5 rounded-xl border border-zinc-200 bg-white p-5">
             <h2 className="text-xl font-semibold">Supporting details</h2>

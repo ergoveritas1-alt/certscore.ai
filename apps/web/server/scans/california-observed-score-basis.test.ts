@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { californiaPrivacyReviewSchema, consentControlAssessmentSchema, deriveConsentControlAssessment, type CanonicalEvidenceBundle } from "@certscore/contracts";
 import { californiaCoverageFixture, CA_FIXTURE_SOURCE, CA_FIXTURE_URL } from "./california-review-coverage.fixture";
-import { projectCaliforniaObservedScoreBasis } from "./california-observed-score-basis";
+import { projectCaliforniaObservedScoreBasis, projectCrawlObservedScoreBasis } from "./california-observed-score-basis";
 import { projectCaliforniaPrivacyReview } from "./california-privacy-review-projection";
 import { deriveCaliforniaRegulatoryScore } from "../../lib/scans/california-regulatory-score";
 import { buildUnifiedFindingDisplayPackets } from "../../lib/scans/unified-findings";
@@ -248,4 +248,26 @@ test("apex/www availability requires the original retained HTTPS recovery and bo
     f.bundle.scanLaneRuns![0]!.navigationAttempts![1]!.effectiveUrl = www!;
     assert.equal(projectCaliforniaObservedScoreBasis(f.bundle, CA_FIXTURE_SOURCE, apex!), undefined, apex);
   }
+});
+
+test("a verified crawl baseline can supply the California score independently of policy coverage", () => {
+  const { bundle } = fixture();
+  bundle.domSnapshots = bundle.runtimeMetadataSnapshots!;
+  delete bundle.runtimeMetadataSnapshots;
+  const hash = "f".repeat(64);
+  bundle.resourceInventoryContext = { finalUrl: CA_FIXTURE_URL, links: [], configurationHash: hash,
+    configuration: { observationProtocol: "passive_runtime.v1", consentAction: false, globalPrivacyControl: false } };
+  const visit = { status: "completed" as const, requestedUrl: bundle.url, finalUrl: CA_FIXTURE_URL, attemptId: bundle.scanId, configurationHash: hash };
+  const basis = projectCrawlObservedScoreBasis(bundle, visit, CA_FIXTURE_SOURCE.sha256);
+  assert.equal(basis?.policyVersion, "usable_starting_page_score.v6-crawl-baseline");
+  const assessment = projectCaliforniaPrivacyReview(bundle, CA_FIXTURE_SOURCE, CA_FIXTURE_URL);
+  assert.ok(assessment?.contractVersion === "certscore.california-privacy-review.v10");
+  const result = deriveCaliforniaRegulatoryScore({assessment:{...assessment, observedScoreBasis:basis}, checklistRows:[], unifiedFindings:[]});
+  assert.equal(result.score, 100);
+  assert.equal(result.coverage, "limited");
+  assert.equal(projectCrawlObservedScoreBasis(bundle,{...visit,attemptId:"another"}, CA_FIXTURE_SOURCE.sha256),undefined);
+  assert.equal(projectCrawlObservedScoreBasis(bundle,{...visit,configurationHash:"another"}, CA_FIXTURE_SOURCE.sha256),undefined);
+  assert.equal(projectCrawlObservedScoreBasis(bundle,{...visit,finalUrl:CA_FIXTURE_URL+"other"}, CA_FIXTURE_SOURCE.sha256),undefined);
+  bundle.scanLaneRuns[0]!.challengeDetected = true;
+  assert.equal(projectCrawlObservedScoreBasis(bundle,visit, CA_FIXTURE_SOURCE.sha256),undefined);
 });

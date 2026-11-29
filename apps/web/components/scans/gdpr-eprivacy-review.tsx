@@ -1,50 +1,15 @@
 import { signalSnapshotValueClass } from "./signal-snapshot-styles";
 import React, { type ReactNode } from "react";
-import type { ShadowEvidenceRow } from "./report-lab/shadow-report-data";
 import { EvidenceJumpLink } from "./evidence-jump-link";
 import { DisclosureChevron } from "./report-finding-row";
 
-const DISCLOSURE_LABELS: Record<string, string> = {
-  controller_contact_disclosure: "Controller/contact",
-  processing_purposes_disclosure: "Processing purposes",
-  legal_basis_disclosure_observed: "Legal basis",
-  recipients_vendor_categories_disclosure: "Recipients",
-  retention_disclosure: "Retention",
-  retention_disclosure_observed: "Retention",
-  retention_disclosure_present: "Retention",
-  international_transfers_disclosure: "International transfers",
-  automated_decision_making_profiling_disclosure: "Profiling / automated decisions",
-};
-const RIGHTS_LABELS: Record<string, string> = {
-  data_subject_rights_disclosure: "Data subject rights",
-  dpo_contact_point_disclosure: "DPO contact",
-  supervisory_authority_complaint_disclosure: "Complaint route",
-};
-type ReviewProps = {
-  rows: readonly Pick<ShadowEvidenceRow, "id" | "status">[];
-  policyUrls?: readonly string[];
-  policySurfaceCoverage?: "complete" | "limited" | "unavailable";
-  policySurfaceLinkObserved?: boolean;
-};
-
-/** Summarize already-projected positive evidence only; never infer disclosure
- * presence from raw text, missing rows, or a review/limited assessment. */
-function capturedEvidence({ rows, policyUrls = [] }: ReviewProps) {
-  const observed = rows.filter(row => row.status === "Observed");
-  const disclosures = [...new Set(observed.flatMap(row => Object.hasOwn(DISCLOSURE_LABELS, row.id) ? [DISCLOSURE_LABELS[row.id]!] : []))];
-  const rights = [...new Set(observed.flatMap(row => Object.hasOwn(RIGHTS_LABELS, row.id) ? [RIGHTS_LABELS[row.id]!] : []))];
-  const urls = [...new Set(policyUrls)];
-  const sources = [...new Set(urls.flatMap(url => {
-    try { return [new URL(url).hostname]; } catch { return []; }
-  }))];
-  return { disclosures, rights, urls, sources, topicCount: disclosures.length + rights.length };
-}
+import { capturedEvidence, type ReviewProps } from "../../lib/scans/gdpr-snapshot-evidence";
 
 export function GdprEprivacyCoverageSummary(props: ReviewProps) {
   const evidence = capturedEvidence(props);
   const notAssessed = evidence.topicCount === 0 && evidence.urls.length === 0 &&
     (props.policySurfaceLinkObserved === true || props.policySurfaceCoverage === "limited" || props.policySurfaceCoverage === "unavailable");
-  return <details className="group/signal border-b border-zinc-200 py-2" data-gdpr-eprivacy-coverage>
+  return <details suppressHydrationWarning className="group/signal border-b border-zinc-200 py-2" data-gdpr-eprivacy-coverage>
     <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-xs leading-4 [&::-webkit-details-marker]:hidden">
       <span className="text-xs font-medium text-zinc-500">GDPR/ePrivacy coverage</span>
       <span className={signalSnapshotValueClass}>{notAssessed ? "Not assessed" : `${evidence.topicCount} ${evidence.topicCount === 1 ? "topic" : "topics"} captured`}<DisclosureChevron className="text-zinc-400 group-open/signal:rotate-180" /></span>

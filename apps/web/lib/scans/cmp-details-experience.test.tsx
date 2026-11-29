@@ -4,7 +4,7 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { publicCmpAuditSchema } from "@certscore/api-contracts";
 import { consentControlAssessmentSchema } from "@certscore/contracts";
-import { cmpDetailsExperience, projectCmpAudit } from "./cmp-audit-projection";
+import { cmpAuditWithChoiceProvider, cmpDetailsExperience, projectCmpAudit } from "./cmp-audit-projection";
 import { observedControlAssessment } from "./test-fixtures/observed-control-assessment";
 import { CmpDetails } from "../../components/scans/cmp-details";
 import { EvidenceDirectory } from "../../components/scans/report-lab/shadow-scan-report";
@@ -118,7 +118,7 @@ test("saved v1 experience metadata gets current presentation copy without rewrit
   for (const [mode, title, summary, expected] of [
     ["consent_controls", "Consent controls", "Consent mechanism observed; provider not identified.", "Consent banner observed; provider not identified."],
     ["consent_signals", "Consent and cookie signals", "No consent surface was observed on this visit.", "No CMP identified. No consent banner observed on this visit."],
-    ["capture_limited", "Consent capture limited", "Control evidence unavailable", "CMP identification and consent banner detection could not be determined on this visit."],
+    ["capture_limited", "Consent capture limited", "Control evidence unavailable", "CMP identification was not verified. A retained consent-control assessment was unavailable."],
   ] as const) {
     const audit = projectCmpAudit({ scanId: "scan-1", consentControlAssessment: mode === "consent_signals" ? noSurface() : mode === "capture_limited" ? undefined : observedControlAssessment });
     const originalRows = structuredClone(audit.rows);
@@ -204,4 +204,19 @@ test("no-surface view omits duplicate observed policy detail but keeps a support
     assert.deepEqual(buildDetailedEvidenceExport(report), before);
     assert.equal(before.cmpAudit.rows.length, 13);
   }
+});
+
+test("a verified crawl choice identifies a canonical provider while its baseline criteria stay limited", () => {
+  const baseline = projectCmpAudit({ scanId: "page-attempt" });
+  const resolved = cmpAuditWithChoiceProvider(baseline, "Klaro");
+  assert.equal(resolved?.experience?.provider, "Klaro");
+  assert.equal(resolved?.experience?.mode, "capture_limited");
+  assert.deepEqual(resolved?.rows, baseline.rows);
+  const html = renderToStaticMarkup(<CmpDetails audit={resolved} vendor="Klaro" />);
+  assert.match(html, /Klaro identified from verified consent controls/);
+  assert.match(html, /vendor-logos\/klaro.png/);
+  assert.doesNotMatch(html, /Provider: Not determined/);
+  assert.equal(cmpAuditWithChoiceProvider(baseline, "Unrecognized"), baseline);
+  const identified = projectCmpAudit({ scanId: "page-attempt", consentVendor: "OneTrust" });
+  assert.equal(cmpAuditWithChoiceProvider(identified, "Klaro"), identified);
 });

@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { FullSiteSelectedPage } from "./full-site-selected-page";
+import { buildSinglePageResourceInventory } from "../../lib/scans/single-page-resource-inventory";
+import { deriveCaliforniaRegulatoryScore } from "../../lib/scans/california-regulatory-score";
 import { ReportInventorySummary } from "./report-inventory-summary";
 import { FullSiteExecutiveSummary } from "./full-site-executive-summary";
 import { EvidenceDirectory, SignalSnapshot } from "./report-lab/shadow-scan-report";
@@ -30,9 +33,55 @@ test("single-page snapshots omit Starting page context and the visible score lab
   const report = { ...SHADOW_REPORT, fullSite: undefined };
   const html = renderToStaticMarkup(<SignalSnapshot report={report} />);
   assert.match(html, /Signal Snapshot/);
-  assert.doesNotMatch(html, /Starting page/);
+  assert.doesNotMatch(html, /Starting page|Homepage only/);
   for (const reviewFocus of ["gdpr_eprivacy", "ccpa_cpra"] as const) {
     const overview = renderToStaticMarkup(<FullSiteExecutiveSummary reviewFocus={reviewFocus} pending={false} scannedPages={1} score={{value:71,priorityReview:[],scoredPages:1}} />);
     assert.doesNotMatch(overview, />Page score<|>California page score<|>California score<|>Score</);
   }
+});
+
+test("a discovered page omits the homepage snapshot and evidence directory in both postures, even with limited evidence", () => {
+  const { id, url } = SHADOW_REPORT.scan;
+  const inventory = buildSinglePageResourceInventory(id, [], [], []);
+  const emptyActivity = { measuredPages: 0, partialPages: 0, flaggedItems: 0 };
+  const page = {
+    url, score: 58, california: deriveCaliforniaRegulatoryScore({assessment: null, checklistRows: [], unifiedFindings: []}),
+    assessment: null, inventory, overview: inventory.requestMetric?.overview, findings: [], coverage: undefined,
+    timeline: { pageId: id, url, events: [], accept: null, reject: null, gpc: null },
+    tiles: { ccpa_cpra: [], gdpr_eprivacy: [] }, gpcResourceInventory: null,
+    actionInventories: { accept: null, reject: null }, formRows: [], formsLimited: true, afterAcceptLimited: false,
+    activity: { accept: emptyActivity, reject: emptyActivity, gpc: { measuredPages: 0, partialPages: 0, classifiedRequests: 0 } },
+    startedAt: "2026-08-24T00:00:00Z", completedAt: "2026-08-24T00:01:00Z", retainedRows: SHADOW_REPORT.preConsentRuntimeRows,
+  };
+  for (const focus of ["gdpr_eprivacy", "ccpa_cpra"] as const) {
+    for (const evidenceReport of [SHADOW_REPORT, null]) {
+      const html = renderToStaticMarkup(<FullSiteSelectedPage page={{...page, evidenceReport}} url={url} focus={focus} />);
+      assert.doesNotMatch(html, /signal-snapshot|Signal snapshot/i);
+      assert.doesNotMatch(html, /Detailed evidence ↓/);
+      assert.doesNotMatch(html, /id="evidence"|href="#cmp-details"|href="#evidence"/);
+      assert.doesNotMatch(html, /Detailed evidence/i);
+      assert.match(html, /id="report-overview"/);
+      assert.match(html, /Findings and review items on this page/);
+    }
+  }
+});
+
+test("the site overview identifies its snapshot as homepage evidence in both review modes", () => {
+  for (const reviewFocus of ["ccpa_cpra", "gdpr_eprivacy"] as const) {
+    const html = renderToStaticMarkup(<SignalSnapshot siteOverview report={{ ...SHADOW_REPORT, reviewFocus }} />);
+    assert.match(html, /Homepage only/);
+    assert.doesNotMatch(html, /Detailed evidence ↓/);
+    assert.ok(html.includes(reviewFocus === "ccpa_cpra" ? "California coverage" : "GDPR/ePrivacy coverage"));
+  }
+});
+
+
+test("a crawl snapshot distinguishes action-proven controls from an unconfirmed Options control", () => {
+  const html = renderToStaticMarkup(<SignalSnapshot report={{ ...SHADOW_REPORT, consentVendor: "Klaro",
+    controls: { accept: "Observed", reject: "Observed", options: "Unknown" },
+    crawlControlEvidence: { verifiedActions: ["accept", "reject"] } }} />);
+  assert.match(html, /2 of 3 observed/);
+  assert.match(html, /Options<[^]*?Unconfirmed</);
+  assert.match(html, /Verified on this page during the Accept and Reject tests/);
+  assert.doesNotMatch(html, /Initial visit · first layer|Detailed evidence ↓/);
 });

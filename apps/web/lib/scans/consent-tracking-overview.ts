@@ -1,3 +1,4 @@
+import { siteGpcRequestCounts } from "./site-gpc-request-counts";
 import { formatReportSeconds } from "./report-time";
 import type { ReportReviewFocus } from "@certscore/api-contracts";
 import type { ShadowReportData } from "../../components/scans/report-lab/shadow-report-data";
@@ -11,12 +12,13 @@ import { choiceInventoryCounts } from "./choice-inventory-counts";
 import type { GpcRequestWindow } from "./gpc-request-window";
 
 type TileId = "before" | "accept" | "reject" | "services" | "storage" | "forms" | "opt-out" | "gpc";
-type Totals = Pick<ReportInventoryMetric, "label" | "value"> & { counts?: Partial<InventoryAssessmentCounts> };
+type Totals = Pick<ReportInventoryMetric, "label" | "value" | "lowerBound"> & { counts?: Partial<InventoryAssessmentCounts> };
 export type ConsentTrackingTile = {
   id: TileId;
   label: string;
   count: number | null;
   unit: string;
+  caption?: string;
   contributors?: ReturnType<typeof choiceInventoryCounts>["contributors"];
   deferredGpc?: { scanId: string; graphHash: string };
   gpcWindow?: GpcRequestWindow;
@@ -37,7 +39,7 @@ const { requests, storage, frames } = INVENTORY_METRIC_LABELS;
 
 type OverviewInput = Pick<ShadowReportData, "inventorySummary" | "resourceInventory" | "actionInventories" | "actionTimelines" |
   "acceptPath" | "rejectPath" | "formsSummary" | "collectionTableRows" | "afterAcceptFormsLimited" |
-  "runtimeEvidenceGraph" | "gpcResourceInventory" | "gpcResponse" | "gpcLaneStatus" | "californiaPrivacyReview" | "scan">;
+  "runtimeEvidenceGraph" | "gpcResourceInventory" | "gpcResponse" | "gpcLaneStatus" | "californiaPrivacyReview"> & {scan: Pick<ShadowReportData["scan"], "id">};
 
 function observationCount(count: number | undefined, state: ConsentTrackingTile["state"]) {
   return count !== undefined && (state === "recorded" || count > 0) ? count : null;
@@ -149,7 +151,7 @@ export function buildConsentTrackingOverview(report: OverviewInput, focus: Repor
     { id: "services", label: "Services pre-consent", count: overview?.identifiedServices ?? null, unit: "identified services",
       state: overview ? "recorded" : "unavailable", services: inventoryNames, evidence: overview?.identifiedServices ? "pre-consent" : undefined },
     { id: "storage", label: storage, count: storageCount || null,
-      unit: overview ? "distinct items" : "retained items", state: storageCount ? overview ? "recorded" : "partial" : "unavailable",
+      breakdown: overview?.distinctClassifications?.storage, unit: overview ? "distinct items" : "retained items", state: storageCount ? overview ? "recorded" : "partial" : "unavailable",
       metrics: baselineTotals.slice(1), evidence: storageCount ? "pre-consent" : undefined }, formTile];
 
   const privacy = report.californiaPrivacyReview;
@@ -189,4 +191,11 @@ export function buildGpcTile(report: Pick<OverviewInput, "scan" | "gpcResponse" 
     evidence: response ? "gpc" : undefined,
     notes: response && !comparison ? ["Matched request comparison unavailable."] : undefined,
   };
+}
+
+export function buildCrawlPageGpcTile(assessment: Parameters<typeof siteGpcRequestCounts>[0]): ConsentTrackingTile {
+  const counts = siteGpcRequestCounts(assessment);
+  return {id: "gpc", label: "GPC enabled", unit: "classified requests", count: counts?.count ?? null,
+    state: counts ? counts.partial ? "partial" : "recorded" : "unavailable", breakdown: counts?.breakdown,
+    evidence: "gpc", caption: "Classified requests during the GPC visit"};
 }

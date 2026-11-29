@@ -240,7 +240,7 @@ function policyEvidenceForRow(item: GdprEprivacyCoverageChecklistItem, capturedA
   };
 }
 
-function mapChecklistRow(item: GdprEprivacyCoverageChecklistItem, capturedAt: string): ShadowEvidenceRow {
+export function mapChecklistRow(item: GdprEprivacyCoverageChecklistItem, capturedAt: string): ShadowEvidenceRow {
   const { evidenceJson, title } = reportPriorityEvidenceRow(item);
   return {
     canonicalEvidenceJson: JSON.stringify(evidenceJson, (_key, value) => typeof value === "bigint" ? value.toString() : value, 2),

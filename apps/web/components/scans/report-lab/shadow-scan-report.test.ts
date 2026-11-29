@@ -135,7 +135,7 @@ test("benchmark labels and values come from canonical non-essential inventory ta
   assert.match(gridSource, /alignItems: expanded \? "start" : "stretch"/);
   assert.match(source, /signalRowClass = "group\/signal border-b border-zinc-200 py-2"/);
   assert.match(source, /signalSummaryClass = "flex cursor-pointer list-none items-center justify-between gap-3 text-xs leading-4/);
-  assert.match(source, /data-testid="executive-signal-snapshot">[\s\S]*?<div className="border-t border-zinc-200">[\s\S]*?<details className=\{signalRowClass\}>/);
+  assert.match(source, /data-testid="executive-signal-snapshot">[\s\S]*?<div className="border-t border-zinc-200">[\s\S]*?<details suppressHydrationWarning className=\{signalRowClass\}>/);
   assert.match(source, /priorityIssueCountLabel\(report\.findings\.length\)/);
   assert.doesNotMatch(source, /report\.coverage\.review > 0 \? `\$\{report\.coverage\.review\} review`/);
   assert.match(modelSource, /buildNonEssentialInventoryTallies\([\s\S]*inventoryProjection\.ungroupedRows/);

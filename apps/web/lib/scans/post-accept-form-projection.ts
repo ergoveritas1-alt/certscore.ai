@@ -9,7 +9,13 @@ export function projectPostAcceptForms(value: unknown): { rows: CollectionSurfac
   if (!value || typeof value !== 'object' || !isAfterActionReportEligible(retainedConsentAssessment(value), 'accept')) return empty;
   const root = value as Record<string, unknown>;
   const runtime = (root.runtimeArtifacts ?? root) as Record<string, unknown>;
-  const parsed = postAcceptReportProjectionSchema.safeParse(runtime.postAcceptEvidenceProjection ?? runtime.post_accept_evidence_projection);
+  return projectVerifiedPostAcceptForms(runtime.postAcceptEvidenceProjection ?? runtime.post_accept_evidence_projection,
+    projectConsentControlReport(retainedConsentAssessment(value))?.scanId);
+}
+
+export function projectVerifiedPostAcceptForms(projection: unknown, scanId?: string): { rows: CollectionSurfaceTableRow[]; limited: boolean } {
+  const empty = { rows: [], limited: false };
+  const parsed = postAcceptReportProjectionSchema.safeParse(projection);
   if (!parsed.success) return empty;
   const images = parsed.data.formSnapshotCapture;
   const capture = parsed.data.formCapture;
@@ -23,8 +29,6 @@ export function projectPostAcceptForms(value: unknown): { rows: CollectionSurfac
     snapshot: { status: 'unavailable' as const, reason: 'structured_capture_only' },
   }))) : [];
   if (images) {
-    const scanId = projectConsentControlReport(retainedConsentAssessment(value))?.scanId;
-    if (!scanId) return empty;
     const reconciled = reconcilePostAcceptFormInventory(images,capture);
     if (!reconciled) return empty;
     const displayedInventory = reconciled.inventory;
@@ -41,8 +45,8 @@ export function projectPostAcceptForms(value: unknown): { rows: CollectionSurfac
           capturedAtMs:reconciled.structuredFrame?.capturedAtMs ?? (laterSnapshot && (images.contractVersion === "certscore.post_accept_form_snapshots.v6" || images.contractVersion === "certscore.post_accept_form_snapshots.v8")
             ? images.postCaptureSnapshots.capturedAtMs : snapshot ? images.capturedAtMs : (images.contractVersion === "certscore.post_accept_form_snapshots.v5" || (images.contractVersion === "certscore.post_accept_form_snapshots.v6" || images.contractVersion === "certscore.post_accept_form_snapshots.v8"))
             ? images.postCaptureInventory.capturedAtMs : images.capturedAtMs)},
-        snapshot: snapshot?.status === "available" ? {status:"available" as const,
-          url:`/api/scans/${scanId}/form-snapshot?formRef=${encodeURIComponent(`after_accept:${form.formRef}`)}`} :
+        snapshot: snapshot?.status === "available" ? scanId ? {status:"available" as const,
+          url:`/api/scans/${scanId}/form-snapshot?formRef=${encodeURIComponent(`after_accept:${form.formRef}`)}`} : {status:"unavailable" as const} :
           {status:snapshot?.status ?? "unavailable" as const,reason:snapshot?.reason},
       };
     });

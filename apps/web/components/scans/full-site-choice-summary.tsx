@@ -1,25 +1,55 @@
 import React from "react";
+import type { ReportReviewFocus } from "@certscore/api-contracts";
 import type { FullSiteScore } from "../../server/scans/full-site-score";
+import type { ConsentTrackingTile } from "../../lib/scans/consent-tracking-overview";
+import type { NetworkInventoryOverview } from "../../lib/scans/network-inventory-overview";
+import { ConsentTrackingSummary } from "./consent-tracking-summary";
+import type { ReportInventoryMetric } from "./report-inventory-summary";
 
-export function FullSiteChoiceSummary({ coverage, activity }: {
-  coverage: NonNullable<FullSiteScore["choiceCoverage"]>; activity?: FullSiteScore["choiceActivity"];
+export function FullSiteChoiceSummary({ focus, inventory, coverage, activity, forms, formsLimited, optOut, preliminary }: {
+  focus?: ReportReviewFocus; inventory?: NetworkInventoryOverview; coverage?: FullSiteScore["choiceCoverage"];
+  activity?: FullSiteScore["choiceActivity"]; forms?: number; formsLimited?: boolean; optOut?: ConsentTrackingTile;
+  preliminary?: ReportInventoryMetric[];
 }) {
-  return <section className="overflow-hidden rounded-lg border border-slate-200" aria-label="Consent and tracking behavior across the crawl">
-    <h3 className="border-b border-slate-200 bg-slate-50 px-4 py-2 text-xs font-semibold text-slate-700">Consent &amp; tracking behavior <span className="font-normal">· Across the crawl</span></h3>
-    <dl className="grid divide-y divide-slate-200 sm:grid-cols-3 sm:divide-x sm:divide-y-0">
-      {(["accept", "reject", "gpc"] as const).map(phase => {
-        const gpc = phase === "gpc";
-        const observed = gpc ? coverage.gpcDelivered : phase === "accept" ? coverage.verifiedAcceptClicks : coverage.verifiedRejectClicks;
-        const metric = activity?.[phase];
-        return <div key={phase} className="min-w-0 px-4 py-3">
-          <dt className="text-xs font-medium text-slate-700">{gpc ? "GPC delivered" : phase === "accept" ? "Verified Accept click" : "Verified Reject click"}</dt>
-          <dd className="mt-1 text-xl font-semibold tabular-nums">{observed} <span className="text-xs font-normal text-slate-600">{observed === 1 ? "page" : "pages"}</span></dd>
-          {gpc ? <dd className="mt-1 text-xs text-slate-600">{coverage.visibleGpcAcknowledgments} visible {coverage.visibleGpcAcknowledgments === 1 ? "acknowledgment" : "acknowledgments"} observed</dd> : null}
-          {metric ? <dd className="mt-1 text-xs text-slate-600">{metric.measuredPages
-            ? <>{("flaggedItems" in metric ? metric.flaggedItems : metric.classifiedRequests)} {"flaggedItems" in metric ? "flagged items" : "classified tracking requests"} across {metric.measuredPages} measured {metric.measuredPages === 1 ? "page" : "pages"}{metric.partialPages ? ` · ${metric.partialPages} partial` : ""}</>
-            : "Activity count unavailable"}</dd> : null}
-        </div>;
-      })}
-    </dl>
-  </section>;
+  const ca = focus === "ccpa_cpra";
+  function tile(id: ConsentTrackingTile["id"], label: string, count?: number | null, caption?: string): ConsentTrackingTile {
+    return { id, label, count: count ?? null, state: count == null ? "unavailable" : "recorded", unit: label, caption };
+  }
+  const breakdown = inventory?.distinctClassifications && Object.values(inventory.distinctClassifications)
+    .reduce((sum, row) => ({nonEssential: sum.nonEssential + row.nonEssential, review: sum.review + row.review}), {nonEssential: 0, review: 0});
+  const before = tile("before", ca ? "Before choice" : "Before consent", breakdown && breakdown.nonEssential + breakdown.review);
+  const actions = (["accept", "reject"] as const).map(action => {
+    const metric = activity?.[action];
+    const receipts = action === "accept" ? coverage?.verifiedAcceptClicks : coverage?.verifiedRejectClicks;
+    const result = tile(action, action === "accept" ? "After Accept click" : "After Reject click", metric?.measuredPages ? metric.flaggedItems : null,
+      receipts == null ? undefined : `${receipts} verified ${receipts === 1 ? "click" : "clicks"}${metric?.measuredPages ? ` · ${metric.measuredPages} ${metric.measuredPages === 1 ? "page" : "pages"} measured${metric.partialPages ? ` (${metric.partialPages} partial)` : ""}` : ""}`);
+    return { ...result, state: metric?.partialPages ? "partial" as const : result.state, breakdown: metric?.breakdown };
+  });
+  const gpc = tile("gpc", "GPC enabled", activity?.gpc.measuredPages ? activity.gpc.classifiedRequests : null,
+    coverage && `Classified tracking requests · ${coverage.gpcDelivered} delivered · ${coverage.visibleGpcAcknowledgments} acknowledged`);
+  gpc.breakdown = activity?.gpc.breakdown;
+  if (gpc.breakdown) gpc.notes = ["Non-essential counts tracking requests with collection evidence. Review counts other requests attributed to advertising, marketing, analytics or session replay."];
+  const formTile: ConsentTrackingTile = {
+    ...tile("forms", "Forms", formsLimited && !forms ? null : forms, formsLimited ? "Partial coverage" : undefined),
+    evidence: "forms",
+  };
+  const counts = inventory?.distinctClassifications;
+  const metrics = inventory && [
+    { label: "Requests", value: inventory.distinctResources, counts: counts?.requests },
+    { label: "Cookies & storage", value: inventory.distinctStorage, counts: counts?.storage },
+    { label: "Embedded frames", value: inventory.distinctEmbeds, counts: counts?.embeds },
+  ];
+  const baseline = preliminary && !metrics ? {
+    ...before, state: "partial" as const, metrics: preliminary,
+    notes: preliminary.flatMap(metric => metric.note ? [metric.note] : []),
+  } : { ...before, breakdown, metrics };
+  return <div className="space-y-2">
+    <ConsentTrackingSummary crawl tiles={[baseline, ...actions,
+    ...(ca ? [optOut ?? tile("opt-out", "After Opt-out"), gpc] : [
+      { ...tile("services", "Services pre-consent", inventory?.identifiedServices), services: inventory?.identifiedServiceNames },
+      { ...tile("storage", "Cookies & storage", inventory?.distinctStorage), breakdown: counts?.storage }]), formTile]} />
+    {coverage && <p className="text-xs text-slate-600">
+      Verified clicks across the crawl · Accept {coverage.verifiedAcceptClicks} · Reject {coverage.verifiedRejectClicks}
+    </p>}
+  </div>;
 }

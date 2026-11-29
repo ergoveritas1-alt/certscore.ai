@@ -5,7 +5,7 @@ import type { ReportEvidencePhase } from "./report-page-event-timeline";
 export type InventoryResourceKind = "all" | "request" | "cookie" | "embed";
 type InventoryView = "services" | "resources";
 const InventoryNavigation = createContext<{
-  view: InventoryView;
+  view: InventoryView | null;
   setView: (view: InventoryView) => void;
   kind: InventoryResourceKind;
   setKind: (kind: InventoryResourceKind) => void;
@@ -16,7 +16,7 @@ const InventoryNavigation = createContext<{
 
 /** Shared UI state for the overview links and the inventory table below it. */
 export function ReportInventoryNavigation({ children }: { children: ReactNode }) {
-  const [view, setView] = useState<InventoryView>("services");
+  const [view, setView] = useState<InventoryView | null>(null);
   const [kind, setKind] = useState<InventoryResourceKind>("all");
   const [phase, setPhase] = useState<ReportEvidencePhase>("pre-consent");
   const navigate = (next: InventoryView, nextKind: InventoryResourceKind = "all", nextPhase?: ReportEvidencePhase) => {

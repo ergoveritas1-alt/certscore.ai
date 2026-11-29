@@ -42,7 +42,7 @@ import { GpcActivityComparison } from "../gpc-activity-comparison";
 import { GpcObservedFacts } from "../gpc-observed-facts";
 import { QUALIFYING_GPC_COLLECTION, VISIBLE_GPC_ACKNOWLEDGMENT } from "../../../lib/scans/gpc-observed-facts";
 import { ConsentTrackingSummary, GpcInventoryContributors, GpcInventoryProvider, GpcInventoryRecap, GpcInventoryRequestTable } from "../consent-tracking-summary";
-import { buildConsentTrackingOverview, buildGpcTile, getBaselineFlaggedBreakdown } from "../../../lib/scans/consent-tracking-overview";
+import { buildConsentTrackingOverview, buildCrawlPageGpcTile, buildGpcTile, getBaselineFlaggedBreakdown } from "../../../lib/scans/consent-tracking-overview";
 import { ReportPageEventTimeline } from "../report-page-event-timeline";
 import { isAfterAcceptForm } from "../../../lib/scans/collection-surface-table-row";
 import { SitePriorityReview } from "../site-priority-review";
@@ -101,6 +101,7 @@ import {
 } from "./shadow-report-data";
 
 type ShadowScanReportProps = {
+  crawlPage?: boolean;
   header?: ReactNode;
   canExportPdf?: boolean;
   reviewFocus?: unknown;
@@ -425,7 +426,7 @@ export function ControlStatusGrid({ compact = false, report }: { compact?: boole
     { label: "Accept", value: report.controls.accept },
     { label: "Reject", value: report.controls.reject },
     { label: "Options", value: report.controls.options }
-  ].filter(control => control.value === "Observed" || control.value === "Not observed");
+  ].filter(control => report.crawlControlEvidence || control.value === "Observed" || control.value === "Not observed");
   if (report.consentControlsAvailable === false) return null;
 
   return (
@@ -444,17 +445,20 @@ export function ControlStatusGrid({ compact = false, report }: { compact?: boole
             </span>
             <span className={`${compact ? "text-[0.68rem]" : "text-sm"} font-semibold text-zinc-900`}>{control.label}</span>
           </div>
-          <p className={`${compact ? "mt-2 text-[10px]" : "mt-3 text-xs"} font-medium ${observed ? "text-emerald-700" : "text-zinc-500"}`}>{control.value}</p>
+          <p className={`${compact ? "mt-2 text-[10px]" : "mt-3 text-xs"} font-medium ${observed ? "text-emerald-700" : "text-zinc-500"}`}>{control.value === "Unknown" ? "Unconfirmed" : control.value}</p>
         </div>
       )})}
     </div> : null}
-    <p className="mt-1 text-[10px] text-slate-500">Initial visit · first layer</p>
+    <p className="mt-1 text-[10px] text-slate-500">{report.crawlControlEvidence?.verifiedActions.length
+      ? `Verified on this page during the ${report.crawlControlEvidence.verifiedActions.map(action => action === "accept" ? "Accept" : "Reject").join(" and ")} ${report.crawlControlEvidence.verifiedActions.length === 1 ? "test" : "tests"}.`
+      : "Initial visit · first layer"}</p>
     </div>
   );
 }
 
 export function SignalSnapshot({ report, siteOverview = false }: { report: ShadowReportData; siteOverview?: boolean }) {
-  const consentControlSummary = getConsentControlSummaryLabel(report.controls);
+  const consentControlSummary = report.crawlControlEvidence && Object.values(report.controls).every(value => value === "Unknown")
+    ? "Unconfirmed" : getConsentControlSummaryLabel(report.controls);
   const consentCoverageLimited = Object.values(report.controls).some((value) => value === "Unknown");
   const consentVendor = report.consentVendor ?? (Object.values(report.controls).some(value => value === "Observed") ? "Mechanism observed; provider unidentified" : consentCoverageLimited ? "Not determined" : "Not identified");
   const consentPlatformDetail = report.consentVendor
@@ -474,13 +478,16 @@ export function SignalSnapshot({ report, siteOverview = false }: { report: Shado
         ? "0 found"
         : "Unavailable";
   const observedTransportRows = report.transportRows.filter((row) => row.status === "Observed").length;
+  // Native disclosures can be toggled before hydration. Preserve the browser-owned open state.
   const signalRowClass = "group/signal border-b border-zinc-200 py-2";
   const signalSummaryClass = "flex cursor-pointer list-none items-center justify-between gap-3 text-xs leading-4 [&::-webkit-details-marker]:hidden";
   return (
-    <div className="border-t border-zinc-950" data-testid="executive-signal-snapshot">
-      <p className="py-2 text-xs font-semibold uppercase text-zinc-500">Signal Snapshot{siteOverview ? <span className="ml-2 text-[10px] font-normal normal-case text-zinc-400">Starting page</span> : null}</p>
+    <div id="signal-snapshot" className="scroll-mt-6 border-t border-zinc-950" data-testid="executive-signal-snapshot">
+      <div className="flex flex-wrap items-center justify-between gap-x-3">
+        <h3 className="py-2 text-xs font-semibold uppercase text-zinc-500">Signal Snapshot{siteOverview ? <span className="ml-2 text-[10px] font-normal normal-case text-zinc-400">Homepage only</span> : null}</h3>
+      </div>
       <div className="border-t border-zinc-200">
-        <details className={signalRowClass}>
+        <details suppressHydrationWarning className={signalRowClass}>
           <summary className={signalSummaryClass}>
             <span className="shrink-0 whitespace-nowrap text-xs font-medium text-zinc-500">Consent platform</span>
             <span className={`${signalSnapshotValueClass} min-w-0 flex-1`}>
@@ -495,7 +502,7 @@ export function SignalSnapshot({ report, siteOverview = false }: { report: Shado
             <EvidenceJumpLink targetId="cmp-details" className="basis-full text-xs">View {cmpDetailsExperience(report.cmpAudit, report.consentVendor).title} ↓</EvidenceJumpLink>
           </div>
         </details>
-        {report.consentControlsAvailable !== false ? <details className={signalRowClass}>
+        {report.consentControlsAvailable !== false ? <details suppressHydrationWarning className={signalRowClass}>
           <summary className={signalSummaryClass}>
             <span className="text-xs font-medium text-zinc-500">Consent controls</span>
             <span className={signalSnapshotValueClass}>{consentControlSummary} <DisclosureChevron className="text-zinc-400 group-open/signal:rotate-180" /></span>
@@ -512,7 +519,7 @@ export function SignalSnapshot({ report, siteOverview = false }: { report: Shado
             </div>
           ) : null}
         </details> : null}
-        <details className={signalRowClass}>
+        <details suppressHydrationWarning className={signalRowClass}>
           <summary className={signalSummaryClass}>
             <span className="text-xs font-medium text-zinc-500">Policy surfaces</span>
             <span className={signalSnapshotValueClass}><span>{policySurfaceSummary}</span><DisclosureChevron className="text-zinc-400 group-open/signal:rotate-180" /></span>
@@ -532,7 +539,7 @@ export function SignalSnapshot({ report, siteOverview = false }: { report: Shado
           </ul>
         </details>
         {(report.reviewFocus ?? resolveReportReviewFocus(undefined, report.scan.originCode)) === "ccpa_cpra" ? <CaliforniaCoverageSummary optOutSurfaces={report.optOutSurfaces} optOutPresence={report.californiaOptOutPresence} frictionlessGpcException={report.californiaFrictionlessGpcException?.assessment.scanId === report.scan.id ? report.californiaFrictionlessGpcException : null} policyChoiceMethods={report.californiaPolicyChoiceMethods?.scanId === report.scan.id ? report.californiaPolicyChoiceMethods : null} coverage={report.californiaScore?.reviewCoverage} choicePresence={report.californiaChoicePresence?.scanId === report.scan.id ? report.californiaChoicePresence : null} /> : <GdprEprivacyCoverageSummary rows={report.gdprTransparencyRows} policyUrls={privacyUrls} policySurfaceCoverage={report.policySurfaceCoverage} policySurfaceLinkObserved={report.policySurfaceLinkObserved} />}
-        <details className={signalRowClass}>
+        <details suppressHydrationWarning className={signalRowClass}>
           <summary className={signalSummaryClass}>
             <span className="text-xs font-medium text-zinc-500">Transport security</span>
             <span className={signalSnapshotValueClass}><span>{observedTransportRows} of {report.transportRows.length} observed</span><DisclosureChevron className="text-zinc-400 group-open/signal:rotate-180" /></span>
@@ -547,7 +554,7 @@ export function SignalSnapshot({ report, siteOverview = false }: { report: Shado
           </ul>
         </details>
         {report.accessibilityAudit ? (
-          <details className={signalRowClass} data-testid="accessibility-audit-status">
+          <details suppressHydrationWarning className={signalRowClass} data-testid="accessibility-audit-status">
             <summary className={signalSummaryClass}>
               <span className="text-xs font-medium text-zinc-500">{ACCESSIBILITY_REPORT_LABEL}</span>
               <span className={signalSnapshotValueClass}>
@@ -1570,7 +1577,7 @@ export function EvidenceDirectory({ report, compact = false, additionalEvidence 
           <div>
             <h2 className={compact ? "text-xl font-semibold" : reportSectionTitle}>Detailed evidence</h2>
           </div>
-          <RatingMix report={report} homepage={compact} />
+          <RatingMix report={report} homepage={compact && Boolean(report.fullSite)} />
         </div>
         <div className={`${compact ? "mt-3 gap-3" : "mt-6 gap-6"} evidence-directory-grid grid items-start sm:grid-cols-2`}>
           <EvidenceColumns siteIntegrity={<SiteIntegrityEvidence finding={report.siteIntegrity} />} hasSiteIntegrity={Boolean(report.siteIntegrity)}>
@@ -1722,6 +1729,7 @@ function VariantBody({
 export function ShadowScanReport({
   header,
   canExportPdf = false,
+  crawlPage = false,
   reviewFocus,
   fullSiteNotice,
   allowRestrictedScanOptions,
@@ -1762,13 +1770,13 @@ export function ShadowScanReport({
     </>
   );
 
-  const body = report.resultDisposition !== "no_go" && report.fullSite ? <FullSiteWorkspace californiaAssessment={report.californiaPrivacyReview} californiaScore={report.californiaScore} reviewFocus={focus} afterAcceptForms={report.collectionTableRows?.filter(isAfterAcceptForm)} afterAcceptFormsLimited={report.afterAcceptFormsLimited} formDestinationEvidence={<FormDestinationEvidence projection={report.formDestinations} warning={report.formDestinationWarning} />} homepageRuntimeCards={report.executiveRuntimeCards} executiveActions={<ShadowReportShareMenu fullSite reportUrl={report.scan.reportUrl ?? SHADOW_REPORT_SOURCE_URL} scanId={report.scan.id} siteLabel={report.scan.host} />} homepageTimeline={<ReportPageEventTimeline events={report.timeline} accept={report.actionTimelines?.accept} reject={report.actionTimelines?.reject} gpc={report.gpcTimeline} />} executiveSnapshot={<SignalSnapshot siteOverview={Boolean(report.fullSite)} report={report} />} evidenceDirectory={<EvidenceDirectory compact report={report} />} homepageVerdict={report.verdict} homepageHighlightLinks={report.assessmentHighlightLinks} homepageHighlightExpansion={report.assessmentHighlightExpansion} initialNotice={fullSiteNotice} scanId={report.scan.id} requested={report.fullSite} homepageGraph={report.runtimeEvidenceGraph} homepageFindings={report.findings} homepageUrl={report.scan.url} siteMetadata={report.siteMetadata} identity={<ReportIdentity compact enhancedActions workspaceIdentity report={report} />} identityWithoutSharing={<ReportIdentity compact enhancedActions workspaceIdentity hideShare report={report} />} scanNext={<ReportScanNext allowRestrictedScanOptions={allowRestrictedScanOptions} defaultScanFrom={defaultScanFrom} mode={mode} report={report} />}>{homepageContent}</FullSiteWorkspace> : homepageContent;
+  const body = report.resultDisposition !== "no_go" && report.fullSite ? <FullSiteWorkspace homepageOptOut={focus === "ccpa_cpra" ? buildConsentTrackingOverview(report, focus).find(tile => tile.id === "opt-out") : undefined} californiaAssessment={report.californiaPrivacyReview} californiaScore={report.californiaScore} reviewFocus={focus} afterAcceptForms={report.collectionTableRows?.filter(isAfterAcceptForm)} afterAcceptFormsLimited={report.afterAcceptFormsLimited} formDestinationEvidence={<FormDestinationEvidence projection={report.formDestinations} warning={report.formDestinationWarning} />} homepageRuntimeCards={report.executiveRuntimeCards} executiveActions={<ShadowReportShareMenu key="report-actions" fullSite reportUrl={report.scan.reportUrl ?? SHADOW_REPORT_SOURCE_URL} scanId={report.scan.id} siteLabel={report.scan.host} />} homepageTimeline={<ReportPageEventTimeline key="homepage-timeline" events={report.timeline} accept={report.actionTimelines?.accept} reject={report.actionTimelines?.reject} gpc={report.gpcTimeline} />} executiveSnapshot={<SignalSnapshot key="homepage-snapshot" siteOverview report={report} />} evidenceDirectory={<EvidenceDirectory compact report={report} />} homepageVerdict={report.verdict} homepageHighlightLinks={report.assessmentHighlightLinks} homepageHighlightExpansion={report.assessmentHighlightExpansion} initialNotice={fullSiteNotice} scanId={report.scan.id} requested={report.fullSite} homepageGraph={report.runtimeEvidenceGraph} homepageFindings={report.findings} homepageUrl={report.scan.url} siteMetadata={report.siteMetadata} identity={<ReportIdentity compact enhancedActions workspaceIdentity report={report} />} identityWithoutSharing={<ReportIdentity compact enhancedActions workspaceIdentity hideShare report={report} />} scanNext={<ReportScanNext allowRestrictedScanOptions={allowRestrictedScanOptions} defaultScanFrom={defaultScanFrom} mode={mode} report={report} />}>{homepageContent}</FullSiteWorkspace> : homepageContent;
 
   const reportContent = focus === "ccpa_cpra" && report.resultDisposition !== "no_go" && report.gpcResponse
-    ? <GpcInventoryProvider tile={buildGpcTile(report)}
+    ? <GpcInventoryProvider summaryTile={crawlPage ? buildCrawlPageGpcTile(report.gpcResponse.assessment) : undefined} tile={buildGpcTile(report)}
         baselineBreakdown={getBaselineFlaggedBreakdown(report)}>{body}</GpcInventoryProvider> : body;
 
-  const completionEvent = report.resultDisposition !== "no_go" && !report.fullSite
+  const completionEvent = !crawlPage && report.resultDisposition !== "no_go" && !report.fullSite
     ? <ScanCompletedEvent scanId={report.scan.id} scanSource={mode === "authenticated" ? "dashboard" : "homepage"} domain={report.scan.host} /> : null;
 
   const reportDisclaimer = <p className="mx-auto mt-6 px-5 pb-6 text-center text-xs text-zinc-500">CertScore.ai can make mistakes. Verify all findings.</p>;

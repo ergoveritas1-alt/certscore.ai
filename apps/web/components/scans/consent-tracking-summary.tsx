@@ -38,6 +38,7 @@ function showsPartialInventory(tile: ConsentTrackingTile) {
 }
 
 function canExpandTile(tile: ConsentTrackingTile, canNavigate: boolean) {
+  if (tile.caption) return true;
   if (!showsPartialInventory(tile) && (tile.count === null || tile.count <= 0)) return false;
   return Boolean(tile.gpcWindow || tile.notes?.length || tile.facts?.length || tile.services?.length ||
     tile.metrics?.some(metric => metric.value != null || Object.values(metric.counts ?? {}).some(value => value != null)) ||
@@ -46,9 +47,9 @@ function canExpandTile(tile: ConsentTrackingTile, canNavigate: boolean) {
 
 type GpcTileCounts = Pick<ConsentTrackingTile, "count" | "breakdown" | "state" | "contributors"> & { scanId: string; graphHash: string };
 
-const GpcContext = createContext<{ tile?: ConsentTrackingTile; baselineBreakdown?: ConsentTrackingTile["breakdown"] }>({});
+const GpcContext = createContext<{ tile?: ConsentTrackingTile; summaryTile?: ConsentTrackingTile; baselineBreakdown?: ConsentTrackingTile["breakdown"] }>({});
 
-export function GpcInventoryProvider({ tile, baselineBreakdown, children }: { tile?: ConsentTrackingTile; baselineBreakdown?: ConsentTrackingTile["breakdown"]; children: ReactNode }) {
+export function GpcInventoryProvider({ tile, summaryTile, baselineBreakdown, children }: { tile?: ConsentTrackingTile; summaryTile?: ConsentTrackingTile; baselineBreakdown?: ConsentTrackingTile["breakdown"]; children: ReactNode }) {
   const scanId = tile?.deferredGpc?.scanId;
   const graphHash = tile?.deferredGpc?.graphHash;
   const [resolved, setResolved] = useState<GpcTileCounts | null>(null);
@@ -69,7 +70,7 @@ export function GpcInventoryProvider({ tile, baselineBreakdown, children }: { ti
   }, [scanId, graphHash]);
   const current = tile && resolved && scanId === resolved.scanId && graphHash === resolved.graphHash
     ? { ...tile, ...resolved } : tile;
-  return <GpcContext.Provider value={{ tile: current, baselineBreakdown }}>{children}</GpcContext.Provider>;
+  return <GpcContext.Provider value={{ tile: current, summaryTile, baselineBreakdown }}>{children}</GpcContext.Provider>;
 }
 
 export function GpcInventoryRecap({ fallback }: { fallback: ReactNode }) {
@@ -101,15 +102,19 @@ export function GpcInventoryContributors() {
   </details>;
 }
 
-export function ConsentTrackingSummary({ tiles: initialTiles, requestDetails }: { tiles: ConsentTrackingTile[]; requestDetails?: ReportRequestDetail[] }) {
-  const { tile: gpc } = useContext(GpcContext);
-  const tiles = gpc ? initialTiles.map(tile => tile.id === "gpc" ? gpc : tile) : initialTiles;
+export function ConsentTrackingSummary({ tiles: initialTiles, requestDetails, crawl }: { tiles: ConsentTrackingTile[]; crawl?: boolean; requestDetails?: ReportRequestDetail[] }) {
+  const { tile: inventoryTile, summaryTile } = useContext(GpcContext);
+  const gpc = summaryTile ?? inventoryTile;
+  const tiles = gpc && !crawl ? initialTiles.map(tile => tile.id === "gpc" ? gpc : tile) : initialTiles;
   const id = useId();
   const [selected, setSelected] = useState<string | null>(null);
   const opener = useRef<HTMLButtonElement | null>(null);
   const navigation = useReportInventoryNavigation();
-  const canOpen = (tile: ConsentTrackingTile) => canExpandTile(tile, Boolean(navigation)) || Boolean(requestDetails?.some(row =>
-    (tile.id === "before" && row.kind === "consent_mode") || (tile.id === "reject" && row.kind === "reject_ad")));
+  const canOpen = (tile: ConsentTrackingTile) => {
+    if (tile.count === 0) return false;
+    return canExpandTile(tile, Boolean(navigation)) || Boolean(requestDetails?.some(row =>
+      (tile.id === "before" && row.kind === "consent_mode") || (tile.id === "reject" && row.kind === "reject_ad")));
+  };
   const active = tiles.find(tile => tile.id === selected && canOpen(tile));
   const phase = active?.evidence === "forms" || active?.evidence === "privacy" ? undefined : active?.evidence;
 
@@ -117,13 +122,13 @@ export function ConsentTrackingSummary({ tiles: initialTiles, requestDetails }: 
     onKeyDown={event => { if (event.key === "Escape" && active) { setSelected(null); opener.current?.focus(); } }}>
     <div className="flex items-center justify-between gap-2 rounded-t-xl border-b border-slate-200 bg-slate-50/70 px-3 py-2 sm:px-4">
       <h3 id={`${id}-title`} className="text-xs font-semibold text-slate-700">Consent &amp; tracking behavior</h3>
-      <InfoTip align="end" placement="bottom" className="rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-600" text={tileDescription} />
+      <InfoTip align="end" placement="bottom" className="rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-600" text={crawl ? "Counts cover the retained resources and measured visits in this report scope. NA means a verified count is unavailable." : tileDescription} />
     </div>
     <div data-consent-tracking-grid className={`grid grid-cols-1 gap-px overflow-hidden bg-slate-200 min-[360px]:grid-cols-2 sm:grid-cols-3 ${active ? "" : "rounded-b-xl"}`}>
       {tiles.map(tile => {
         const open = active?.id === tile.id;
         const expandable = canOpen(tile);
-        const counts = tile.count !== null ? tile.breakdown : undefined;
+        const counts = tile.count !== null && tile.count > 0 ? tile.breakdown : undefined;
         const partialBaseline = showsPartialInventory(tile);
         const retainedNonEssential = partialBaseline ? tile.metrics?.flatMap(metric => {
           const count = metric.counts?.nonEssential;
@@ -147,7 +152,7 @@ export function ConsentTrackingSummary({ tiles: initialTiles, requestDetails }: 
             )}
           </span>
           <span className="mt-0.5 block min-h-4 text-[10px] leading-4 text-slate-600">
-            {partialBaseline ? retainedNonEssential && `Non-essential · ${retainedNonEssential}` : counts ? tile.count === 0 ? null : <span className="flex flex-wrap items-center gap-x-1.5 whitespace-nowrap text-[9px] tabular-nums xl:gap-x-2 xl:text-[10px]">
+            {partialBaseline ? retainedNonEssential && `Non-essential · ${retainedNonEssential}` : counts ? <span className="flex flex-wrap items-center gap-x-1.5 whitespace-nowrap text-[9px] tabular-nums xl:gap-x-2 xl:text-[10px]">
               {counts.nonEssential > 0 ? <ClassificationSignal count={counts.nonEssential} /> : null}
               {counts.review !== undefined && counts.review > 0 ? <ClassificationSignal count={counts.review} review /> : null}
             </span> : tile.count === null && tile.state === "partial" ? "No verified count" : null}
@@ -170,10 +175,11 @@ export function ConsentTrackingSummary({ tiles: initialTiles, requestDetails }: 
         }} /> : <h4 className="text-sm font-semibold text-slate-900">{active.label} <span className="ml-2 text-[11px] font-medium text-slate-600">{statusLabel[active.state]}</span></h4>}
         {active.id === "before" || active.id === "reject" ? <AdTechRequestDetails rows={requestDetails?.filter(row => row.kind === (active.id === "before" ? "consent_mode" : "reject_ad"))} /> : null}
         {active.id === "gpc" && active.state === "partial" ? <p>The count covers the resources retained from the GPC visit. Capture coverage was limited.</p> : null}
+        {active.caption ? <p>{active.caption}</p> : null}
         {active.notes?.length ? <ul className="max-h-44 space-y-1 overflow-y-auto">{active.notes.map((note, index) => <li key={index} className="break-words">{note}</li>)}</ul> : null}
         {active.facts?.length ? <dl className="flex flex-wrap gap-x-5 gap-y-2">{active.facts.map(fact => <div key={fact.label}><dt className="font-medium text-slate-800">{fact.label}</dt><dd>{fact.value}</dd></div>)}</dl> : null}
         {active.metrics?.length ? <div className="grid gap-x-4 gap-y-2 border-y border-slate-100 py-2 sm:grid-cols-3">{active.metrics.map(metric => <div key={metric.label} className="min-w-0">
-          <h5 className="flex flex-wrap justify-between gap-x-2 font-semibold text-slate-800">{metric.label}<span className="font-medium tabular-nums">{metric.value == null ? "NA" : format(metric.value)}</span></h5>
+          <h5 className="flex flex-wrap justify-between gap-x-2 font-semibold text-slate-800">{metric.label}<span className="font-medium tabular-nums">{metric.value == null ? "NA" : `${metric.lowerBound ? "≥" : ""}${format(metric.value)}`}</span></h5>
           <ClassificationCounts counts={metric.counts} showUnavailable />
         </div>)}</div> : null}
         {active.services?.length ? <div>
@@ -192,7 +198,7 @@ export function ConsentTrackingSummary({ tiles: initialTiles, requestDetails }: 
             : active.evidence === "privacy" ? <EvidenceJumpLink className="font-medium text-sky-800 hover:underline" targetId="california-privacy-evidence">View California privacy evidence ↓</EvidenceJumpLink>
             : phase && phase !== "gpc" && navigation ? <button type="button" className="font-medium text-sky-800 hover:underline"
               onClick={() => navigation.navigate(active.id === "services" ? "services" : "resources", active.id === "storage" ? "cookie" : "all", phase)}>View timeline and resources ↓</button> : null}
-          {active.id === "gpc" ? <EvidenceJumpLink className="font-medium text-sky-800 hover:underline" targetId="gpc-evidence">View GPC evidence, cookies and services ↓</EvidenceJumpLink> : null}
+          {active.id === "gpc" && !crawl ? <EvidenceJumpLink className="font-medium text-sky-800 hover:underline" targetId="gpc-evidence">View GPC evidence, cookies and services ↓</EvidenceJumpLink> : null}
         </div>
       </> : null}
     </div>

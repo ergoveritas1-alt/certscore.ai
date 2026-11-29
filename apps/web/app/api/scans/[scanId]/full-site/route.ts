@@ -8,7 +8,8 @@ import { enforceApiV2ScanReadThrottle } from "../../../../../server/pulse/api-v2
 import { runtimeGraphQuotaRequest } from "../../../../../server/scans/runtime-evidence-graph-access";
 import { loadFullSiteReport, loadFullSiteReportPreview } from "../../../../../server/scans/full-site-report";
 import { loadFullSiteCrawl } from "@website-signal-risk-scanner/db";
-import { loadFullSiteGraph } from "../../../../../server/scans/full-site-graph";
+import { verifiedCrawlPageImage } from "../../../../../server/scans/crawl-page-image";
+import { loadFullSiteGraph, loadFullSiteGraphContext } from "../../../../../server/scans/full-site-graph";
 export const dynamic = "force-dynamic";
 export async function GET(
   request: Request,
@@ -30,15 +31,32 @@ export async function GET(
     scanId,
     route: "full-site-inventory",
     profile: running ? "status" : "terminal",
-    detail: (params.has("detailPage") || params.has("graphPage") || params.has("formPage")) ? "evidence" : "summary",
+    detail: (params.has("detailPage") || params.has("graphPage") || params.has("formPage") || params.has("imagePage")) ? "evidence" : "summary",
   });
   if (throttled) return throttled;
   // Internal browser session and rollout gate are required; API credentials cannot enable inventory.
   if (!(await getPublicScanStatusProjection(scanId)))
     return new Response(null, { status: 404 });
+  if (params.get("view") === "scope-scores") {
+    const preview = await loadFullSiteReportPreview(scanId, crawl);
+    const score = preview?.score;
+    if (!preview || !score?.pageScores) return new Response(null, { status: 404 });
+    const onlyPage = preview.completedPages?.length === 1 ? preview.completedPages[0] : null;
+    const ca = score.californiaSiteScore?.score ?? (onlyPage?.source === "homepage" ? score.pageScores[onlyPage.id]?.ca : null) ?? null;
+    return NextResponse.json({ scanId, site: { eu: score.value, ca }, pages: score.pageScores },
+      { headers: { "Cache-Control": "private, no-store" } });
+  }
   if (params.get("view") === "overview") {
     const preview = await loadFullSiteReportPreview(scanId, crawl);
     return NextResponse.json(preview, { status: preview ? 200 : 404, headers: { "Cache-Control": "private, no-store" } });
+  }
+  if (params.has("imagePage")) {
+    const ctx = await loadFullSiteGraphContext(scanId, params.get("imagePage")!, crawl ?? undefined);
+    const bytes = ctx?.source === "discovered" && ctx.observation.attemptId === params.get("attempt")
+      ? verifiedCrawlPageImage(ctx.evidence, ctx.observation) : null;
+    return bytes ? new Response(new Uint8Array(bytes), { headers: {
+      "Content-Type": "image/jpeg", "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
+    } }) : new Response(null, { status: 404 });
   }
   if (params.has("formPage")) {
     try {

@@ -88,7 +88,7 @@ export function ReportInventorySummary({ metrics, updating = false, siteIntegrit
       <div className="overflow-x-auto border-t border-zinc-100 bg-white px-4 py-3">
         <p className="mb-4 max-w-3xl text-xs leading-5 text-zinc-500">{overview ? "Each resource is counted once. Services group requests, cookies/storage and frames." : "Retained inventory counts and classifications."}</p>
         <div className="grid grid-cols-1 gap-4 divide-y divide-zinc-200 md:min-w-[508px] md:grid-cols-3 md:gap-0 md:divide-x md:divide-y-0">{technical.map((metric, index) => <div key={metric.label} className={`min-w-0 py-0 ${index ? "pt-4 md:pt-0 md:pl-4" : ""} ${index < technical.length - 1 ? "md:pr-4" : ""}`}>
-          <p className="mb-2 text-xs font-semibold text-zinc-700">{metric.label}<span className="ml-2 font-normal text-zinc-500 tabular-nums">{metric.value?.toLocaleString() ?? "Unavailable"}</span></p>
+          <p className="mb-2 text-xs font-semibold text-zinc-700">{metric.label}<span className="ml-2 font-normal text-zinc-500 tabular-nums">{metric.lowerBound && metric.value != null ? "≥" : ""}{metric.value?.toLocaleString() ?? "Unavailable"}</span></p>
           <ClassificationCounts counts={metric.counts} />
         </div>)}</div>
       </div>
@@ -133,7 +133,7 @@ export function ReportInventorySummary({ metrics, updating = false, siteIntegrit
         {technical.map(tile => <div key={tile.label} className="min-w-0 px-3 py-2 sm:px-4">
           <InventoryTileHeading
             label={tile.label}
-            value={<InventoryCount value={tile.value} updating={updating} label={`${tile.label} count`} />}
+            value={<>{tile.lowerBound && tile.value != null ? "≥" : ""}<InventoryCount value={tile.value} updating={updating} label={`${tile.label} count`} /></>}
             detail={<InventoryQuickSignals counts={tile.counts} />}
           />
         </div>)}

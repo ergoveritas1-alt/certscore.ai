@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {runtimeGraphUiFixture} from "../../components/scans/runtime-evidence-graph-ui-fixture";
-import {projectGpcResourceInventory} from "./gpc-resource-inventory";
+import {createHash} from "node:crypto";
+import type {CanonicalEvidenceBundle} from "@certscore/contracts";
+import {projectGpcResourceInventory, projectGpcRequestLog} from "./gpc-resource-inventory";
 function fixture() {
  const projection=runtimeGraphUiFixture();
  const graph=projection.graphs.find(g=>g.scenario==="gpc")!;
@@ -131,4 +133,39 @@ test("a successful Sanity batch request counts once for review across GPC eviden
     const rows = project(proof);
     assert.deepEqual(rows.map(r => [r.name, r.eventCount, r.inventoryEvidence, r.occurrence.purpose]), [[url, 2, "Review", "unknown"]]);
   }
+});
+
+test("a graphless GPC visit exposes only requests matched to its own retained log", () => {
+  const url = "https://fixture.test/config.js";
+  const event = {eventId:"r1", timestampMs:120, requestUrl:url, firstParty:true, method:"GET", requestHostname:"fixture.test", resourceType:"script"};
+  const proof = {eventId:"r1", timestampMs:120, urlSha256:createHash("sha256").update(url).digest("hex")};
+  const bundle = {scanId:"visit", scanLaneRuns:[{laneId:"gpc_observation"}], networkEvents:[event,
+    {...event, eventId:"r2"}, {...event, requestUrl:"https://elsewhere.test/config.js"}, {...event, timestampMs:125}],
+    gpcObservationSession:{scanId:"visit",terminal:"completed",requests:[proof]},
+  } as unknown as CanonicalEvidenceBundle;
+  const result = projectGpcRequestLog(bundle, "a".repeat(64));
+  assert.equal(result?.inventory.requestMetric?.value, 1);
+  assert.equal(result?.inventory.resources[0]?.name, url);
+  assert.equal(projectGpcRequestLog({...bundle, scanId:"other"}, "a".repeat(64)), null);
+  assert.equal(projectGpcRequestLog({...bundle, scanLaneRuns:[]}, "a".repeat(64)), null);
+  assert.equal(projectGpcRequestLog({...bundle, networkEvents:[]}, "a".repeat(64)), null);
+});
+
+test("a graphless GPC inventory includes only the original visit's storage and frame observations", () => {
+  const url = "https://fixture.test/form";
+  const snapshot = {artifactId:"storage", scenario:"fresh_pre_consent", consentStateAtTime:"pre_consent",
+    url, capturedAtMs:125, captureContext:{origin:"https://fixture.test"}, localStorageKeys:["preference"], sessionStorageKeys:[]};
+  const frame = {eventId:"frame", scenario:"fresh_pre_consent", consentStateAtTime:"pre_consent",
+    timestampMs:135, hostname:"embed.test", frameUrl:"https://embed.test/panel"};
+  const bundle = {scanId:"visit", url, scanLaneRuns:[{laneId:"gpc_observation"}], networkEvents:[],
+    gpcObservationSession:{scanId:"visit",terminal:"completed", requests:[], captureEndedAtMs:150,
+      mainDocument:{secGpc:"1", committedAtMs:100, documentUrlSha256:createHash("sha256").update(url).digest("hex")},
+      finalization:{documentUnchanged:true}},
+    cookieSnapshots:[{cookies:[{name:"unbound"}]}],
+    storageSnapshots:[snapshot, {...snapshot, url:"https://fixture.test/other", localStorageKeys:["other"]}],
+    iframeEvents:[frame, {...frame, eventId:"late", timestampMs:170, frameUrl:"https://embed.test/late"}],
+  } as unknown as CanonicalEvidenceBundle;
+  const result = projectGpcRequestLog(bundle, "a".repeat(64));
+  assert.deepEqual(result?.inventory.resources.map(row => row.name).sort(), ["https://embed.test/panel","preference"]);
+  assert.equal(projectGpcRequestLog({...bundle, url:"https://other.test/"}, "a".repeat(64)), null);
 });

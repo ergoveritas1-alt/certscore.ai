@@ -1,8 +1,12 @@
+import { verifiedCrawlPageGraph } from "./runtime-evidence-graph-projection";
+import { projectCrawlPageAssessment } from "./crawl-page-assessment";
+import { hydrateChecklistPolicyEvidence } from "../../lib/scans/checklist-evidence-index";
+import { projectVerifiedPostAcceptForms } from "../../lib/scans/post-accept-form-projection";
 import { addAdditionalChoiceActivity, addSiteChoiceActivity, addSiteGpcActivity, siteChoiceActivitySchema, siteChoiceTimelineSchema, sitePageTimeline, type SiteChoiceTimeline } from "./full-site-choice-timeline";
 import { projectActionResourceInventory } from "../../lib/scans/action-resource-inventory";
 import { projectCaliforniaRegulatoryPriorities } from "../../lib/scans/california-regulatory-priorities";
 import { pageChoiceCounts, projectFullSiteChoiceEvidence } from "./full-site-choice-evidence";
-import { deriveCaliforniaFullSiteScore } from "../../lib/scans/california-regulatory-score";
+import { deriveCaliforniaFullSiteScore, deriveCaliforniaRegulatoryScore } from "../../lib/scans/california-regulatory-score";
 import { retainedConsentAssessment } from "../../lib/scans/after-action-report-eligibility";
 import { siteIntegrityPolicyForScoreVersion } from "../../lib/scans/site-integrity-score-policy";
 import { EMBED_SCORE_ROW_IDS, mergeEmbedScoringEvidence } from "../../lib/scans/embed-scoring-evidence";
@@ -38,6 +42,8 @@ import { buildSitePriorityReview, sitePriorityFindingSchema, type SitePriorityFi
 import { buildChecklistConcernTopFindings } from "../../lib/scans/checklist-concern-top-findings";
 import { groupStoredReportScorePriorities } from "../../lib/scans/accessibility-priority-group";
 import { projectExecutiveFindingsFromUnifiedPackets } from "../../lib/scans/executive-findings-projection";
+const pageScore = z.number().min(0).max(100).nullable();
+const pageScoresSchema = z.record(z.string(), z.object({ eu: pageScore, ca: pageScore }));
 const VERSION = FULL_SITE_SCORING_POLICY_VERSION;
 const PRIORITY_VERSION = "site-priority-review.v19";
 const HISTORICAL_VERSIONS = [
@@ -64,6 +70,9 @@ const persistedScoreSchema = z.object({
     rules: z.array(z.object({ ruleId: z.string(), label: z.string(), policyDeductionPoints: z.number().int().positive(),
       decisionVerification: z.enum(["confirmed", "unconfirmed", "not_applicable", "unknown"]) })),
   })).optional(),
+  pageScores: pageScoresSchema.optional(),
+  additionalAcceptForms: z.number().int().nonnegative().optional(),
+  additionalAcceptFormsLimited: z.boolean().optional(),
   choiceTimelines: siteChoiceTimelineSchema.array().optional(),
   choiceActivity: siteChoiceActivitySchema.optional(),
   choiceCoverage: z.object({gpcDelivered:z.number().int().nonnegative(),visibleGpcAcknowledgments:z.number().int().nonnegative(),verifiedAcceptClicks:z.number().int().nonnegative(),verifiedRejectClicks:z.number().int().nonnegative()}).optional(),
@@ -89,6 +98,9 @@ export type FullSiteScore = {
   scope: string;
   priorityReview: SitePriorityFinding[];
   deductions?: z.infer<typeof persistedScoreSchema>["deductions"];
+  pageScores?: z.infer<typeof pageScoresSchema>;
+  additionalAcceptForms?: number;
+  additionalAcceptFormsLimited?: boolean;
   choiceTimelines?: SiteChoiceTimeline[];
   choiceActivity?: z.infer<typeof siteChoiceActivitySchema>;
   choiceCoverage?: ReturnType<typeof pageChoiceCounts>;
@@ -220,7 +232,10 @@ export async function loadFullSiteScore(crawl: FullSiteCrawlRow, pages: CrawlPag
       // Historical GDPR amounts stay fixed while the California crawl score is materialized.
       if (parsed.data.version !== VERSION || parsed.data.value !== null || homeScore === null) {
         retainedSiteScore = groupStoredReportScorePriorities({ ...parsed.data, priorityReview: pagePrivacy ? parsed.data.priorityReview : parsed.data.priorityReview.filter(row => row.id !== "gpc_response") });
-        if (retainedSiteScore.californiaSiteScore !== undefined || assessment?.scanId !== crawl.scan_id || crawl.status !== "completed") return retainedSiteScore;
+        const activity = retainedSiteScore.choiceActivity;
+        const hasChoiceSummary = retainedSiteScore.additionalAcceptForms !== undefined && activity && (!activity.gpc.measuredPages || activity.gpc.breakdown) &&
+          [activity.accept, activity.reject].every(action => !action.measuredPages || action.breakdown);
+        if (retainedSiteScore.pageScores && (!pagePrivacy || hasChoiceSummary) && (retainedSiteScore.californiaSiteScore !== undefined || assessment?.scanId !== crawl.scan_id || crawl.status !== "completed")) return retainedSiteScore;
         retainedSiteScoreKey = saved.data.fullSiteScore.sourceHash;
       }
     }
@@ -244,6 +259,20 @@ export async function loadFullSiteScore(crawl: FullSiteCrawlRow, pages: CrawlPag
     const choicePriorityPages: { page: Pick<CrawlPage,"id"|"url">; findings: typeof canonical.globalUnifiedFindings }[] = [];
     const choicePages: NonNullable<Parameters<typeof deriveCaliforniaFullSiteScore>[2]>[number][] = [];
     const choiceCoverage = pageChoiceCounts(home.runtimeArtifacts ?? {});
+    const pageScores: z.infer<typeof pageScoresSchema> = {};
+    const homepage = pages.find(page => page.source === "homepage" && page.status === "completed");
+    if (homepage) {
+      const checklistRows = hydrateChecklistPolicyEvidence(canonical.checklistRows, canonical.evidenceIndex);
+      const scoreInput = { checklistRows, unifiedFindings: canonical.ownerUnifiedFindings };
+      const savedScore = home.snapshot?.certscore_overall;
+      pageScores[homepage.id] = {
+        eu: typeof savedScore === "number" && Number.isFinite(savedScore) ? Math.max(0, Math.min(100, savedScore))
+          : deriveCanonicalOverallScoreForReport({ ...scoreInput, scanRecord: home }),
+        ca: deriveCaliforniaRegulatoryScore({ ...scoreInput, assessment }).score,
+      };
+    }
+    let additionalAcceptForms = 0;
+    let additionalAcceptFormsLimited = false;
     const choiceTimelines: SiteChoiceTimeline[] = [];
     const choiceActivity = {
       accept: { flaggedItems: 0, measuredPages: 0, partialPages: 0 }, reject: { flaggedItems: 0, measuredPages: 0, partialPages: 0 },
@@ -267,6 +296,7 @@ export async function loadFullSiteScore(crawl: FullSiteCrawlRow, pages: CrawlPag
     const sources: FullSiteScore["sources"] = [];
     let scoredPages = 1, limitedPages = 0;
     let evidenceReadFailed = false;
+    let pageScoreReadFailed = false;
     const additionalPages = pages.filter(p => p.source !== "homepage" && !["excluded", "cancelled"].includes(p.status) && p.observation?.executionProfile !== "homepage_baseline");
     const eligible = (page: CrawlPage) => Boolean(page.observation && isFullSiteScoringCaptureComplete(page) &&
       page.observation.parentScanId === crawl.scan_id && page.observation.pageJobId === page.id &&
@@ -323,6 +353,11 @@ export async function loadFullSiteScore(crawl: FullSiteCrawlRow, pages: CrawlPag
           if (choice) {
             const counts = pageChoiceCounts(choice);
             for (const key of Object.keys(counts) as (keyof typeof counts)[]) choiceCoverage[key] += counts[key];
+            if (counts.verifiedAcceptClicks && "postAcceptEvidenceProjection" in choice) {
+              const forms = projectVerifiedPostAcceptForms(choice.postAcceptEvidenceProjection);
+              additionalAcceptForms += forms.rows.length;
+              additionalAcceptFormsLimited ||= forms.limited;
+            }
             addAdditionalChoiceActivity(choiceActivity, page.id, choice);
             addSiteGpcActivity(choiceActivity.gpc, choice);
             choicePages.push({scanId:observation.attemptId, findings});
@@ -332,6 +367,18 @@ export async function loadFullSiteScore(crawl: FullSiteCrawlRow, pages: CrawlPag
         if (!pageRows) { evidenceReadFailed = true; limitedPages++; continue; }
         if (!runtimeCoverage.success || runtimeCoverage.data.moduleRun.status !== "completed") { evidenceReadFailed = true; limitedPages++; }
         else if (pagePrivacy && !choice) limitedPages++;
+        if (page.status === "completed") {
+          try {
+            if (verifiedCrawlPageGraph(evidence, observation)) {
+              const assessment = projectCrawlPageAssessment({ pagePrivacy: evidence.pagePrivacy, visit: observation,
+                rows: pageRows, choice, accessibilityAudit: accessibilityProjection, siteIntegrity: integrityProjection });
+              if (assessment) pageScores[page.id] = { eu: assessment.score, ca: assessment.california.score };
+            }
+          } catch {
+            // Retry the page index without discarding independently verified site findings.
+            pageScoreReadFailed = true;
+          }
+        }
         projected.push(...pageRows);
         evidencePages.push(projectSitewideEvidencePage({
           pageId: page.id, url: page.finalUrl ?? page.url,
@@ -384,9 +431,9 @@ export async function loadFullSiteScore(crawl: FullSiteCrawlRow, pages: CrawlPag
     // Failed/partial scan pages are permanent coverage limitations, not failed reads.
     // Persist their honest limited result; retryable/unverifiable evidence reads must not
     // become a durable cache entry that prevents a later verified assessment.
-    const result = { ...(retainedSiteScore ?? computedSiteScore), californiaSiteScore };
-    entry.complete = !evidenceReadFailed;
-    if (!evidenceReadFailed) await query("update full_site_crawls set policy_json=jsonb_set(policy_json,'{fullSiteScore}',$2::jsonb) where scan_id=$1 and status='completed'", [crawl.scan_id, JSON.stringify({sourceHash: retainedSiteScoreKey, score: result})]);
+    const result = { ...(retainedSiteScore ?? computedSiteScore), pageScores, californiaSiteScore: retainedSiteScore?.californiaSiteScore ?? californiaSiteScore, ...(pagePrivacy && !evidenceReadFailed ? { choiceActivity, additionalAcceptForms, additionalAcceptFormsLimited } : {}) };
+    entry.complete = !evidenceReadFailed && !pageScoreReadFailed;
+    if (entry.complete) await query("update full_site_crawls set policy_json=jsonb_set(policy_json,'{fullSiteScore}',$2::jsonb) where scan_id=$1 and status='completed'", [crawl.scan_id, JSON.stringify({sourceHash: retainedSiteScoreKey, score: result})]);
     return result;
   })();
   entry.result = pending;

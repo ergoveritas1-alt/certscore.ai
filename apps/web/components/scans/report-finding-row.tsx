@@ -176,7 +176,7 @@ export function FindingRow({ finding, dense = false, priority = false, pages, ob
             <ul className="max-h-36 space-y-1 overflow-auto pb-4 pt-1 text-sm">{pages.map(page => <li key={page.id}><a className="break-all text-sky-700 underline" href={page.url} target="_blank" rel="noreferrer">{page.url}</a>{page.homepage ? " · Starting page" : ""}</li>)}</ul>
           </details> : null}
         </div> : null}
-        {observations?.length ? <div className="mb-4 space-y-3">{observations.map(observation => <section key={observation.id} className="border-l-2 border-sky-300 pl-3">
+        {observations?.length ? <div className="mb-4 space-y-3">{observations.map(observation => <section key={JSON.stringify([observation.id, observation.pages.map(page => page.id).sort(), observation.summary])} className="border-l-2 border-sky-300 pl-3">
           <h3 className="text-sm font-semibold">{observation.title}</h3><p className="mt-1 text-sm text-zinc-600">{formatRetainedReportTiming(observation.summary)}</p>
           <p className="mt-1 text-xs text-zinc-500">{observation.pages.length === 1 && observation.pages[0]?.homepage ? "Starting page only" : observation.pages.length ? `${observation.pages.length} pages with this observation` : "Page attribution unavailable"}</p>
           {observation.pages.length ? <details className="group/finding-disclosure mt-2 text-xs"><FindingDisclosureSummary>Observed pages</FindingDisclosureSummary><ul className="mt-1 max-h-28 overflow-auto break-all">{observation.pages.map(page => <li key={page.id}>{page.url}{page.homepage ? " · Starting page" : ""}</li>)}</ul></details> : null}

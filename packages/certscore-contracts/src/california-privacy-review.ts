@@ -330,6 +330,10 @@ export const californiaObservedScoreBasisSchema = z.discriminatedUnion("policyVe
     responseRequestId:z.string().min(1).max(160),
     routeEvidence:z.literal("runtime_document_response.v1"),
   }).strict(),
+  californiaObservedScoreBasisV1Schema.extend({
+    policyVersion: z.literal("usable_starting_page_score.v6-crawl-baseline"),
+    evidenceRef: z.literal("CanonicalEvidenceBundle.json#domSnapshots"),
+  }).strict(),
   californiaObservedScoreBasisV1Schema.omit({domArtifactId: true}).extend({
     policyVersion: z.literal("usable_starting_page_score.v5-browser-extension"),
     sourceLane: z.literal("browser_extension"),

@@ -12,7 +12,7 @@ import { REVIEW_FOCUS_LABELS } from "./report-review-focus";
 export function buildRegulatoryAssessmentHighlights<T extends AssessmentHighlightFinding & { id: string; status: string; rank: number }>(
   findings: readonly T[], focus: ReportReviewFocus, scope: AssessmentScope,
   context: Omit<AssessmentContext, "assessmentResult"> = {},
-  identity?: AssessmentReportIdentity, californiaCoverage?: CaliforniaReviewCoverage,
+  identity?: AssessmentReportIdentity, californiaCoverage?: CaliforniaReviewCoverage, hasDetailedEvidence = true,
 ) {
   const review = selectRegulatoryReview(findings, focus);
   const supporting = findings.filter(finding => assessmentHighlightProminence(finding, findings) === "supporting"
@@ -26,7 +26,9 @@ export function buildRegulatoryAssessmentHighlights<T extends AssessmentHighligh
     highlights = buildAssessmentHighlightsPresentation(highlightFindings, scope, { ...context, assessmentResult: result });
   } else if (focus === "ccpa_cpra") {
     const empty = californiaAssessmentPresentation(californiaCoverage);
-    highlights = { text: empty.emptySummary, links: empty.emptySummaryLinks };
+    highlights = empty.incomplete && !hasDetailedEvidence
+      ? { text: "No California priority findings were established for this page.", links: [] }
+      : { text: empty.emptySummary, links: empty.emptySummaryLinks };
   } else {
     highlights = { text: `No ${REVIEW_FOCUS_LABELS[focus]} priority issues were identified in the assessed evidence.`, links: [] };
   }

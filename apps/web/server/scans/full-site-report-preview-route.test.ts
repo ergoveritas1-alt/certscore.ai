@@ -18,10 +18,10 @@ test("compact report requires the existing rollout, access and rate gates before
         "scan-status-projection":`export async function getPublicScanStatusProjection(){return globalThis.previewRouteFixture.access;}`,
         "api-v2-read-throttle":`export async function enforceApiV2ScanReadThrottle(){return globalThis.previewRouteFixture.throttle?new Response(null,{status:429}):null;}`,
         "runtime-evidence-graph-access":`export const runtimeGraphQuotaRequest=r=>r;`,
-        "full-site-report":`export async function loadFullSiteReportPreview(id,crawl){globalThis.previewRouteFixture.reads++;return {version:'full-site-report-preview.v1',summary:{state:{scanId:id,status:crawl.status}}};} export function loadFullSiteReport(){throw new Error('Detailed read on overview path');}`,
+        "full-site-report":`export async function loadFullSiteReportPreview(id,crawl){globalThis.previewRouteFixture.reads++;return {version:'full-site-report-preview.v1',summary:{state:{scanId:id,status:crawl.status}},score:{value:0,californiaSiteScore:null,pageScores:{home:{eu:0,ca:83}}},completedPages:[{id:'home',source:'homepage'}]};} export function loadFullSiteReport(){throw new Error('Detailed read on overview path');}`,
         "full-site-report-stream":`export function streamFullSiteReport(){throw new Error('Stream on overview path');}`,
         "full-site-forms":`export function loadFullSiteFormSnapshot(){throw new Error('Form on overview path');}`,
-        "full-site-graph":`export function loadFullSiteGraph(){throw new Error('Graph on overview path');}`,
+        "full-site-graph":`export function loadFullSiteGraph(){throw new Error('Graph on overview path');} export function loadFullSiteGraphContext(){throw new Error('Page evidence on overview path');}`,
         "report-user":`export async function getFreshCurrentUser(){return globalThis.previewRouteFixture.signedIn ? {id:"preview-test-user"} : null;}`,
         "@website-signal-risk-scanner/db":`
           function unexpectedDatabaseCall(){throw new Error("Unexpected database call on preview path");}
@@ -43,7 +43,7 @@ test("compact report requires the existing rollout, access and rate gates before
     }}]});
     const {GET}=createRequire(import.meta.url)(output);
     const id="10000000-0000-4000-8000-000000000001";
-    const read=()=>GET(new Request(`http://localhost:3000/api/scans/${id}/full-site?view=overview`),{params:Promise.resolve({scanId:id})});
+    const read=(view="overview")=>GET(new Request(`http://localhost:3000/api/scans/${id}/full-site?view=${view}`),{params:Promise.resolve({scanId:id})});
     fixture.signedIn=false;assert.equal((await read()).status,401);
     fixture.signedIn=true;
     fixture.allowed=false;assert.equal((await read()).status,404);
@@ -54,5 +54,12 @@ test("compact report requires the existing rollout, access and rate gates before
     assert.equal(response.headers.get('cache-control'),'private, no-store');
     assert.equal((await response.json()).summary.state.scanId,id);
     assert.equal(fixture.reads,1);
+    const scopes=await read("scope-scores");
+    assert.equal(scopes.status,200);
+    assert.equal(scopes.headers.get("cache-control"),"private, no-store");
+    assert.deepEqual(await scopes.json(),{scanId:id,site:{eu:0,ca:83},pages:{home:{eu:0,ca:83}}});
+    fixture.access=false;
+    assert.equal((await read("scope-scores")).status,404);
+    assert.equal(fixture.reads,2);
   } finally {delete globals.previewRouteFixture;await rm(directory,{recursive:true,force:true});}
 });

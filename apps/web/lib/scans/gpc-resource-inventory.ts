@@ -1,4 +1,5 @@
-import { choiceEndpointPaths, choiceRequestRole, gpcMeasurementInventorySchema } from "@certscore/contracts";
+import { type CanonicalEvidenceBundle, sanitizeRuntimeGraphName, sanitizeRuntimeGraphUrl, choiceEndpointPaths, choiceRequestRole, gpcMeasurementInventorySchema } from "@certscore/contracts";
+import { gpcDocumentHash, readOriginalGpcCookieReadBinding } from "@certscore/contracts/dist/gpc-cookie-read-binding-verification.js";
 import { classifyChoiceCookie } from "./choice-cookie-classification";
 import { cookieInventoryClassification } from "./runtime-inventory-projection";
 import { createHash } from "node:crypto";
@@ -105,4 +106,77 @@ export function projectGpcResourceInventory(input: {scanId: string; projection: 
   return {inventory, scope:"retained_capture", clockLabel:"Times from GPC visit start",
     captureCoverage:{status:incomplete ? "limited" : "complete",omittedNodes:graph.coverage.droppedNodes,omittedEdges:graph.coverage.droppedEdges},
     note:`All retained GPC requests, cookie/storage observations and explicitly linked child frames. Counts cover this bounded visit${incomplete ? "; capture was partial" : ""}. ${graph.coverage.droppedNodes ? `${graph.coverage.droppedNodes} graph records were omitted by capture limits. ` : ""}Repeated requests are grouped by method and redacted URL. Cookie/storage observations do not establish persistence or a new write; snapshot times are not first-write times.`};
+}
+
+/** Discovered pages can retain the GPC request log without a runtime graph.
+ * Called with the verified GPC lane and its document-bound delivery assessment.
+ * Include snapshots and frames only within the original delivered visit. */
+export function projectGpcRequestLog(bundle: CanonicalEvidenceBundle, sourceHash: string): ActionResourceInventory | null {
+  const session = bundle.gpcObservationSession;
+  if (!session || session.scanId !== bundle.scanId || session.terminal !== "completed" || session.finalization?.documentUnchanged === false ||
+      bundle.scanLaneRuns?.length !== 1 || bundle.scanLaneRuns[0]?.laneId !== "gpc_observation") return null;
+  const digest = (s: string) => createHash("sha256").update(s).digest("hex");
+  const proofs = new Set(session.requests.map(row => JSON.stringify([row.eventId, row.timestampMs, row.urlSha256])));
+  const requests: CrawlOccurrence[] = [];
+  for (const event of bundle.networkEvents) {
+    if (!proofs.has(JSON.stringify([event.eventId, event.timestampMs, digest(event.requestUrl)]))) continue;
+    const url = sanitizeRuntimeGraphUrl(event.requestUrl);
+    if (!url) continue;
+    requests.push({
+      id: event.eventId, kind: "request", identity: digest(JSON.stringify([event.method, url])),
+      label: crawlDisplayUrl(url), domain: event.requestHostname ?? null, resourceType: event.resourceType ?? "request",
+      relationship: event.firstParty ? "first_party" : event.thirdParty ? "third_party" : "unknown",
+      vendor: null, serviceId: null, purpose: "unknown", confidence: "direct", assessment: "Not assessed",
+      eventCount: 1, firstSeenMs: event.timestampMs, evidenceRefs: [`gpc:${sourceHash}:${event.eventId}`],
+      details: { phase: "gpc", method: event.method, valuesRedacted: true },
+      networkDestinations: event.networkDestination ? [event.networkDestination] : [],
+      networkDestinationMissingCount: event.networkDestination ? 0 : 1,
+    });
+  }
+  const retained: Array<{occurrence: CrawlOccurrence; evidence: string}> = [];
+  const document = session.mainDocument;
+  if (document && session.finalization?.documentUnchanged && document.secGpc === "1" &&
+      URL.canParse(bundle.url) && document.documentUrlSha256 === gpcDocumentHash(bundle.url)) {
+    const host = new URL(bundle.url).hostname;
+    const siteOf = (domain: string) => getDomain(domain, {allowPrivateDomains:true}) ?? domain;
+    const inWindow = (ms: number) => ms >= document.committedAtMs && ms <= session.captureEndedAtMs;
+    function add(kind: "cookie" | "storage" | "embed", sourceId: string, scope: unknown[], label: string,
+      domain: string | null, resourceType: string, firstSeenMs: number | null, purpose = "unknown", evidence = "Unclassified") {
+      const identity = digest(JSON.stringify([kind, ...scope]));
+      retained.push({ evidence, occurrence: {
+        id: sourceId + ":" + identity, identity, kind, label: kind === "embed" ? label : sanitizeRuntimeGraphName(label),
+        domain, resourceType, purpose, firstSeenMs,
+        relationship: domain ? siteOf(host) === siteOf(domain) ? "first_party" : "third_party" : "unknown",
+        vendor: null, serviceId: null, assessment: "Not assessed", confidence: "direct", eventCount: 1,
+        evidenceRefs: [`gpc:${sourceHash}:${sourceId}`], details: {phase:"gpc", valuesRedacted:true},
+      }});
+    }
+    for (const snapshot of bundle.cookieSnapshots) {
+      if (!readOriginalGpcCookieReadBinding(bundle, snapshot)) continue;
+      for (const cookie of snapshot.cookies) {
+        const classified = classifyChoiceCookie(cookie.name, cookie.domain);
+        add("cookie", snapshot.artifactId, [cookie.name, cookie.domain, cookie.path, cookie.partitionKey],
+          cookie.name, cookie.domain.replace(/^\./, ""), "cookie", null, classified.category,
+          cookieInventoryClassification(new Set([classified.essentiality])));
+      }
+    }
+    for (const snapshot of bundle.storageSnapshots) {
+      if (snapshot.scenario !== "fresh_pre_consent" || snapshot.consentStateAtTime !== "pre_consent" ||
+          !inWindow(snapshot.capturedAtMs) || snapshot.url !== bundle.url ||
+          snapshot.captureContext?.origin !== new URL(bundle.url).origin) continue;
+      for (const type of ["localStorage", "sessionStorage"] as const) {
+        for (const key of snapshot[`${type}Keys`]) add("storage", snapshot.artifactId,
+          [snapshot.captureContext.origin, type, key], key, host, type, null);
+      }
+    }
+    for (const frame of bundle.iframeEvents) {
+      if (frame.scenario !== "fresh_pre_consent" || frame.consentStateAtTime !== "pre_consent" || !inWindow(frame.timestampMs)) continue;
+      const url = frame.frameUrl && sanitizeRuntimeGraphUrl(frame.frameUrl);
+      add("embed", frame.eventId, [url || frame.eventId], url ? crawlDisplayUrl(url) : "Unresolved frame",
+        frame.hostname ?? null, "iframe", frame.timestampMs);
+    }
+  }
+  if (!requests.length && !retained.length) return null;
+  return { inventory: buildSinglePageResourceInventory(bundle.scanId, [], requests, [], retained, "choice"),
+    scope: "activity_sample", clockLabel: "Times from GPC visit start", note: "Resources retained during the GPC visit." };
 }

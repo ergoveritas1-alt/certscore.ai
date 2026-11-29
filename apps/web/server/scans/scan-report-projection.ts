@@ -553,6 +553,7 @@ function assertCanonicalConsentProjectionInput(
 }
 
 type ScanReportProjectionSource = {
+  skipDomainRankLookup?: boolean;
   /** The authoritative new-publication path requires both actual posture scores. */
   enforceDualPostureScores?: boolean;
   snapshot?: unknown;
@@ -794,7 +795,7 @@ export async function deriveScanReportProjection(
   const choices = firstLayerConsentChoices(projectionScanRecord);
   assertCanonicalConsentProjectionInput(scanRecord, assessment);
   const trancoFromConfig = trancoRankFromScanConfig(scanRecord.scan.scanConfigJson);
-  const trancoMetadata = await measureReportProjectionPhase(
+  const trancoMetadata = source.skipDomainRankLookup ? null : await measureReportProjectionPhase(
     scanRecord.scan.id,
     "tranco_lookup",
     () => lookupTrancoRankMetadata({

@@ -93,7 +93,7 @@ test("GDPR/ePrivacy citations appear under the title outside the finding disclos
   const finding = REGULATORY_PREVIEW_FINDINGS.find(row => row.evidenceJson.topicId === "post-refusal")!;
   const html = renderToStaticMarkup(<FindingRow priority finding={{ ...finding, focus: "", vendors: [] }} pages={finding.pages} />);
   const header = html.slice(0, html.indexOf("<summary"));
-  assert.match(header, /<h3[^>]*>HubSpot and LinkedIn activity after Reject<\/h3><div role="group" aria-label="Relevant law"/);
+  assert.match(header, /<h3[^>]*>HubSpot and LinkedIn activity after Reject<\/h3><span[^>]*>1 affected page<\/span><\/div><div role="group" aria-label="Relevant law"/);
   assert.match(header, /<button[^>]*popoverTarget="[^"]+"[^>]*>ePrivacy Art\. 5\(3\)<\/button>/i);
   assert.match(header, /<button[^>]*>GDPR Arts\. 6–7<\/button>/);
   assert.doesNotMatch(header, /Starting page|CCPA|11 CCR/);

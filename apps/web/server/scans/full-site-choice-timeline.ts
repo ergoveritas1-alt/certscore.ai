@@ -1,3 +1,4 @@
+import { siteGpcRequestCounts } from "../../lib/scans/site-gpc-request-counts";
 import { z } from "zod";
 import { gpcResponseAssessmentSchema } from "@certscore/contracts";
 import type { ScanModuleRun, RuntimeEvidenceEvent } from "@certscore/contracts";
@@ -45,12 +46,17 @@ export function sitePageTimeline(pageId: string, url: string, runtime: Record<st
 }
 
 const count = z.number().int().nonnegative();
-const activity = z.object({ flaggedItems: count, measuredPages: count, partialPages: count });
-export const siteChoiceActivitySchema = z.object({accept: activity, reject: activity, gpc: z.object({ classifiedRequests: count, measuredPages: count, partialPages: count })});
+const breakdownSchema = z.object({ nonEssential: count, review: count });
+const activity = z.object({ flaggedItems: count, breakdown: breakdownSchema.optional(), measuredPages: count, partialPages: count });
+export const siteChoiceActivitySchema = z.object({accept: activity, reject: activity, gpc: z.object({ classifiedRequests: count, breakdown: breakdownSchema.optional(), measuredPages: count, partialPages: count })});
 export function addSiteChoiceActivity(totals: z.infer<typeof activity>, inventory: ActionResourceInventory | null) {
   if (!inventory) return;
   const flags = choiceInventoryCounts(inventory);
   if (flags.count === null) return;
+  const breakdown = totals.breakdown ?? { nonEssential: 0, review: 0 };
+  breakdown.nonEssential += flags.breakdown.nonEssential;
+  breakdown.review += flags.breakdown.review;
+  totals.breakdown = breakdown;
   totals.flaggedItems += flags.count;
   totals.measuredPages++;
   if (flags.state === "partial") totals.partialPages++;
@@ -64,14 +70,13 @@ export function addAdditionalChoiceActivity(totals: z.infer<typeof siteChoiceAct
 
 export function addSiteGpcActivity(totals: z.infer<typeof siteChoiceActivitySchema>["gpc"], runtime: Record<string, unknown>) {
   const assessment = gpcResponseAssessmentSchema.safeParse(runtime.gpcResponseAssessment).data;
-  if (assessment?.contractVersion !== "certscore.gpc-response-assessment.v3") return;
-  const observation = assessment.observation;
-  if (observation.status === "unavailable" || !observation.sourceSha256 || !observation.sessionSha256 || !observation.documentUrlSha256 ||
-      !observation.delivery.httpHeaderRetained || !observation.delivery.mainNavigatorReadbackRetained) return;
-  const requests = observation.requests;
-  const partial = observation.status !== "complete" || !requests.complete || requests.samplesTruncated;
-  if (partial && !requests.classifiedCount) return;
-  totals.classifiedRequests += requests.classifiedCount;
+  const counts = siteGpcRequestCounts(assessment);
+  if (!counts) return;
+  const breakdown = totals.breakdown ?? { nonEssential: 0, review: 0 };
+  breakdown.nonEssential += counts.breakdown.nonEssential;
+  breakdown.review += counts.breakdown.review;
+  totals.breakdown = breakdown;
+  totals.classifiedRequests += counts.count;
   totals.measuredPages++;
-  if (partial) totals.partialPages++;
+  if (counts.partial) totals.partialPages++;
 }

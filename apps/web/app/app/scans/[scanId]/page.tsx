@@ -1,3 +1,7 @@
+import { CrawlReportScope } from "../../../../components/scans/full-site-report-scope";
+import { FullSiteSelectedPage } from "../../../../components/scans/full-site-selected-page";
+import { loadCrawlPageView, loadReportScopePages } from "../../../../server/scans/full-site-page-view";
+import { resolveReportReviewFocus } from "../../../../lib/scans/report-review-focus";
 import { requireReportUser, reportReturnPath } from "../../../../server/scans/report-access";
 import { FullSiteReportContinuity } from "../../../../components/scans/full-site-report-continuity";
 import { loadFullSiteNotice } from "../../../../server/scans/full-site-notice";
@@ -119,6 +123,16 @@ export default async function ScanDetailPage({ params, searchParams }: ScanDetai
   }
 
   const fullSiteAllowed = (await readFullSiteOptions()).allowed;
+  const scopePages = fullSiteAllowed && statusProjection.fullSite ? await loadReportScopePages(scanId) : null;
+  const selectedId = reportSearch?.reportPage;
+  const selected = scopePages?.find(page => page.id === selectedId);
+  if (selectedId && !selected) notFound();
+  if (selected && selected.source !== "homepage") {
+    const page = await loadCrawlPageView(scanId, selected.id);
+    return <CrawlReportScope scanId={scanId} pages={scopePages!} selected={selected.id}>
+      <FullSiteSelectedPage page={page} url={selected.url} focus={resolveReportReviewFocus(requestedFocus, statusProjection.scanFrom)} />
+    </CrawlReportScope>;
+  }
   let completedReport: ReturnType<typeof buildTimelineReportWithDeferredPolicyDisclosure>;
   try {
     completedReport = statusProjection.fullSite && fullSiteAllowed
@@ -129,7 +143,7 @@ export default async function ScanDetailPage({ params, searchParams }: ScanDetai
   }
   const { report, phaseInventories } = completedReport;
 
-  return (
+  const content = (
     <FullSiteReportContinuity scanId={scanId} cacheScope={reportCacheScope}>
       <PendingScanStartedEvent />
       <ScanProgressReportVisible scanId={scanId} />
@@ -143,10 +157,12 @@ export default async function ScanDetailPage({ params, searchParams }: ScanDetai
         })}
         defaultScanFrom={organizationSettings?.defaultScanFrom ?? "eu_ie"}
         mode="authenticated"
-        report={fullSiteAllowed ? report : { ...report, fullSite: undefined }}
+        report={fullSiteAllowed && !selected ? report : { ...report, fullSite: undefined }}
+        crawlPage={Boolean(selected)}
         phaseInventories={phaseInventories}
         variant="timeline"
       />
     </FullSiteReportContinuity>
   );
+  return scopePages ? <CrawlReportScope scanId={scanId} pages={scopePages} selected={selected?.id}>{content}</CrawlReportScope> : content;
 }

@@ -212,6 +212,7 @@ export type ShadowReportData = {
   };
   controls: { accept: string; options: string; reject: string };
   consentControlsAvailable?: boolean;
+  crawlControlEvidence?: { verifiedActions: ("accept" | "reject")[] };
   consentControlBehavior?: string | null;
   consentVendor: string | null;
   gpcResponse?: GpcResponseReportProjection | null;

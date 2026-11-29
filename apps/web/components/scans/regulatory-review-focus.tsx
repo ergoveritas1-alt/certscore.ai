@@ -70,7 +70,7 @@ export function CaliforniaCoverageSummary({coverage, choicePresence, policyChoic
   const assessed = !coverage ? null : coverage.contractVersion === "certscore.california-review-coverage.v4"
     ? coverage.families.filter(row=>row.assessmentState === "completed").length
     : coverage.families.filter(row=>row.status === "observed" || row.status === "not_triggered_in_scope").length;
-  return <details className="group/signal border-b border-zinc-200 py-2" data-california-coverage>
+  return <details suppressHydrationWarning className="group/signal border-b border-zinc-200 py-2" data-california-coverage>
     <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-xs leading-4 [&::-webkit-details-marker]:hidden">
       <span className="text-xs font-medium text-zinc-500">California coverage</span>
       <span className={signalSnapshotValueClass}>{coverage ? `${assessed} ${coverage.contractVersion === "certscore.california-review-coverage.v4" ? "assessed" : "supported"}` : optOutLabel}<DisclosureChevron className="text-zinc-400 group-open/signal:rotate-180" /></span>

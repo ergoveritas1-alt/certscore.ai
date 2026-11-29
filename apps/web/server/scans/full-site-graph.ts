@@ -1,7 +1,7 @@
 import "server-only";
 import { loadFullSiteCrawl, loadFullSitePages, query, readFullSiteArtifact, type FullSiteCrawlRow } from "@website-signal-risk-scanner/db";
 import { crawlObservationSchema } from "@website-signal-risk-scanner/shared";
-import { projectCrawlRuntimeGraph } from "./runtime-evidence-graph-projection";
+import { verifiedCrawlPageGraph } from "./runtime-evidence-graph-projection";
 
 export async function loadFullSiteGraphContext(scanId: string, pageId: string, retainedCrawl?: FullSiteCrawlRow) {
   if (!/^[a-f0-9-]{36}$/i.test(pageId)) return null;
@@ -21,10 +21,9 @@ export async function loadFullSiteGraphContext(scanId: string, pageId: string, r
   if (!artifact || artifact.bucket !== crawl.bucket || artifact.evidenceKey !== expectedKey || artifact.sourceHash !== observation.sourceHash) return null;
   const source = { sha256: observation.sourceHash, sizeBytes: observation.runtimeGraph.sourceSizeBytes, verificationStatus: "verified" };
   const evidence = await readFullSiteArtifact({ bucket: artifact.bucket, key: artifact.evidenceKey, region: crawl.region, sha256: source.sha256, sizeBytes: source.sizeBytes, maxBytes: 64 * 1024 * 1024 });
-  const projection = projectCrawlRuntimeGraph({ graph: (evidence as { runtimeEvidenceGraph?: unknown })?.runtimeEvidenceGraph, pageId, attemptId: observation.attemptId, source });
-  const graph = projection.graphs[0];
-  if (!graph || graph.sourceHash !== observation.runtimeGraph.sha256 || graph.nodes.length !== observation.runtimeGraph.nodeCount || graph.edges.length !== observation.runtimeGraph.edgeCount) return null;
-  return { projection, evidence };
+  const projection = verifiedCrawlPageGraph(evidence, observation);
+  if (!projection) return null;
+  return { projection, evidence, observation, region: crawl.region, source: page.source, status: page.status };
 }
 
 export async function loadFullSiteGraph(scanId: string, pageId: string) {

@@ -48,15 +48,15 @@ test("pending workspace displays retained checkpoint observations before its fir
     fullSite: { maxPages: 1, concurrency: 1, waitSeconds: 1 },
     initialPreConsentPreview: runtimePreviewFixture,
   });
-  assert.doesNotMatch(html, /Early page observations|What we’ve observed so far|Preliminary resource inventory/);
-  assert.match(html, /Preliminary · third-party requests only/);
-  assert.match(html, /≥4/);
+  assert.doesNotMatch(html, /Early page observations|What we’ve observed so far|Preliminary resource inventory|Pre-consent resource counts/);
+  assert.match(html, /Consent &amp; tracking behavior/);
+  assert.match(html, /data-overview-expanded-content/);
+  assert.match(html, /Before consent/);
   assert.match(html, /role="progressbar"/);
   assert.match(html, /data-full-site-report/);
   assert.match(html, /Executive overview/);
-  assert.match(html, /Services &amp; Resources/);
+  assert.match(html, /Supporting details will load when the scan finishes/);
   assert.match(html, /Assessment in progress/);
-  assert.match(html, /aria-label="Inventory summary"/);
   assert.doesNotMatch(html, /0 priority issues|aria-label="Sitewide priority review"/);
 });
 
@@ -227,7 +227,7 @@ test("full-site scans open the results workspace before homepage readiness", () 
   });
   assert.match(html, /data-full-site-report/);
   assert.match(html, /Executive overview/);
-  assert.match(html, /Coverage &amp; timing/);
+  assert.match(html, /<summary[^>]*>Coverage[^<]*<\/summary>/);
   assert.match(html, /Jul 29, 2026/);
   assert.doesNotMatch(html, /Loading report…/);
   assert.match(html, /data-full-site-progress/);

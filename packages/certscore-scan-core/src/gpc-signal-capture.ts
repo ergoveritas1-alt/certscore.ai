@@ -4,12 +4,8 @@ import type { BrowserContext, Page, Worker } from "playwright";
 import { gpcSignalObservationSchema, type GpcSignalObservation, type BrowserDocumentIdentity } from "@certscore/contracts";
 import { chromiumContextOptions } from "./playwright-runtime.js";
 
-export function gpcDocumentHash(value: string): string {
-  const url = new URL(value);
-  url.hash = "";
-  // Hash the complete identity, including query; never retain sensitive values.
-  return createHash("sha256").update(url.href).digest("hex");
-}
+import { gpcDocumentHash } from "@certscore/contracts/dist/gpc-cookie-read-binding-verification.js";
+export { gpcDocumentHash };
 
 export async function installGpcNavigatorSignal(context: BrowserContext, enabled: boolean) {
   // Both conditions support the same API; only the boolean preference differs.

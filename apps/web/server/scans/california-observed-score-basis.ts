@@ -1,3 +1,4 @@
+import type { CrawlObservation } from "@website-signal-risk-scanner/shared";
 import { californiaObservedScoreBasisSchema, getUsableRuntimeVisitSnapshot, type CanonicalEvidenceBundle, type DomSnapshotArtifact } from "@certscore/contracts";
 import { parse } from "tldts";
 import { createHash } from "node:crypto";
@@ -99,4 +100,23 @@ export function projectCaliforniaObservedScoreBasis(bundle:CanonicalEvidenceBund
     sourceLane:"runtime_evidence",accessOutcome:"representative_page",
     evidenceRef:"CanonicalEvidenceBundle.json#runtimeMetadataSnapshots"});
   return parsed.success?parsed.data:undefined;
+}
+
+/** The checksum-verified crawl baseline contains only its own passive runtime DOM. */
+export function projectCrawlObservedScoreBasis(bundle: CanonicalEvidenceBundle,
+  visit: Pick<CrawlObservation, "status" | "attemptId" | "configurationHash" | "requestedUrl" | "finalUrl">, sourceHash: string) {
+  const inventory = bundle.resourceInventoryContext;
+  const url = visit.finalUrl ?? visit.requestedUrl;
+  if (visit.status !== "completed" || bundle.scanId !== visit.attemptId || bundle.url !== visit.requestedUrl ||
+      !inventory || inventory.configurationHash !== visit.configurationHash || inventory.finalUrl !== url ||
+      inventory.configuration.observationProtocol !== "passive_runtime.v1" ||
+      inventory.configuration.consentAction !== false || inventory.configuration.globalPrivacyControl !== false ||
+      bundle.scanLaneRuns.length !== 1 || bundle.scanLaneRuns[0]?.laneId !== "runtime_evidence") return;
+  const snapshot = getUsableRuntimeVisitSnapshot(bundle, bundle.domSnapshots, url);
+  if (!snapshot) return;
+  return californiaObservedScoreBasisSchema.safeParse({
+    policyVersion: "usable_starting_page_score.v6-crawl-baseline", scanId: visit.attemptId, documentUrl: url, sourceHash,
+    documentToken: snapshot.documentIdentity?.token, domArtifactId: snapshot.artifactId,
+    sourceLane: "runtime_evidence", accessOutcome: "representative_page", evidenceRef: "CanonicalEvidenceBundle.json#domSnapshots",
+  }).data;
 }

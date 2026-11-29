@@ -1,7 +1,17 @@
 "use client";
 
-import React, { useEffect, type ReactNode } from "react";
+import React, { createContext, useContext, useEffect, type ReactNode } from "react";
 import { REPORT_EVIDENCE_LINK_TARGETS, REPORT_SECTION_LINK_TARGETS } from "@certscore/api-contracts";
+
+const DetailedEvidenceAvailable = createContext(true);
+
+export function DiscoveredPageEvidenceScope({ children }: { children: ReactNode }) {
+  return <DetailedEvidenceAvailable.Provider value={false}>{children}</DetailedEvidenceAvailable.Provider>;
+}
+
+export function useHasDetailedEvidence() {
+  return useContext(DetailedEvidenceAvailable);
+}
 
 export function reportEvidenceIdFromHash(hash: string) {
   let id: string;
@@ -45,11 +55,16 @@ export function ReportEvidenceHashNavigation() {
   return null;
 }
 
-export function EvidenceJumpLink({ targetId, children, className }: {
+export function EvidenceJumpLink({ targetId, children, className, inline = false }: {
   targetId: string;
   children: ReactNode;
   className?: string;
+  inline?: boolean;
 }) {
+  const hasDirectory = useHasDetailedEvidence();
+  if (!hasDirectory && !["report-forms", "report-resource-inventory", "page-event-timeline"].includes(targetId)) {
+    return inline ? <>{children}</> : null;
+  }
   return <a href={`#${targetId}`} className={`report-evidence-link ${className ?? ""}`} onClick={event => {
     if (focusReportEvidence(targetId, true)) event.preventDefault();
   }}>{children}</a>;

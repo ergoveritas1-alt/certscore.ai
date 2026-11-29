@@ -14,6 +14,7 @@ test("completed crawls persist permanent page limitations but never persist fail
       bundle: true, platform: "node", format: "cjs", packages: "external", plugins: [{ name: "score-fixtures", setup(builder) {
         const fixtures: Record<string, string> = {
           "server-only": "",
+          "./crawl-page-report-evidence": "export async function buildCrawlPageReportEvidence(){throw new Error('No verified page in this fixture');}",
           "@website-signal-risk-scanner/db": `
             export async function query(sql, args) {
               if (sql.startsWith('update')) { globalThis.scoreWrites.push(JSON.parse(args[1])); return {rows:[]}; }

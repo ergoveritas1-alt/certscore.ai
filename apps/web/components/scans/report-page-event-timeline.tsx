@@ -11,10 +11,11 @@ const titles: Record<ReportEvidencePhase, string> = {
   gpc: "GPC page event timeline",
 };
 
-export function ReportPageEventTimeline({ events, accept, reject, gpc, selectedPhase, onPhaseChange, embedded = false }: {
+export function ReportPageEventTimeline({ events, accept, reject, gpc, selectedPhase, onPhaseChange, anchorId = "page-event-timeline", embedded = false }: {
   selectedPhase?: ReportEvidencePhase;
   onPhaseChange?: (phase: ReportEvidencePhase) => void;
   embedded?: boolean;
+  anchorId?: string;
   events: RuntimeObservationTimelineEvent[];
   accept?: ActionTimelineProjection | null;
   reject?: ActionTimelineProjection | null;
@@ -27,7 +28,7 @@ export function ReportPageEventTimeline({ events, accept, reject, gpc, selectedP
   const path = mode === "accept" ? accept : mode === "reject" ? reject : mode === "gpc" ? gpc : null;
   const id = useId();
   const modes: ReportEvidencePhase[] = ["pre-consent", ...(accept ? ["accept" as const] : []), ...(reject ? ["reject" as const] : []), ...(gpc ? ["gpc" as const] : [])];
-  return <section id="page-event-timeline" aria-label={titles[mode]} className={embedded ? "border-b border-zinc-200 pb-4" : "my-3 border-y border-zinc-200 bg-white py-2"}>
+  return <section id={anchorId} aria-label={titles[mode]} className={embedded ? "border-b border-zinc-200 pb-4" : "my-3 border-y border-zinc-200 bg-white py-2"}>
     <div className="flex flex-wrap items-start justify-between gap-2">
       <h2 className="text-xl font-semibold">{titles[mode]}</h2>
       {modes.length > 1 ? <div role="group" aria-label="Page event timeline view" className="ml-auto flex shrink-0 gap-1">
