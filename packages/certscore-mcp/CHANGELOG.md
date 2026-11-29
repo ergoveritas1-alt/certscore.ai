@@ -1,5 +1,10 @@
 # certscore-mcp
 
+## 0.2.37
+
+- Return a five-minute PDF or DOCX download link when an advanced workspace member requests a document on the first unfiltered report evidence page.
+- Expose full-site scores, page counts, and Accept, Reject, and GPC coverage in report evidence.
+
 ## 0.2.36
 
 - Document the California rights-disclosure review item and its applicability guidance for both tool profiles.
