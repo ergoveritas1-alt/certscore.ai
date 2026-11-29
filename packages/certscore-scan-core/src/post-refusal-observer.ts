@@ -1,3 +1,4 @@
+import { captureKlaroBaseline, type KlaroBaseline } from "./klaro-consent-state.js";
 import { REVIEWED_COOKIE_REJECT_CONTROLS } from "@certscore/contracts";
 import { dispatchWorkerDiscoveredConsentControl } from "./cmp-action-control-proof.js";
 import { takePreparedConsentActionPage, type PreparedConsentActionPage, type DeferredConsentProof } from "./consent-action-browser";
@@ -403,6 +404,7 @@ type RefusalConfirmationBaseline =
       controlVisible: boolean;
       surfacePresent: boolean;
       complianzControlBound?: boolean;
+      klaroBaseline?: KlaroBaseline;
       bannerStateHash?: string;
       lastSequence: number;
       pageUrl: string;
@@ -4172,6 +4174,7 @@ async function waitForRefusalConfirmation(
         context, scope: scope.scope, actionAt: actionDispatchedAtEpochMs,
         afterSequence: baseline.lastSequence,
         complianzControlBound: baseline.complianzControlBound,
+        klaroBaseline: baseline.klaroBaseline,
         registeredKeys: confirmation.registeredStateKeys,
         baselineStateHashes: baseline.canonicalStorageStateHashes,
         onDiagnostic: diagnostics?.reason,
@@ -4527,6 +4530,8 @@ async function readCaptureRefusalConfirmationBaseline(
       controlVisible,
       surfacePresent,
       complianzControlBound: confirmation.controlSelector.includes(".cmplz-") && await isComplianzControl(control),
+      klaroBaseline: /#klaro-cookie-notice\b/.test(confirmation.controlSelector)
+        ? await captureKlaroBaseline(control, "reject") : undefined,
       ...(bannerStateHash ? { bannerStateHash } : {}),
       lastSequence: writes.at(-1)?.sequence ?? 0,
       pageUrl: page.url(),

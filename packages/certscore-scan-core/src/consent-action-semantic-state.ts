@@ -1,3 +1,4 @@
+import { decodeKlaroServiceDecision, readKlaroConfiguration, type KlaroBaseline } from "./klaro-consent-state.js";
 import {receiptCaptureToken,retainReceiptWrites,retainReceiptCookies} from './consent-receipt-capture.js';
 import { verifyLegacyCookieYesReceipt, legacyCookieYesIdentity, type CookieYesLegacyBaseline } from "./cookieyes-legacy-consent-state.js";
 import { cookieYesLegacyConfigurationSchema } from "@certscore/contracts";
@@ -247,6 +248,7 @@ export async function verifiedCanonicalStateWrite(input: {
   registeredKeys?: string[];
   baselineStateHashes?: Record<string, string>;
   complianzControlBound?: boolean;
+  klaroBaseline?: KlaroBaseline;
   onDiagnostic?: (reason: ConsentConfirmationReason) => void;
 }): Promise<SemanticState | undefined> {
   const snapshot = await readActionStateSnapshot(input.scope);
@@ -258,6 +260,24 @@ export async function verifiedCanonicalStateWrite(input: {
   // still needs exact value equality, a fresh timestamp and semantic decoding.
   let cookieRead: ReturnType<BrowserContext["cookies"]> | undefined;
   const storageReads = new Map<string, Promise<string | undefined>>();
+  const klaro = input.klaroBaseline;
+  const klaroWrite = klaro && [...writes].reverse().find(write => write.storageType === "cookie" &&
+    write.name === "klaro" && write.documentUrl === klaro.documentUrl);
+  if (klaro && klaroWrite?.value && klaroWrite.value !== klaro.priorValue && input.scope.url() === klaro.documentUrl) {
+    cookieRead = input.context.cookies(klaro.documentUrl);
+    const [current, cookies] = await Promise.all([input.scope.evaluate(readKlaroConfiguration).catch(() => undefined), cookieRead]);
+    retainReceiptCookies(receiptCaptureToken(input.scope), cookies, "klaro");
+    const matching = cookies.filter(cookie => cookie.name === "klaro");
+    const cookie = matching[0];
+    if (current?.timeOrigin === klaro.timeOrigin && JSON.stringify(current.services) === JSON.stringify(klaro.services) &&
+        input.scope.url() === klaro.documentUrl && matching.length === 1 && cookie &&
+        cookie.domain === new URL(klaro.documentUrl).hostname && cookie.path === "/" &&
+        !cookie.httpOnly && !cookie.partitionKey && cookie.value === klaroWrite.value) {
+      const decision = decodeKlaroServiceDecision(cookie.value, klaro);
+      if (decision) states.push({ key: "klaro", stateHash: sha256(cookie.value), decision,
+        observedAtEpochMs: klaroWrite.observedAtEpochMs });
+    }
+  }
   if (input.complianzControlBound && writes.some(write => write.storageType === "cookie" && /^cmplz_(preferences|statistics|marketing)$/.test(write.name))) {
     const documentUrl = input.scope.url();
     cookieRead = input.context.cookies(documentUrl);
@@ -270,7 +290,7 @@ export async function verifiedCanonicalStateWrite(input: {
   }
   for (const write of writes.slice(-96)) {
     // Split receipts were considered together above; metadata is not a decision.
-    if (write.name.startsWith("cmplz_")) continue;
+    if (write.name.startsWith("cmplz_") || write.name === "klaro") continue;
     const registered = input.registeredKeys?.includes(write.name) === true;
     // Unknown unrelated writes are not consent receipt failures. Inspect only
     // registered keys or canonical consent identities for diagnostic purposes.

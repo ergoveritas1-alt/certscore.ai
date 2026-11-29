@@ -1,3 +1,4 @@
+import { captureKlaroBaseline, type KlaroBaseline } from "./klaro-consent-state.js";
 import { ALMA_AXEPTIO_ACCEPT_CONTROL, BRADESCO_SEGUROS_ACCEPT_CONTROL, REGISTERED_ONETRUST_ACCEPT_CONTROLS, REVIEWED_COOKIE_ACCEPT_CONTROLS } from "@certscore/contracts";
 import { dispatchWorkerDiscoveredConsentControl } from "./cmp-action-control-proof.js";
 import { takePreparedConsentActionPage, type PreparedConsentActionPage, type DeferredConsentProof } from "./consent-action-browser";
@@ -311,6 +312,7 @@ type ConfirmationBaseline =
       controlVisible: boolean;
       surfacePresent: boolean;
       complianzControlBound?: boolean;
+      klaroBaseline?: KlaroBaseline;
       bannerStateHash?: string;
       pageUrl: string;
     }
@@ -2909,6 +2911,8 @@ async function readCaptureConfirmationBaseline(
       controlVisible,
       surfacePresent,
       complianzControlBound: confirmation.controlSelector.includes(".cmplz-") && await isComplianzControl(control),
+      klaroBaseline: /#klaro-cookie-notice\b/.test(confirmation.controlSelector)
+        ? await captureKlaroBaseline(control, "accept") : undefined,
       ...(bannerStateHash ? { bannerStateHash } : {}),
       pageUrl: page.url(),
     };
@@ -3012,6 +3016,7 @@ async function waitForAcceptanceConfirmation(
       const state = await verifiedCanonicalStateWrite({
         context, scope: confirmationScope, actionAt: actionDispatchedAtEpochMs, onDiagnostic: diagnostics?.reason,
         complianzControlBound: baseline.complianzControlBound,
+        klaroBaseline: baseline.klaroBaseline,
       });
       if (state) onDecisionObserved?.(state);
       if (state && state.decision !== "granted") diagnostics?.reason("opposite_or_mixed_decision");
@@ -3721,6 +3726,7 @@ async function installStorageWriteProbe(page: Page) {
           const expires = attributes.find((attribute) => attribute.toLowerCase().startsWith("expires="))?.slice(8);
           const deletion = maxAge !== undefined ? Number(maxAge) <= 0 : expires !== undefined && Date.parse(expires) <= Date.now();
           retain({ storageType: "cookie", name, deletion, value: cookieValue.length <= 2048 ? cookieValue : undefined,
+            ...(name === "klaro" && location.href.length <= 2048 ? { documentUrl: location.href } : {}),
             ...((/consent|optanon|^cmplz_|^__cmp|^cmapi_|(?:^|[.])notice_(?:gdpr_prefs|preferences)$|(?:^|[.])cmapi_cookie_privacy$/i.test(name) || /^_iub_cs(?:-(?:s)?[0-9]{1,16})?$/i.test(name)) ? {
               cookieAssignment: String(value).length <= 4096 ? String(value) : undefined,
               documentUrl: location.href.length <= 2048 ? location.href : undefined,
