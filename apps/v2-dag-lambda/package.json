@@ -9,7 +9,7 @@
     "build": "tsc -p tsconfig.json",
     "bundle": "esbuild src/handler.ts --bundle --platform=node --target=node22 --format=cjs --outfile=dist-bundle/src/handler.js --external:playwright --external:pdf-parse --external:sharp --minify --tsconfig=../../tsconfig.base.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "node --import tsx --test src/*.test.ts",
+    "test": "node --import tsx --test --test-concurrency=1 src/*.test.ts",
     "clean": "rm -rf dist dist-bundle"
   },
   "dependencies": {
