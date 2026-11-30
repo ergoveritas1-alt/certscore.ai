@@ -5,6 +5,11 @@ export function policyFindingSummary(input: {
   id: string; status: string; summary?: string; hasSupportingEvidence: boolean;
 }) {
   const { id, status, summary, hasSupportingEvidence } = input;
+  if (id === "privacy_notice_availability" && status === "Observed") {
+    return hasSupportingEvidence
+      ? "The scan retained a privacy-policy URL and excerpt."
+      : "The scan recorded a privacy-policy signal. This check could not verify a link or page.";
+  }
   if (status === "Not confirmed" && [
     "Not confirmed by scan evidence; No production-approved topic match was established. This neutral result does not establish that the disclosure is absent.",
     "Not confirmed by scan evidence; No production-approved topic match was established. A retained candidate was rejected by the canonical projection and remains available for audit; this result does not establish that the disclosure is absent.",
@@ -56,7 +61,6 @@ export function detailedEvidenceCopy(input: { id?: string; status?: string; titl
   if (input.status === "Not observed" && id && negative[id]) summary = negative[id];
   if (input.status === "Observed") {
     const positive: Record<string, string> = {
-      privacy_notice_availability: "A privacy-policy link or page was found.",
       transport_security_https_delivery: "The scanned page used HTTPS.",
       transport_security_tls_certificate: "The website's HTTPS certificate passed validation.",
       transport_security_http_redirect: "HTTP redirected to HTTPS.",
@@ -83,7 +87,7 @@ export function detailedEvidenceCopy(input: { id?: string; status?: string; titl
     summary = summary
       .replace("Consent surface observed on the initial visit.", "A cookie banner was displayed.")
       .replace("First-layer Reject or equivalent refusal control.", "Reject or an equivalent refusal option was available on the banner.")
-      .replace("Public privacy-policy link or surface on the scanned page.", "A privacy-policy link or page was found.")
+      .replace("Public privacy-policy link or surface on the scanned page.", "The scan recorded a privacy-policy signal. See the policy evidence for details.")
       .replace("A reject action and post-reject comparison window were retained, and eligible non-essential tracking activity persisted after reject.", "Non-essential tracking requests were detected after a confirmed Reject choice.")
       .replace(/(\d+) selectable categories observed in the inspected consent surface:/, (_match, count: string) => count === "1" ? "1 category was available:" : `${count} categories were available:`)
       .replace(/The CMP configuration identifies (\d+) individual services\. Separate service controls were not assessed\./, "The CMP lists $1 services. Individual service controls were not tested.")

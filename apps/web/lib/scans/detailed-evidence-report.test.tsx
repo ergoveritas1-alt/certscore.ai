@@ -4,6 +4,7 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { assessCmsSignals, assessCmsPluginSignals, buildTechnologyInventory, type CmsSecurityProjection, type CmsSignal } from "@certscore/contracts";
 import { SHADOW_REPORT, type ShadowReportData } from "../../components/scans/report-lab/shadow-report-data";
+import { EvidenceDirectory } from "../../components/scans/report-lab/shadow-scan-report";
 import { CmpDetails } from "../../components/scans/cmp-details";
 import { RegulatoryChecklistCorrectionSteps } from "../../components/scans/regulatory-checklist-evidence-details";
 import { CMP_AUDIT_CRITERIA } from "./cmp-audit-projection";
@@ -26,6 +27,49 @@ function fixture(): ShadowReportData {
     assessment: assessCmsSignals(signals, "2026-10-07T00:00:00.000Z", undefined, "v2"), pluginInventory: assessCmsPluginSignals(signals) } satisfies CmsSecurityProjection;
   return report;
 }
+
+test("privacy-policy wording distinguishes a signal from retained policy evidence on web and in exports", () => {
+  const report = fixture();
+  report.reviewFocus = "gdpr_eprivacy";
+  const notice = {
+    id: "privacy_notice_availability",
+    title: "Privacy notice link/surface discovered",
+    correctionSteps: [],
+    evidenceJson: {},
+  };
+  Object.assign(report.cmpAudit!.rows.find(row => row.id === "privacy_link")!, {
+    status: "Observed",
+    detail: "Public privacy-policy link or surface on the scanned page.",
+    sourceIds: [notice.id],
+  });
+  const unverified = "The scan recorded a privacy-policy signal. This check could not verify a link or page.";
+  const notConfirmed = "No privacy-policy surface was discovered or retained.";
+  const cases: { row: ShadowReportData["gdprTransparencyRows"][number]; summary: string }[] = [
+    { row: { ...notice, status: "Observed", summary: "Policy surface retained. 0 policy-text characters retained." }, summary: unverified },
+    { row: { ...notice, status: "Not confirmed", summary: notConfirmed }, summary: notConfirmed },
+    { row: { ...notice, status: "Observed", summary: "Privacy policy surface retained.", policyEvidence: {
+      capturedAt: "2026-11-29T08:00:00Z",
+      documentTitle: "Privacy policy",
+      sourceUrl: "https://example.com/privacy",
+      sections: [{ heading: "Privacy", excerpt: "Example retained privacy-policy text." }],
+    } }, summary: "The scan retained a privacy-policy URL and excerpt." },
+  ];
+  for (const { row, summary } of cases) {
+    report.gdprTransparencyRows = [row];
+    const before = structuredClone(report);
+    const { detailedEvidence } = buildDetailedEvidenceExport(report);
+    const policy = detailedEvidence.sections.find(section => section.id === "policy")?.rows.find(item => item.id === notice.id);
+    assert.equal(policy?.summary, summary);
+    assert.equal(policy?.status, row.status);
+    assert.equal(detailedEvidence.sections.find(section => section.id === "cmp")?.rows.find(item => item.id === "privacy_link")?.summary,
+      "The scan recorded a privacy-policy signal. See the policy evidence for details.");
+    const html = renderToStaticMarkup(<EvidenceDirectory report={report} />);
+    assert.ok(html.includes(summary));
+    assert.doesNotMatch(html, /A privacy-policy link or page was found\./);
+    assert.deepEqual(report, before);
+  }
+});
+
 test("report and focused exports retain the 13 CMP outcomes, comparisons and shared display wording", () => {
   const report = fixture(), before = structuredClone(report);
   const prepared = { ...report, ...buildDetailedEvidenceExport(report) };
