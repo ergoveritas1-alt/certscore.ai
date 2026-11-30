@@ -9,6 +9,12 @@ export const ONETRUST_IKEA_APPLICABILITY = {
   sdkSha256: "69d65ec22a3d484d852e795b79517d6757749efdec5c6842b4968a3333afd2c9",
   sdkBytes: 511534,
 } as const;
+const reviewedCookieBundleSdk = {
+  sdkUrl: "https://cdn.cookielaw.org/scripttemplates/202604.2.0/otBannerSdk.js",
+  sdkSha256: "54ea9e57fe5a72f2654b859fe2fa7883e7bbc2208ad317333a59d2a438ed829e",
+  sdkBytes: 568333,
+} as const;
+
 type CategoryRule = "always_or_inventory" | "inventory" | "inventory_without_services" | "conditional_always";
 /** Each reviewed source is registered atomically with its actual category rule.
  * New versions cannot silently inherit a default because a second table was missed. */
@@ -114,6 +120,16 @@ const reviewedSourceDefinitions: ReadonlyArray<{sdkUrl:string;sdkSha256:string;s
     "sdkSha256": "8334dddfc6e7e5838810a2e96eb7df90b737babc4a6331622827b3c3e534ab2f",
     "sdkBytes": 531687,
     "rule": "always_or_inventory"
+  },
+  {
+    ...reviewedCookieBundleSdk,
+    "rule": "always_or_inventory"
+  },
+  {
+    "sdkUrl": "https://cdn.cookielaw.org/scripttemplates/202310.1.0/otBannerSdk.js",
+    "sdkSha256": "73a06c573972e722098bc092e40704ba5cb155c01e567bd43c96ff1a804d1864",
+    "sdkBytes": 435849,
+    "rule": "inventory"
   }
 ];
 /** Public source proof contract remains URL/hash/size only. */
@@ -199,7 +215,62 @@ export const oneTrustSdkSourceSchema = z.object({
     (source.documentContinuity.documentSha256 === source.documentSha256 &&
       source.observedAtEpochMs <= source.documentContinuity.checkpointStartedAtEpochMs),
   "Native continuity must follow the original SDK proof and bind the same document.");
-export const oneTrustApplicabilityEvidenceSchema = z.object({
+export const ONETRUST_COOKIE_BUNDLE_POLICY = "onetrust_declared_cookie_bundle.v1" as const;
+export const oneTrustCookieProofVersion = {
+  [ONETRUST_IKEA_APPLICABILITY.policyVersion]: "onetrust_cookie_groups.v3-sdk-applicability",
+  [ONETRUST_EFFECTIVE_CATEGORY_POLICY]: "onetrust_cookie_groups.v4-effective-categories",
+  [ONETRUST_ACTIVE_CATEGORY_POLICY]: "onetrust_cookie_groups.v5-active-scope",
+  [ONETRUST_COOKIE_BUNDLE_POLICY]: "onetrust_cookie_groups.v6-declared-bundle",
+} as const;
+
+export function reviewedOneTrustCookieBundle(source: {sdkUrl:string;sdkSha256:string}) {
+  return source.sdkUrl === reviewedCookieBundleSdk.sdkUrl && source.sdkSha256 === reviewedCookieBundleSdk.sdkSha256;
+}
+
+type BundleGroup = {id:string;type:"BRANCH"|"COOKIE";status:string;parentId:string|null;
+  alwaysShowCategory:boolean;firstPartyCookies:number;hosts:number;generalVendors:number};
+function includedBundleCookie(g:BundleGroup) {
+  // populateGroups attaches a visible, non-IAB child with these inputs.
+  return g.alwaysShowCategory || g.firstPartyCookies>0 || g.hosts>0 || g.generalVendors>0;
+}
+export function oneTrustBundleReceiptGroups<T extends BundleGroup>(groups:T[]):T[] {
+  return groups.filter(g=>g.type==="BRANCH" || includedBundleCookie(g));
+}
+
+// This exact SDK retains the bundle ID and eligible children. The narrow
+// supported shape has a grouping-only BRANCH and populated required COOKIEs.
+export const oneTrustCookieBundleInputsSchema = z.object({
+  isIabEnabled:z.literal(false),vendorLevelOptOut:z.literal(false),useGoogleVendors:z.literal(false),
+  groups:z.array(oneTrustApplicabilityGroupSchema.omit({root:true}).extend({
+    type:z.enum(["COOKIE","BRANCH"]),parentId:id.nullable(),childIds:z.array(id).max(64),
+  }).strict()).min(3).max(64),
+}).strict().superRefine(({groups},ctx) => {
+  const branches=groups.filter(g=>g.type==="BRANCH");
+  const branch = branches[0];
+  const cookies = groups.filter(g=>g.type==="COOKIE");
+  // A required COOKIE may also group required COOKIE children. Its own cookie
+  // bit and every child bit still participate independently in the proof.
+  const topologyMatches = groups.every(group => {
+    const children = groups.filter(g=>g.parentId===group.id);
+    if (group.childIds.length && (group.childIds.length!==children.length ||
+        children.some(child=>!group.childIds.includes(child.id)))) return false;
+    if (group.parentId===null) return true;
+    const parent = groups.find(g=>g.id===group.parentId);
+    return group.type==="COOKIE" && parent?.parentId===null &&
+      (parent.type==="BRANCH" || (parent.status==="always active" && group.status==="always active"));
+  });
+  if (branches.length!==1 || !branch || branch.parentId!==null || branch.status==="always active" ||
+      branch.firstPartyCookies || branch.hosts || branch.generalVendors || branch.vendorServices ||
+      new Set(groups.map(g=>g.id)).size!==groups.length || !cookies.some(g=>g.parentId===branch.id) ||
+      !topologyMatches || groups.some(g=>!g.showInPopup || g.vendorServices!==0) ||
+      cookies.some(g=>g.parentId===branch.id ? g.status==="always active" :
+        (g.status!=="always active" || !includedBundleCookie(g))) ||
+      !cookies.some(g=>g.status==="always active") || !cookies.some(g=>g.parentId===branch.id && includedBundleCookie(g))) {
+    ctx.addIssue({code:z.ZodIssueCode.custom,message:"Expected a grouping-only branch and its complete declared COOKIE inventory."});
+  }
+});
+
+const applicabilityFields = z.object({
   policyVersion: z.enum([ONETRUST_IKEA_APPLICABILITY.policyVersion, ONETRUST_EFFECTIVE_CATEGORY_POLICY, ONETRUST_ACTIVE_CATEGORY_POLICY]),
   source: oneTrustSdkSourceSchema,
   scriptBinding: z.object({policyVersion:z.literal("onetrust_script_binding.v2-identical-elements"),matchingElements:z.number().int().min(2).max(8)}).strict().optional(),
@@ -207,7 +278,9 @@ export const oneTrustApplicabilityEvidenceSchema = z.object({
   configurationSha256: sha,
   baselineReadAtEpochMs: z.number().int().positive(),
   confirmationReadAtEpochMs: z.number().int().positive(),
-}).strict().superRefine((value,ctx) => {
+}).strict();
+
+const flatApplicability = applicabilityFields.superRefine((value,ctx) => {
   const effective=oneTrustEffectiveGroups(value.inputs.groups,value.source);
   if (value.scriptBinding && value.policyVersion !== ONETRUST_ACTIVE_CATEGORY_POLICY) ctx.addIssue({code:z.ZodIssueCode.custom,message:"Identical-element binding is restricted to the new proof version."});
   if (!oneTrustApplicabilityInputsSupported(value.inputs.groups,value.source)) {
@@ -226,13 +299,24 @@ export const oneTrustApplicabilityEvidenceSchema = z.object({
       value.source.sdkUrl !== ONETRUST_IKEA_APPLICABILITY.sdkUrl || value.source.sdkSha256 !== ONETRUST_IKEA_APPLICABILITY.sdkSha256)) {
     ctx.addIssue({code:z.ZodIssueCode.custom,message:"Historical IKEA applicability retains its exact document and source boundary."});
   }
+});
+
+const bundleApplicability = applicabilityFields.extend({
+  policyVersion:z.literal(ONETRUST_COOKIE_BUNDLE_POLICY),inputs:oneTrustCookieBundleInputsSchema,
+}).strict().refine(value=>reviewedOneTrustCookieBundle(value.source),"Bundle evidence requires its exact reviewed SDK.");
+
+export type OneTrustApplicabilityEvidence = z.output<typeof flatApplicability> | z.output<typeof bundleApplicability>;
+export const oneTrustApplicabilityEvidenceSchema: z.ZodType<OneTrustApplicabilityEvidence> = z.union([flatApplicability,bundleApplicability]).superRefine((value,ctx)=>{
   if (value.source.observedAtEpochMs > value.baselineReadAtEpochMs ||
     (value.source.documentContinuity && value.source.documentContinuity.verifiedAtEpochMs > value.baselineReadAtEpochMs) ||
     value.baselineReadAtEpochMs > value.confirmationReadAtEpochMs) {
     ctx.addIssue({code:z.ZodIssueCode.custom,message:"The served SDK must be verified before the same-document baseline and confirmation reads."});
   }
 });
-export type OneTrustApplicabilityEvidence = z.infer<typeof oneTrustApplicabilityEvidenceSchema>;
+export function verifiedOneTrustGroups(value:OneTrustApplicabilityEvidence) {
+  return value.policyVersion === ONETRUST_COOKIE_BUNDLE_POLICY ? oneTrustBundleReceiptGroups(value.inputs.groups) :
+    oneTrustEffectiveGroups(value.inputs.groups,value.source);
+}
 export type OneTrustSdkSource = z.infer<typeof oneTrustSdkSourceSchema>;
 
 export function validateOneTrustApplicabilityEnvelope(value: OneTrustApplicabilityEvidence | undefined,

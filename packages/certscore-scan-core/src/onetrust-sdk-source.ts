@@ -74,10 +74,10 @@ export function createOneTrustSdkSourceCapture(page: Page, digest: (bytes: Buffe
   const response = (res: Response) => {
     try {
       const req = res.request(), requestEpoch = requests.get(req);
-      const pin = ONETRUST_REVIEWED_SDKS.find(pin => pin.sdkUrl === req.url());
+      const candidates = ONETRUST_REVIEWED_SDKS.filter(pin => pin.sdkUrl === req.url());
       const capturedDocument = documentUrl(page);
-      if (!pin || !capturedDocument || disposed || attempted || requestCount !== 1 || requestEpoch !== epoch || !requestEpoch ||
-        res.status() !== 200 || res.fromServiceWorker() || res.url() !== pin.sdkUrl || req.redirectedFrom()) return;
+      if (!candidates.length || !capturedDocument || disposed || attempted || requestCount !== 1 || requestEpoch !== epoch || !requestEpoch ||
+        res.status() !== 200 || res.fromServiceWorker() || res.url() !== req.url() || req.redirectedFrom()) return;
       attempted = true;
       reason = "sdk_body_unavailable";
       // Reject oversized declared transfers before requesting the received body.
@@ -86,7 +86,13 @@ export function createOneTrustSdkSourceCapture(page: Page, digest: (bytes: Buffe
       reason = "sdk_body_pending";
       void res.body().then(bytes => {
         if (disposed || requestCount !== 1 || requestEpoch !== epoch || documentUrl(page) !== capturedDocument) return;
-        if (bytes.length !== pin.sdkBytes || digest(bytes) !== pin.sdkSha256) { reason = "sdk_body_mismatch"; return; }
+        // A CDN may reissue a versioned URL. Bind the received bytes to one
+        // explicitly reviewed revision while preserving older exact-byte pins.
+        const sameLength = candidates.filter(candidate => candidate.sdkBytes === bytes.length);
+        if (!sameLength.length) { reason = "sdk_body_mismatch"; return; }
+        const sha256 = digest(bytes);
+        const pin = sameLength.find(candidate => candidate.sdkSha256 === sha256);
+        if (!pin) { reason = "sdk_body_mismatch"; return; }
         reason = undefined;
         source = {sdkUrl:pin.sdkUrl,sdkSha256:pin.sdkSha256,sdkBytes:pin.sdkBytes,
           documentSha256:sha(capturedDocument),documentEpochSha256:sha(epoch),observedAtEpochMs:Date.now(),

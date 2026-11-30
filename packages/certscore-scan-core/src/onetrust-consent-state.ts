@@ -1,6 +1,6 @@
 import {receiptCaptureToken,retainReceiptCookies,retainReceiptConfiguration} from './consent-receipt-capture.js';
 import { createHash } from "node:crypto";
-import { oneTrustGroupEvidenceSchema, oneTrustApplicabilityInputsSchema, oneTrustLegacyApplicabilityInputsSchema, oneTrustEffectiveGroups, oneTrustApplicabilityInputsSupported, oneTrustApplicabilityReason, ONETRUST_ACTIVE_CATEGORY_POLICY, oneTrustInventoryOnlySource, ONETRUST_IKEA_APPLICABILITY, ONETRUST_EFFECTIVE_CATEGORY_POLICY, type OneTrustApplicabilityEvidence, type ConsentConfirmationReason } from "@certscore/contracts";
+import { oneTrustBundleReceiptGroups, oneTrustCookieProofVersion, ONETRUST_COOKIE_BUNDLE_POLICY, reviewedOneTrustCookieBundle, oneTrustCookieBundleInputsSchema, oneTrustGroupEvidenceSchema, oneTrustApplicabilityInputsSchema, oneTrustLegacyApplicabilityInputsSchema, oneTrustEffectiveGroups, oneTrustApplicabilityInputsSupported, oneTrustApplicabilityReason, ONETRUST_ACTIVE_CATEGORY_POLICY, oneTrustInventoryOnlySource, ONETRUST_IKEA_APPLICABILITY, ONETRUST_EFFECTIVE_CATEGORY_POLICY, type OneTrustApplicabilityEvidence, type ConsentConfirmationReason } from "@certscore/contracts";
 import type { BrowserContext, Frame, Page } from "playwright";
 import { matchesCanonicalCmpCookieName } from "./cmp-cookie-name.js";
 import type { SemanticState } from "./consent-action-semantic-state.js";
@@ -29,7 +29,7 @@ async function readConfiguration(scope: Page | Frame, diagnostic?: (reason: Cons
   const source = readOneTrustSdkSource(scope);
   const readAt = Date.now();
   if (!source) { const reason = readOneTrustSdkSourceDiagnostic(scope); if (reason) diagnostic?.(reason); }
-  const raw = await scope.evaluate(({sdkUrl,inventoryOnly}) => {
+  const raw = await scope.evaluate(({sdkUrl,inventoryOnly,allowCookieBundle}) => {
     const api = (window as unknown as { OneTrust?: { GetDomainData?: () => {Groups?:unknown; IsIABEnabled?:unknown; VendorLevelOptOut?:unknown; UseGoogleVendors?:unknown} } }).OneTrust;
     if (typeof api?.GetDomainData !== "function") return undefined;
     const data = api.GetDomainData(); // One existing read; no additional SDK call.
@@ -44,11 +44,15 @@ async function readConfiguration(scope: Page | Frame, diagnostic?: (reason: Cons
     if (sources.length === 0) return {declared, fallback: "script_element_missing" as const};
     if (sources.length > 8) return {declared, fallback: "script_multiple_elements" as const};
     if (sources.some(script=>script.src !== sdkUrl)) return {declared, fallback: "script_url_mismatch" as const};
+    const bundle = allowCookieBundle && groups.some(group=>group?.Type==="BRANCH");
     return { declared, matchingElements:sources.length, inputs: {
       isIabEnabled: data.IsIABEnabled, vendorLevelOptOut: data.VendorLevelOptOut, useGoogleVendors: data.UseGoogleVendors,
       groups: groups.map(group => ({id:group?.CustomGroupId,status:group?.Status,type:group?.Type,
+        ...(bundle ? {parentId:group?.Parent === "" || group?.Parent == null ? null : group.Parent,
+          childIds:group?.SubGroups == null ? [] : Array.isArray(group.SubGroups) && group.SubGroups.length<=64 ?
+            group.SubGroups.map((child: {CustomGroupId?:unknown} | null)=>child?.CustomGroupId) : null} : {
         root:(group?.Parent == null || group.Parent === "") &&
-          (group?.SubGroups == null || (Array.isArray(group.SubGroups) && group.SubGroups.length === 0)),
+          (group?.SubGroups == null || (Array.isArray(group.SubGroups) && group.SubGroups.length === 0))}),
         named:typeof group?.GroupName === "string" && group.GroupName.trim().length > 0,
         isIabPurpose:group?.IsIabPurpose,showInPopup:group?.ShowInPopup,alwaysShowCategory:inventoryOnly && typeof group?.AlwaysShowCategory !== "boolean" ? null : group?.AlwaysShowCategory,
         firstPartyCookies:Array.isArray(group?.FirstPartyCookies) && group.FirstPartyCookies.length <= 10000 ? group.FirstPartyCookies.length : -1,
@@ -56,7 +60,7 @@ async function readConfiguration(scope: Page | Frame, diagnostic?: (reason: Cons
         generalVendors:Array.isArray(group?.GeneralVendorsIds) && group.GeneralVendorsIds.length <= 10000 ? group.GeneralVendorsIds.length : group?.GeneralVendorsIds == null ? 0 : -1,
         vendorServices:Array.isArray(group?.VendorServices) && group.VendorServices.length <= 10000 ? group.VendorServices.length : group?.VendorServices == null ? 0 : -1})),
     }};
-  }, {sdkUrl:source?.sdkUrl,inventoryOnly:source ? oneTrustInventoryOnlySource(source) : false}).catch(() => { readFailed = true; return "invalid" as const; });
+  }, {sdkUrl:source?.sdkUrl,allowCookieBundle:!!source && reviewedOneTrustCookieBundle(source),inventoryOnly:source ? oneTrustInventoryOnlySource(source) : false}).catch(() => { readFailed = true; return "invalid" as const; });
   retainReceiptConfiguration(receiptToken,raw,source?.documentSha256);
   if (raw === undefined) { diagnostic?.("configuration_missing"); return raw; }
   if (raw === "invalid") { diagnostic?.(readFailed ? "configuration_unverifiable" : "configuration_malformed"); return raw; }
@@ -67,14 +71,28 @@ async function readConfiguration(scope: Page | Frame, diagnostic?: (reason: Cons
   const groups = declared.map((group) => ({ id: group.id as string, alwaysActive: group.status === "always active" }))
     .sort((a, b) => a.id.localeCompare(b.id));
   if (source && source === readOneTrustSdkSource(scope) && !Array.isArray(raw) && "inputs" in raw) {
+    const matchingElements = raw.matchingElements;
+    const scriptBinding = typeof matchingElements === "number" && matchingElements > 1 ?
+      {policyVersion:"onetrust_script_binding.v2-identical-elements" as const,matchingElements} : undefined;
+    if (reviewedOneTrustCookieBundle(source) && raw.inputs?.groups.some(g=>g.type==="BRANCH")) {
+      const parsed = oneTrustCookieBundleInputsSchema.safeParse(raw.inputs);
+      if (parsed.success) {
+        const inputs=parsed.data;
+        inputs.groups.sort((a,b)=>a.id.localeCompare(b.id));
+        for (const group of inputs.groups) group.childIds.sort();
+        const configurationHash=hash(JSON.stringify({source,inputs,scriptBinding}));
+        diagnostic?.("category_applicability_verified");
+        return {groups:oneTrustBundleReceiptGroups(inputs.groups).map(g=>({id:g.id,alwaysActive:g.status==="always active"})),
+          configurationHash,applicability:{policyVersion:ONETRUST_COOKIE_BUNDLE_POLICY,source,inputs,scriptBinding,
+            configurationSha256:configurationHash,baselineReadAtEpochMs:readAt,confirmationReadAtEpochMs:readAt}};
+      }
+    }
     const reason = oneTrustApplicabilityReason(raw.inputs,source);
     diagnostic?.(reason);
     const parsed = oneTrustLegacyApplicabilityInputsSchema.safeParse(raw.inputs);
     if (parsed.success && reason === "category_applicability_verified" && parsed.data.groups.length === declared.length &&
       parsed.data.groups.every(g => declared.some(d => d.id === g.id && d.status === g.status))) {
       parsed.data.groups.sort((a,b) => a.id.localeCompare(b.id));
-      const matchingElements = raw.matchingElements;
-      const scriptBinding = typeof matchingElements === "number" && matchingElements > 1 ? {policyVersion:"onetrust_script_binding.v2-identical-elements" as const,matchingElements} : undefined;
       const configurationHash = hash(JSON.stringify({source,inputs:parsed.data,...(scriptBinding?{scriptBinding}:{})}));
       const effective = oneTrustEffectiveGroups(parsed.data.groups,source).map(g => ({id:g.id,alwaysActive:g.status === "always active"}));
       const hasHiddenRequired = parsed.data.groups.some(g=>g.status === "always active" && !g.showInPopup);
@@ -175,7 +193,7 @@ export async function verifyOneTrustCookieDecision(context: BrowserContext, scop
     // V1 keeps its complete-baseline contract. V2 permits only a known subset
     // before the click. V3 derives its universe only from pinned same-session
     // SDK inputs; the fresh receipt must cover every effective group.
-    policyVersion: baseline.applicability ? baseline.applicability.policyVersion === ONETRUST_IKEA_APPLICABILITY.policyVersion ? "onetrust_cookie_groups.v3-sdk-applicability" : baseline.applicability.policyVersion === ONETRUST_ACTIVE_CATEGORY_POLICY ? "onetrust_cookie_groups.v5-active-scope" : "onetrust_cookie_groups.v4-effective-categories" : baseline.coverage === "partial" ? "onetrust_cookie_groups.v2" : "onetrust_cookie_groups.v1", cookieIdentitySha256: cookie.identityHash,
+    policyVersion: baseline.applicability ? oneTrustCookieProofVersion[baseline.applicability.policyVersion] : baseline.coverage === "partial" ? "onetrust_cookie_groups.v2" : "onetrust_cookie_groups.v1", cookieIdentitySha256: cookie.identityHash,
     beforeValueSha256: baseline.valueHash, afterValueSha256: hash(cookie.value),
     configurationSha256: baseline.configurationHash, baselineGroupIds: baseline.groupIds, configuredGroupIds: configuration.groups.map((group) => group.id), groups,
     ...(baseline.applicability && configuration.applicability ? {applicability:{...baseline.applicability,

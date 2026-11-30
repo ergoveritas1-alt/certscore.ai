@@ -314,3 +314,51 @@ test("interleaved commit source enables a fresh canonical decision without upgra
   assert.equal((await verifiedChangedOneTrustDecision({...input, oneTrustBaseline: fresh}))?.decision, "granted");
   assert.equal(JSON.stringify(early), retained); f.capture.dispose();
 });
+
+test("reviewed OneTrust bundle needs a fresh receipt for the exact receipt IDs and a consistent bundle flag", async () => {
+  const sdk = ONETRUST_REVIEWED_SDKS.find(s => s.sdkSha256 === "54ea9e57fe5a72f2654b859fe2fa7883e7bbc2208ad317333a59d2a438ed829e")!;
+  for (const mode of ["grant","deny","mixed","missing","extra","stale","changed","orphan","branch_inventory","wrong_build","cycle","optional_parent","missing_parent_bit","conflicting_bundle","omitted_empty_returned"]) {
+    const source = mode === "wrong_build" ? ONETRUST_REVIEWED_SDKS.find(s => s.sdkUrl===sdk.sdkUrl && s!==sdk)! : sdk;
+    const f = fixture(false,"https://example.org/",source);
+    try {
+      for (const leaf of f.data.Groups.slice(1)) Object.assign(leaf,{Parent:"bundle",Status:"active"});
+      for (const child of f.data.Groups.slice(1,3)) Object.assign(child,{Parent:"C0001",Status:"always active"});
+      if (mode==="cycle") Object.assign(f.data.Groups[0]!,{Parent:"C0002"});
+      if (mode==="optional_parent") f.data.Groups[0]!.Status="active";
+      for (const group of f.data.Groups) group.ShowInPopup=true;
+      f.data.Groups[2]!.FirstPartyCookies=[{}];
+      f.data.Groups[3]!.Hosts=[{}];
+      if (mode==="mixed") f.data.Groups[4]!.Hosts=[{}];
+      const branch = {...f.data.Groups[4]!,Hosts:[],CustomGroupId:"bundle",Parent:null,Type:"BRANCH"};
+      if (mode==="branch_inventory") branch.FirstPartyCookies=[{}];
+      if (mode==="orphan") Object.assign(f.data.Groups[3]!,{Parent:"unknown"});
+      f.data.Groups.push(branch);
+      const bits = (grant:boolean) => [...(mode==="mixed" ? [1,2,3,4,5] : [1,2,3,4]).map(i=>"C000"+i+":"+(i<=3 || grant ? "1":"0")),
+        "bundle:"+(grant ? "1":"0")];
+      f.cookie().value="groups="+bits(false).join(",")+"&receipt=before";
+      await f.receive();
+      const baseline=await captureOneTrustBaseline(f.context,f.scope);
+      assert.equal(baseline?.status,"verified",mode);
+      if (baseline?.status!=="verified") throw Error("missing baseline");
+      const groups=bits(mode!=="deny");
+      if (mode==="missing") groups.pop();
+      if (mode==="missing_parent_bit") groups.shift();
+      if (mode==="extra") groups.push("bundle:1");
+      if (mode==="mixed") { groups[3]="C0004:0"; groups[groups.length-1]="bundle:0"; }
+      if (mode==="conflicting_bundle") groups[groups.length-1]="bundle:0";
+      if (mode==="omitted_empty_returned") groups.push("C0005:1");
+      if (mode==="changed") f.data.Groups[3]!.Status="always active";
+      if (mode!=="stale") f.cookie().value="groups="+groups.join(",")+"&receipt=after";
+      const at=Date.now();
+      f.setWrites([{storageType:"cookie",name:"OptanonConsent",value:f.cookie().value,observedAtEpochMs:at,sequence:1}]);
+      const result=await verifiedChangedOneTrustDecision({context:f.context,scope:f.scope,cookieName:"OptanonConsent",actionAt:at,oneTrustBaseline:baseline});
+      const expected=mode==="grant"?"granted":mode==="deny"?"denied":mode==="mixed"?"mixed":undefined;
+      assert.equal(result?.decision,expected,mode);
+      if (result) {
+        assert.equal(result.oneTrustGroupEvidence?.policyVersion,"onetrust_cookie_groups.v6-declared-bundle");
+        assert.ok(oneTrustGroupEvidenceSchema.safeParse(result.oneTrustGroupEvidence).success);
+        assert.equal(oneTrustGroupEvidenceSchema.safeParse({...result.oneTrustGroupEvidence,policyVersion:"onetrust_cookie_groups.v4-effective-categories"}).success,false);
+      }
+    } finally { f.capture.dispose(); }
+  }
+});

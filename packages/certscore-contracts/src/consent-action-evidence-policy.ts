@@ -2,7 +2,7 @@ import {osanoReceiptEvidenceSchema,osanoReceiptDecision} from "./osano-consent-r
 import { complianzReceiptEvidenceSchema, complianzReceiptDecision } from "./complianz-consent-state";
 import { cookieYesLegacyReceiptEvidenceSchema, cookieYesLegacyReceiptDecision } from "./cookieyes-legacy-consent-state";
 import { z } from "zod";
-import { oneTrustApplicabilityEvidenceSchema, oneTrustEffectiveGroups } from "./onetrust-applicability";
+import { oneTrustApplicabilityEvidenceSchema, verifiedOneTrustGroups, ONETRUST_COOKIE_BUNDLE_POLICY, oneTrustCookieProofVersion } from "./onetrust-applicability";
 
 export const CONSENT_ACTION_CONFIRMATION_POLICY = "semantic_consent_registration.v2" as const;
 
@@ -18,7 +18,7 @@ export const CONSENT_ACTION_RETENTION_OVERFLOW_EVALUATION_LIMIT = 256;
 const oneTrustGroupId = z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/);
 const sha256 = z.string().regex(/^[a-f0-9]{64}$/);
 export const oneTrustGroupEvidenceSchema = z.object({
-  policyVersion: z.enum(["onetrust_cookie_groups.v1", "onetrust_cookie_groups.v2", "onetrust_cookie_groups.v3-sdk-applicability", "onetrust_cookie_groups.v4-effective-categories", "onetrust_cookie_groups.v5-active-scope"]),
+  policyVersion: z.enum(["onetrust_cookie_groups.v1", "onetrust_cookie_groups.v2", "onetrust_cookie_groups.v3-sdk-applicability", "onetrust_cookie_groups.v4-effective-categories", "onetrust_cookie_groups.v5-active-scope", "onetrust_cookie_groups.v6-declared-bundle"]),
   applicability: oneTrustApplicabilityEvidenceSchema.optional(),
   cookieIdentitySha256: sha256,
   beforeValueSha256: sha256,
@@ -28,10 +28,19 @@ export const oneTrustGroupEvidenceSchema = z.object({
   configuredGroupIds: z.array(oneTrustGroupId).min(1).max(64),
   groups: z.array(z.object({ id: oneTrustGroupId, alwaysActive: z.boolean(), consent: z.boolean() }).strict()).min(1).max(64),
 }).strict().superRefine((proof, context) => {
-  if (proof.policyVersion === "onetrust_cookie_groups.v3-sdk-applicability" || proof.policyVersion === "onetrust_cookie_groups.v4-effective-categories" || proof.policyVersion === "onetrust_cookie_groups.v5-active-scope") {
+  if (proof.policyVersion !== "onetrust_cookie_groups.v1" && proof.policyVersion !== "onetrust_cookie_groups.v2") {
     const applicability = proof.applicability;
-    const effective = applicability ? oneTrustEffectiveGroups(applicability.inputs.groups,applicability.source) : [];
-    if (!applicability || applicability.policyVersion !== (proof.policyVersion === "onetrust_cookie_groups.v3-sdk-applicability" ? "onetrust_ikea_applicability.v1" : proof.policyVersion === "onetrust_cookie_groups.v5-active-scope" ? "onetrust_effective_categories.v3-active-scope" : "onetrust_effective_categories.v2") || applicability.configurationSha256 !== proof.configurationSha256 ||
+    const effective = applicability ? verifiedOneTrustGroups(applicability) : [];
+    if (applicability?.policyVersion===ONETRUST_COOKIE_BUNDLE_POLICY) {
+      const bundle=applicability.inputs.groups.find(g=>g.type==="BRANCH");
+      const flags=new Map(proof.groups.map(g=>[g.id,g.consent]));
+      const children=applicability.inputs.groups.filter(g=>g.parentId===bundle?.id && effective.some(e=>e.id===g.id));
+      if (!bundle || !children.length || proof.baselineGroupIds.length!==effective.length ||
+          flags.get(bundle.id)!==children.every(g=>flags.get(g.id)===true)) {
+        context.addIssue({code:z.ZodIssueCode.custom,message:"Bundle flag must agree with all applicable children under a complete baseline."});
+      }
+    }
+    if (!applicability || oneTrustCookieProofVersion[applicability.policyVersion] !== proof.policyVersion || applicability.configurationSha256 !== proof.configurationSha256 ||
       effective.length !== proof.configuredGroupIds.length ||
       effective.some(g => !proof.configuredGroupIds.includes(g.id)) ||
       proof.groups.some(g => (effective.find(e => e.id === g.id)?.status === "always active") !== g.alwaysActive)) {

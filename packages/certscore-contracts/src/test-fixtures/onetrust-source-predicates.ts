@@ -387,5 +387,55 @@ export const reviewedOneTrustPredicates = [
         "IAB2V2_STACK"
       ]
     }
+  },
+  {
+    "version": "202604.2.0",
+    "sdkSha256": "54ea9e57fe5a72f2654b859fe2fa7883e7bbc2208ad317333a59d2a438ed829e",
+    "sdkBytes": 568333,
+    "methods": {
+      "isValidConsentNoticeGroup": "function(e,t){var o,n,r,i,s,a;return!!e.ShowInPopup&&(o=this.isGroupHasCookies(e),s=i=r=n=!1,null!=(a=e)&&a.Parent||(e.SubGroups.length&&(n=e.SubGroups.some(function(e){return e.GroupName&&e.ShowInPopup&&e.FirstPartyCookies.length}),r=e.SubGroups.some(function(e){return e.GroupName&&e.ShowInPopup&&(e.Hosts.length||e.GeneralVendorsIds&&e.GeneralVendorsIds.length)}),i=e.SubGroups.some(function(e){return e.GroupName&&e.AlwaysShowCategory}),!t||e.FirstPartyCookies.length&&e.Hosts.length||(s=!e.SubGroups.some(function(e){return-1===Dt.indexOf(e.Type)}))),a=e.SubGroups.some(function(e){return-1<Dt.indexOf(e.Type)}),(-1<Dt.indexOf(e.Type)||a)&&(e.ShowVendorList=!0),(e.Hosts.length||r||n)&&(e.ShowHostList=!0)),this.isValidGroup(o,e,n,r,s,i))}",
+      "isValidGroup": "function(e,t,o,n,r,i){var s=p.showVendorService&&t.VendorServices&&t.VendorServices.length;return!!t.AlwaysShowCategory||e||-1<Dt.indexOf(t.Type)||o||n||i||r||s}",
+      "isGroupHasCookies": "function(e){return e.FirstPartyCookies.length||e.Hosts.length||e.GeneralVendorsIds&&e.GeneralVendorsIds.length||e.VendorServices&&e.VendorServices.length}",
+      "shouldShowGroupWithNoTrackingTech": null
+    },
+    "iabTypeArrays": {
+      "Dt": [
+        "IAB2_PURPOSE",
+        "IAB2_STACK",
+        "IAB2_FEATURE",
+        "IAB2_SPL_PURPOSE",
+        "IAB2_SPL_FEATURE",
+        "IAB2V2_PURPOSE",
+        "IAB2V2_SPL_PURPOSE",
+        "IAB2V2_FEATURE",
+        "IAB2V2_SPL_FEATURE",
+        "IAB2V2_STACK"
+      ]
+    }
+  },
+  {
+    "version": "202310.1.0",
+    "sdkSha256": "73a06c573972e722098bc092e40704ba5cb155c01e567bd43c96ff1a804d1864",
+    "sdkBytes": 435849,
+    "methods": {
+      "isValidConsentNoticeGroup": "function(e,t){var o,n,r,i,s;return!!e.ShowInPopup&&(o=this.isGroupHasCookies(e),i=r=n=!1,null!=(s=e)&&s.Parent||(e.SubGroups.length&&(n=e.SubGroups.some(function(e){return e.GroupName&&e.ShowInPopup&&e.FirstPartyCookies.length}),r=e.SubGroups.some(function(e){return e.GroupName&&e.ShowInPopup&&(e.Hosts.length||e.GeneralVendorsIds&&e.GeneralVendorsIds.length)}),!t||e.FirstPartyCookies.length&&e.Hosts.length||(i=!e.SubGroups.some(function(e){return-1===Ot.indexOf(e.Type)}))),s=e.SubGroups.some(function(e){return-1<Ot.indexOf(e.Type)}),(-1<Ot.indexOf(e.Type)||s)&&(e.ShowVendorList=!0),(e.Hosts.length||r||n)&&(e.ShowHostList=!0)),this.isValidGroup(o,e,n,r,i))}",
+      "isValidGroup": "function(e,t,o,n,r){return e||-1<Ot.indexOf(t.Type)||o||n||r}",
+      "isGroupHasCookies": "function(e){return e.FirstPartyCookies.length||e.Hosts.length||e.GeneralVendorsIds&&e.GeneralVendorsIds.length||e.VendorServices&&e.VendorServices.length}",
+      "shouldShowGroupWithNoTrackingTech": null
+    },
+    "iabTypeArrays": {
+      "Ot": [
+        "IAB2_PURPOSE",
+        "IAB2_STACK",
+        "IAB2_FEATURE",
+        "IAB2_SPL_PURPOSE",
+        "IAB2_SPL_FEATURE",
+        "IAB2V2_PURPOSE",
+        "IAB2V2_SPL_PURPOSE",
+        "IAB2V2_FEATURE",
+        "IAB2V2_SPL_FEATURE",
+        "IAB2V2_STACK"
+      ]
+    }
   }
 ] as const;
