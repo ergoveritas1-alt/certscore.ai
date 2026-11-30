@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
 import test, { before } from "node:test";
-import { CALIFORNIA_TRANSPORT_FINDING_ID, consentControlAssessmentSchema, transportSecurityObservationSchema,
+import { CALIFORNIA_TRANSPORT_FINDING_ID, consentControlAssessmentSchema, policySurfaceObservationSchema, transportSecurityObservationSchema,
   type CanonicalEvidenceBundle } from "@certscore/contracts";
 import { CANONICAL_VENDOR_RESOLVER_VERSION } from "@certscore/vendor-resolver";
 import { SCAN_NO_GO_REASON_CODES, SCAN_NO_GO_REASON_PRESENTATIONS } from "@website-signal-risk-scanner/shared";
@@ -2994,6 +2994,37 @@ test("dedupePolicySurfaces canonicalizes locale aliases and separates cookie pre
       }
     ]
   );
+});
+
+test("cookie policy reports preserve an observed footer link's discovery source", async () => {
+  const { buildMaterializedLocalV2Detail } = await loadLocalV2DagReport();
+  const { gpcRuntimeFixture } = await import("../../../../packages/certscore-contracts/src/test-fixtures/gpc-runtime");
+  const record = makeScanRecord();
+  const bundle = gpcRuntimeFixture({ enabled: false, url: "https://caltech.edu/" }) as CanonicalEvidenceBundle;
+  const url = "https://caltech.edu/cookies";
+  for (const [discoveryMethod, linkObservationState, directlyLinkedFromScannedPage, expectedGuessedOnly] of [
+    ["footer_link", "observed", true, false],
+    ["footer_link", "candidate", false, true],
+    ["guessed_common_path", "not_observed", false, true],
+  ] as const) {
+    const detail = buildMaterializedLocalV2Detail(record, {
+      ...bundle,
+      scanId: record.scan.id,
+      policySurfaceObservations: [policySurfaceObservationSchema.parse({
+        observationId: "cookie-document", surfaceType: "cookie_policy", url, normalizedUrl: url,
+        discoveryMethod, linkObservationState, directlyLinkedFromScannedPage,
+        status: "fetched", documentFetchState: "fetched", documentEvaluationState: "usable",
+        documentRole: "policy_document", documentRoleReasonCodes: ["substantive_cookie_policy_body_retained"],
+        targetRelationship: "target_controller", title: "Cookie Policy", confidence: 0.95,
+        textExcerpt: "We use session cookies to remember your preferences and analytics cookies to measure site usage. Session cookies expire when the browser closes. You can manage optional cookies in your browser settings.",
+      })],
+    });
+    const report = buildCanonicalGdprEprivacyShadowProjection(detail);
+    const finding = report.unifiedFindings.find(row => row.unifiedFindingId === "cookie_policy_present");
+    assert.ok(finding?.evidence);
+    assert.equal(finding.evidence.flags?.includes("guessed_only") ?? false, expectedGuessedOnly, `${discoveryMethod}: ${linkObservationState}`);
+    assert.ok(finding.evidence.sourceUrls?.includes(url));
+  }
 });
 
 test("dedupePolicySurfaces rejects IMOU 404 evidence and preserves typed semantic policy fragments", async () => {

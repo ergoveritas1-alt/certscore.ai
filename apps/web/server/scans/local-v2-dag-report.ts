@@ -6817,6 +6817,12 @@ export function buildMaterializedLocalV2Detail(
         .filter((row): row is NonNullable<typeof row> => Boolean(row))
         .map(({ pageUrl, surface, aliasUrls }) => ({
           bestCandidateUrl: pageUrl ?? surface.normalizedUrl ?? surface.url,
+          ...(surface.surfaceType === "cookie_policy" &&
+            surface.discoveryMethod === "footer_link" &&
+            surface.linkObservationState === "observed" &&
+            surface.directlyLinkedFromScannedPage === true
+            ? { bestDiscoverySource: "footer_link" }
+            : {}),
           pageType: surface.surfaceType,
           successfulUrl: pageUrl ?? surface.normalizedUrl ?? surface.url,
           aliasUrls,
