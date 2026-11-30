@@ -55,7 +55,7 @@ export default function PrivacyPage() {
           {CERTSCORE_PRIVACY_POLICY_SECTIONS.map((section) => (
             <section
               key={section.title}
-              id={section.title.includes("Cookies, Analytics") ? "cookies-analytics" : undefined}
+              id={section.title.includes("Cookies And Analytics") ? "cookies-analytics" : undefined}
               className="scroll-mt-6 space-y-2"
             >
               <h2 className="text-2xl font-semibold tracking-tight text-slate-900">{section.title}</h2>

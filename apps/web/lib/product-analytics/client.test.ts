@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { trackProductEvent } from "./client";
-import { ANALYTICS_CONSENT_STORAGE_KEY } from "../analytics/consent";
+import { KLARO_CONSENT_STORAGE_KEY } from "../analytics/consent-shared";
 
 test("public request confirmation never creates browser identity regardless of consent", () => {
   const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
@@ -12,7 +12,7 @@ test("public request confirmation never creates browser identity regardless of c
       let body: Record<string, unknown> | undefined;
       const forbiddenStorage = () => { throw new Error("Public page confirmation must not access tracking storage"); };
       Object.defineProperty(globalThis, "window", { configurable: true, value: {
-        localStorage: { getItem: (key: string) => key === ANALYTICS_CONSENT_STORAGE_KEY ? choice : forbiddenStorage(), setItem: forbiddenStorage },
+        localStorage: { getItem: (key: string) => key === KLARO_CONSENT_STORAGE_KEY ? (choice === null ? null : JSON.stringify({ "google-analytics": choice === "granted" })) : forbiddenStorage(), setItem: forbiddenStorage },
         sessionStorage: { getItem: forbiddenStorage, setItem: forbiddenStorage },
         location: { pathname: "/developers", search: "?utm_source=test" }, innerWidth: 1200,
       } });
@@ -38,7 +38,7 @@ test("declined analytics still delivers scan IDs for authenticated app activity 
   const requests: Array<{ body: Record<string, unknown>; headers: Record<string, string> }> = [];
   let writes = 0;
   Object.defineProperty(globalThis, "window", { configurable: true, value: {
-    localStorage: { getItem: (key: string) => key === ANALYTICS_CONSENT_STORAGE_KEY ? "denied" : null, setItem: () => { writes++; } },
+    localStorage: { getItem: (key: string) => key === KLARO_CONSENT_STORAGE_KEY ? JSON.stringify({ "google-analytics": false }) : null, setItem: () => { writes++; } },
     location: { pathname: `/app/scans/${scanId}`, search: "?utm_source=secret" }, innerWidth: 1200,
   } });
   Object.defineProperty(globalThis, "navigator", { configurable: true, value: { language: "de" } });
@@ -102,7 +102,7 @@ test("authenticated proof confirmation uses existing retry transport without cre
   let payload: Record<string,unknown> | undefined;
   const forbidden = () => { throw new Error("Tracking storage accessed"); };
   Object.defineProperty(globalThis,"window",{configurable:true,value:{
-    localStorage:{getItem:(key:string)=>key===ANALYTICS_CONSENT_STORAGE_KEY?"granted":forbidden(),setItem:forbidden},
+    localStorage:{getItem:(key:string)=>key===KLARO_CONSENT_STORAGE_KEY?JSON.stringify({ "google-analytics": true }):forbidden(),setItem:forbidden},
     sessionStorage:{getItem:forbidden,setItem:forbidden},location:{pathname:"/app",search:"?secret=value"},innerWidth:1200,
   }});
   Object.defineProperty(globalThis,"navigator",{configurable:true,value:{language:"en"}});

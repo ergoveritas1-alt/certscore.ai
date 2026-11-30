@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { trackAcceptedScan, trackCompletedScan, trackFullSiteCompletion } from "./scan-conversions";
 import { consumeScanCompletion, rememberScanSubmission, SCAN_CONVERSION_STORAGE_KEY, SCAN_CONVERSION_TTL_MS } from "./scan-conversion-state";
-import { ANALYTICS_CONSENT_STORAGE_KEY, saveAnalyticsConsent } from "./consent";
+import { applyAnalyticsConsent } from "./consent";
+import { KLARO_CONSENT_STORAGE_KEY } from "./consent-shared";
 import { CAMPAIGN_SESSION_KEY } from "../attribution/campaign-attribution";
 import { AUTHENTIC_SAMPLE_REPORT_SCAN_ID } from "../marketing/sample-report";
 import { extractScanIdFromPath } from "../product-analytics/contract";
@@ -20,11 +21,12 @@ async function browser(choice: "granted" | "denied" | null, run: (ctx: { locatio
   const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
   const originalFetch = globalThis.fetch;
   const local = memory(), session = memory(), ga: unknown[] = [], events: Record<string, unknown>[] = [];
-  if (choice) local.setItem(ANALYTICS_CONSENT_STORAGE_KEY, choice);
+  if (choice) local.setItem(KLARO_CONSENT_STORAGE_KEY, JSON.stringify({ "google-analytics": choice === "granted" }));
   session.setItem(CAMPAIGN_SESSION_KEY, JSON.stringify({ attribution: { utm_source: "test" }, expiresAt: Date.now() + 60000 }));
   const location = { pathname: "/solutions/cookie-consent-scanner", search: "?utm_source=test" };
   Object.defineProperty(globalThis, "window", { configurable: true, value: {
     localStorage: local, sessionStorage: session, location, innerWidth: 1000, dataLayer: ga,
+    certscoreAnalyticsConsent: choice ?? undefined,
     setTimeout: (fn: () => void) => setTimeout(fn, 0), clearTimeout,
     dispatchEvent: () => true,
   } });
@@ -91,9 +93,9 @@ test("opt-out suppresses conversion identity and revocation removes pending jour
   });
   await browser("granted", async ({ location, events, session }) => {
     await submit(a);
-    saveAnalyticsConsent("denied");
+    applyAnalyticsConsent("denied");
     assert.equal(session.getItem(SCAN_CONVERSION_STORAGE_KEY), null);
-    saveAnalyticsConsent("granted");
+    applyAnalyticsConsent("granted");
     location.pathname = `/scan/${a}`; trackCompletedScan(a, "example.com");
     assert.equal(events.length, 1);
   });

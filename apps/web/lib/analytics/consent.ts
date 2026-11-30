@@ -2,84 +2,63 @@
 
 import { clearCampaignAttribution } from "../attribution/campaign-attribution";
 import { SCAN_CONVERSION_STORAGE_KEY } from "./scan-conversion-state";
-
 import {
   ANALYTICS_CONSENT_CHANGE_EVENT,
-  ANALYTICS_CONSENT_STORAGE_KEY,
-  type AnalyticsConsentChoice,
-  getGoogleConsentModeState
+  GOOGLE_ANALYTICS_SERVICE,
+  KLARO_CONSENT_STORAGE_KEY,
+  PILOT_REDDIT_CONSENT_KEY,
+  isAnalyticsBlocked,
+  type AnalyticsConsentChoice
 } from "./consent-shared";
 
-export { ANALYTICS_CONSENT_CHANGE_EVENT, ANALYTICS_CONSENT_STORAGE_KEY, type AnalyticsConsentChoice, getGoogleConsentModeState };
+export { ANALYTICS_CONSENT_CHANGE_EVENT, type AnalyticsConsentChoice } from "./consent-shared";
 
 declare global {
   interface Window {
     certscoreAnalyticsConsent?: AnalyticsConsentChoice;
-    certscoreLoadAnalytics?: () => void;
-    certscoreLoadGoogleTag?: () => void;
-    certscoreLoadUmami?: () => void;
     dataLayer?: unknown[];
     gtag?: (...args: unknown[]) => void;
   }
 }
 
-export function getStoredAnalyticsConsent(): AnalyticsConsentChoice | null {
-  if (typeof window === "undefined") {
-    return null;
-  }
-
+export function parseKlaroAnalyticsChoice(raw: string | null): AnalyticsConsentChoice | null {
+  if (!raw) return null;
   try {
-    const value = window.localStorage.getItem(ANALYTICS_CONSENT_STORAGE_KEY);
-    return value === "granted" || value === "denied" ? value : null;
+    const value = JSON.parse(decodeURIComponent(raw))?.[GOOGLE_ANALYTICS_SERVICE];
+    return value === true ? "granted" : value === false ? "denied" : null;
   } catch {
     return null;
   }
+}
+
+export function getStoredAnalyticsConsent(): AnalyticsConsentChoice | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return parseKlaroAnalyticsChoice(window.localStorage.getItem(KLARO_CONSENT_STORAGE_KEY));
+  } catch {
+    return null;
+  }
+}
+
+export function isAnalyticsBlockedInBrowser() {
+  return isAnalyticsBlocked(window.location.pathname, (window.navigator as Navigator & { globalPrivacyControl?: boolean })?.globalPrivacyControl === true);
 }
 
 export function hasAnalyticsConsent() {
-  if (typeof window === "undefined") {
-    return false;
-  }
-
-  if (window.location.pathname === "/black-friday/activate" || (window.location.pathname.startsWith("/black-friday") && (navigator as Navigator & {globalPrivacyControl?:boolean}).globalPrivacyControl)) return false;
-  return window.certscoreAnalyticsConsent === "granted" || getStoredAnalyticsConsent() === "granted";
+  return typeof window !== "undefined" && window.certscoreAnalyticsConsent === "granted" && !isAnalyticsBlockedInBrowser();
 }
 
-export function applyGoogleConsentMode(choice: AnalyticsConsentChoice) {
-  if (typeof window === "undefined") {
-    return;
-  }
-
-  window.dataLayer = window.dataLayer ?? [];
-  window.dataLayer.push(["consent", "update", getGoogleConsentModeState(choice)]);
+export function applyAnalyticsConsent(choice: AnalyticsConsentChoice, options?: { cleanup?: boolean; explicit?: boolean }) {
+  const previous = window.certscoreAnalyticsConsent;
   window.certscoreAnalyticsConsent = choice;
-}
 
-export function saveAnalyticsConsent(choice: AnalyticsConsentChoice) {
-  if (typeof window === "undefined") {
-    return;
-  }
-
-  try {
-    window.localStorage.setItem(ANALYTICS_CONSENT_STORAGE_KEY, choice);
-  } catch {
-    // Ignore storage failures; runtime consent state still applies for this page.
-  }
-
-  applyGoogleConsentMode(choice);
-
-  if (choice === "granted") {
-    if (window.certscoreLoadAnalytics) {
-      window.certscoreLoadAnalytics();
-    } else {
-      window.certscoreLoadGoogleTag?.();
-      window.certscoreLoadUmami?.();
-    }
-  } else {
+  if (options?.cleanup ?? (choice === "denied")) {
     clearCampaignAttribution();
-    window.certscoreUmamiEventQueue = [];
-    try { window.sessionStorage.removeItem(SCAN_CONVERSION_STORAGE_KEY); } catch { /* Best-effort opt-out cleanup. */ }
+    try { window.localStorage.removeItem(PILOT_REDDIT_CONSENT_KEY); } catch { /* Storage may be unavailable. */ }
+    try { window.sessionStorage.removeItem(SCAN_CONVERSION_STORAGE_KEY); } catch { /* Storage may be unavailable. */ }
   }
 
-  window.dispatchEvent(new CustomEvent(ANALYTICS_CONSENT_CHANGE_EVENT, { detail: { choice } }));
+  if (previous !== choice || options?.explicit) {
+    window.dispatchEvent(new CustomEvent(ANALYTICS_CONSENT_CHANGE_EVENT, { detail: { choice, explicit: options?.explicit === true } }));
+  }
 }

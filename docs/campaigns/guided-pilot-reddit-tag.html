@@ -1,0 +1,24 @@
+<script>
+(function (w, d) {
+  var pixelId = "{{Pilot Reddit Pixel ID}}";
+  if (!/^[A-Za-z0-9_]+$/.test(pixelId) || w.rdt ||
+      !w.certscoreCanRunPilotRedditTag || !w.certscoreCanRunPilotRedditTag()) return;
+
+  var pixel = w.rdt = function () {
+    if (pixel.sendEvent) pixel.sendEvent.apply(pixel, arguments);
+    else pixel.callQueue.push(arguments);
+  };
+  pixel.callQueue = [];
+
+  var script = d.createElement("script");
+  script.async = true;
+  script.referrerPolicy = "no-referrer";
+  script.src = "https://www.redditstatic.com/ads/pixel.js?pixel_id=" + encodeURIComponent(pixelId);
+  script.onload = function () {
+    if (!w.certscoreCanRunPilotRedditTag()) return;
+    pixel("init", pixelId);
+    pixel("track", "Lead");
+  };
+  d.head.appendChild(script);
+})(window, document);
+</script>

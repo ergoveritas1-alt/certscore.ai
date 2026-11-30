@@ -1,22 +1,17 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
-import Script from "next/script";
 import type { ReactNode } from "react";
 import "./globals.css";
+import "../public/vendor/klaro/0.7.22/klaro.min.css";
+import "../components/analytics/klaro-consent.css";
 import "../components/scans/runtime-evidence-graph.css";
 import { AnalyticsConsentBanner } from "../components/analytics/analytics-consent-banner";
 import { DataLayerClickTracker } from "../components/analytics/data-layer-events";
 import { ProductAnalyticsTracker } from "../components/analytics/product-analytics-tracker";
-import { buildConsentBootstrapScript } from "../lib/analytics/consent-bootstrap";
 import { CORE_MARKETING_SUPPORT_EMAIL } from "../lib/marketing/core-positioning";
 import { SITE_NAME, SITE_ORGANIZATION_ID, SITE_URL, SITE_WEBSITE_ID } from "../lib/seo";
 import { getCertScoreSocialProfileUrls } from "../lib/social";
 
-const GOOGLE_TAG_ID = process.env.NODE_ENV === "production" ? "G-B6TQVX35ZB" : "";
-const UMAMI_SCRIPT_URL = "https://cloud.umami.is/script.js";
-const UMAMI_WEBSITE_ID = process.env.NODE_ENV === "production"
-  ? "8638201f-1970-4229-9239-95a23a0bdb1c"
-  : "";
 const googleSiteVerification = process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION?.trim();
 const bingSiteVerification = process.env.NEXT_PUBLIC_BING_SITE_VERIFICATION?.trim();
 
@@ -88,13 +83,6 @@ export default function RootLayout({ children }: RootLayoutProps) {
   return (
     <html lang="en" suppressHydrationWarning>
       <body>
-        <Script id="certscore-consent-bootstrap" strategy="beforeInteractive">
-          {buildConsentBootstrapScript(GOOGLE_TAG_ID, {
-            domains: ["certscore.ai", "www.certscore.ai"],
-            scriptUrl: UMAMI_SCRIPT_URL,
-            websiteId: UMAMI_WEBSITE_ID
-          })}
-        </Script>
         <Suspense fallback={null}><DataLayerClickTracker /></Suspense>
         <ProductAnalyticsTracker />
         <AnalyticsConsentBanner />

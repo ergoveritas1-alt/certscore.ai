@@ -2,6 +2,7 @@
 
 import { getContentContext } from "./content-context";
 import { hasAnalyticsConsent } from "./consent";
+import { googleAnalyticsPagePath } from "./consent-bootstrap";
 import { getStoredCampaignAttribution, type CampaignAttribution } from "../attribution/campaign-attribution";
 
 export type CtaLocation = "header" | "homepage" | "footer" | "unknown";
@@ -46,17 +47,6 @@ type CertScoreDataLayerNavigationEvent = CampaignAttributedDataLayerEvent & {
   eventTimeout?: number;
 };
 
-declare global {
-  interface Window {
-    dataLayer?: unknown[];
-    gtag?: (...args: unknown[]) => void;
-    umami?: {
-      track: (eventName: string, data?: Record<string, unknown>) => unknown;
-    };
-    certscoreUmamiEventQueue?: UmamiEvent[];
-  }
-}
-
 const pushedEventKeys = new Set<string>();
 
 function withCampaignAttribution(event: CertScoreDataLayerEvent): CampaignAttributedDataLayerEvent {
@@ -74,81 +64,18 @@ function pushGoogleAnalyticsEvent(event: CampaignAttributedDataLayerEvent, event
     return;
   }
 
-  const { event: eventName, campaign_attribution, ...parameters } = event;
+  const { event: eventName, campaign_attribution, ...properties } = event;
+  const parameters: Record<string, unknown> = properties;
+  // These caller-supplied destinations are useful locally and may contain private URLs.
+  delete parameters.url;
+  delete parameters.target;
+  if (typeof parameters.page_path === "string") parameters.page_path = googleAnalyticsPagePath(parameters.page_path);
   window.gtag("event", eventName, {
     ...parameters,
     ...campaign_attribution,
     ...(eventCallback ? { event_callback: eventCallback } : {}),
     ...(eventTimeout ? { event_timeout: eventTimeout } : {})
   });
-}
-
-type UmamiEvent = {
-  eventName: CertScoreDataLayerEvent["event"];
-  properties?: Record<string, string>;
-};
-
-export function toUmamiEvent(event: CertScoreDataLayerEvent): UmamiEvent {
-  switch (event.event) {
-    case "contact_clicked":
-    case "sign_in_clicked":
-      return { eventName: event.event, properties: { cta_location: event.cta_location } };
-    case "guide_cta_clicked":
-      return { eventName: event.event, properties: { page_type: event.page_type, cta_type: event.cta_type } };
-    case "report_cta_clicked":
-      return { eventName: event.event, properties: { cta_type: event.cta_type } };
-    case "pricing_cta_clicked":
-      return { eventName: event.event, properties: { cta_type: event.cta_type } };
-    case "gpt_cta_clicked":
-      return { eventName: event.event, properties: { location: event.location } };
-    case "lead_form_submit_attempted":
-      return { eventName: event.event, properties: { form_type: event.form_type } };
-    case "scan_started":
-      return {
-        eventName: event.event,
-        properties: {
-          scan_source: event.scan_source,
-          scan_target_type: event.scan_target_type,
-          scan_status: event.scan_status
-        }
-      };
-    case "scan_completed":
-      return {
-        eventName: event.event,
-        properties: { scan_source: event.scan_source, scan_status: event.scan_status }
-      };
-    case "registration_completed":
-      return { eventName: event.event, properties: { auth_method: event.auth_method } };
-    case "first_scan_completed":
-    case "second_distinct_domain_scanned":
-      return { eventName: event.event, properties: { scan_source: event.scan_source } };
-    case "mcp_light_action":
-      return { eventName: event.event, properties: { action: event.action } };
-    case "pricing_viewed":
-    case "sample_report_viewed":
-    case "hero_book_demo_clicked":
-    case "hero_sample_report_clicked":
-    case "campaign_landing_page_viewed":
-      return { eventName: event.event };
-  }
-}
-
-function pushUmamiEvent(event: CertScoreDataLayerEvent) {
-  if (typeof window === "undefined") {
-    return;
-  }
-
-  const context = event.content_id ? { page_type: event.page_type!, content_id: event.content_id, cta_location: event.cta_location! }
-    : event.event === "scan_started" ? getContentContext(window.location?.pathname ?? "") : undefined;
-  const umamiEvent = toUmamiEvent(event);
-  if (context) umamiEvent.properties = { ...umamiEvent.properties, ...context };
-  if (typeof window.umami?.track === "function") {
-    window.umami.track(umamiEvent.eventName, umamiEvent.properties);
-    return;
-  }
-
-  window.certscoreUmamiEventQueue = window.certscoreUmamiEventQueue ?? [];
-  window.certscoreUmamiEventQueue.push(umamiEvent);
 }
 
 export function pushDataLayerEvent(event: CertScoreDataLayerEvent) {
@@ -160,7 +87,6 @@ export function pushDataLayerEvent(event: CertScoreDataLayerEvent) {
     return;
   }
 
-  pushUmamiEvent(event);
   window.dataLayer = window.dataLayer ?? [];
   const attributedEvent = withCampaignAttribution(event);
   window.dataLayer.push(attributedEvent);
@@ -176,7 +102,6 @@ export function pushDataLayerEventBeforeNavigation(event: CertScoreDataLayerEven
     return Promise.resolve();
   }
 
-  pushUmamiEvent(event);
   return new Promise<void>((resolve) => {
     let didResolve = false;
     const finish = () => {

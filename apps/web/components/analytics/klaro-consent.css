@@ -1,0 +1,140 @@
+#certscore-klaro .cookie-notice:not(.cookie-modal-notice) {
+  --notice-gutter: clamp(10px, 2vw, 14px);
+  --control-height: 34px;
+  box-sizing: border-box;
+  inset-inline: 12px;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  width: auto;
+  max-width: 520px;
+  margin-inline: auto;
+  border: 1px solid var(--notice-border, #d0dbe4);
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 4px 18px rgb(15 42 66 / 7%);
+}
+
+#certscore-klaro .cookie-notice .cn-body {
+  padding: 0;
+  font-family: system-ui, sans-serif;
+}
+
+#certscore-klaro .cookie-notice #id-cookie-title {
+  margin: 0;
+  padding: 9px var(--notice-gutter) 0;
+  color: var(--notice-title, #203e59);
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -.015em;
+}
+
+#certscore-klaro .cookie-notice .cn-body p {
+  margin: 2px var(--notice-gutter) 7px;
+  color: var(--notice-text, #516375);
+  font-size: .84375rem;
+  line-height: 1.45;
+}
+
+#certscore-klaro .cookie-notice a {
+  color: var(--notice-link, #285775);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+#certscore-klaro .cookie-notice .cn-ok {
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+  margin: 0;
+  padding: 4px var(--notice-gutter);
+  border-top: 1px solid var(--notice-divider, #d8e3ec);
+  border-radius: 0 0 11px 11px;
+  background: var(--notice-actions, #f5f8fb);
+}
+
+#certscore-klaro .cookie-notice .cn-ok .cn-learn-more {
+  display: inline-flex;
+  align-items: center;
+  flex-grow: 0;
+  min-height: var(--control-height);
+  margin: 0;
+  font-size: .84375rem;
+  font-weight: 600;
+}
+
+#certscore-klaro .cookie-notice .cn-ok .cn-buttons {
+  display: flex;
+  width: auto;
+  gap: 6px;
+  margin: 0;
+}
+
+#certscore-klaro .cookie-notice .cn-buttons .cm-btn {
+  flex: 1;
+  min-height: var(--control-height);
+  min-inline-size: 76px;
+  width: auto;
+  margin: 0;
+  padding: 5px 9px;
+  border: 1px solid var(--notice-button-border, #849bad);
+  border-radius: 7px;
+  background: var(--choice-fill, var(--notice-accept-fill, #dbe7f3));
+  color: var(--notice-button-text, #284964);
+  font: 600 .8125rem/1.3 system-ui, sans-serif;
+  white-space: nowrap;
+}
+
+#certscore-klaro .cm-footer-buttons :is(.cm-btn-accept-all, .cm-btn-decline) {
+  background: var(--choice-fill, var(--notice-accept-fill, #dbe7f3));
+  color: var(--notice-button-text, #284964);
+}
+
+#certscore-klaro .cn-decline {
+  --choice-fill: #e1e6eb;
+  --choice-hover: #cfd7df;
+}
+
+#certscore-klaro .cookie-notice .cn-buttons .cm-btn:hover,
+#certscore-klaro .cm-footer-buttons :is(.cm-btn-accept-all, .cm-btn-decline):hover {
+  border-color: var(--notice-hover-border, #526d84);
+  background: var(--choice-hover, var(--notice-hover, #cbddee));
+}
+
+#certscore-klaro :where(a, button):focus-visible {
+  outline: 2px solid #235f85;
+  outline-offset: 3px;
+}
+
+@media (any-pointer: coarse) {
+  #certscore-klaro .cookie-notice:not(.cookie-modal-notice) {
+    --control-height: 44px;
+  }
+}
+
+@media (max-width: 319px) {
+  #certscore-klaro .cookie-notice .cn-ok {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+    padding-block: 0 8px;
+  }
+
+  #certscore-klaro .cookie-notice .cn-ok .cn-learn-more {
+    align-self: flex-start;
+  }
+}
+
+@media (min-width: 661px) {
+  #certscore-klaro .cookie-notice:not(.cookie-modal-notice) {
+    bottom: 20px;
+  }
+}
+
+#certscore-campaign-consent #certscore-klaro .cookie-notice:not(.cookie-modal-notice) {
+  position: relative;
+  inset: auto;
+  z-index: auto;
+  width: 100%;
+  max-width: none;
+  margin: 1rem 0 0;
+}

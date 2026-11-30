@@ -43,7 +43,7 @@ test("event ingestion confirms persistence and exposes storage failure", async (
 test("optional analytics opt-out keeps bounded event delivery but removes client identity", async () => {
   const client = await readFile(new URL("apps/web/lib/product-analytics/client.ts", root), "utf8");
   assert.doesNotMatch(client, /choice === "denied"[^\n]+return/);
-  assert.match(client, /privacyBounded = input\.anonymousAggregate \|\| choice === "denied"/);
+  assert.match(client, /privacyBounded = [^\n]*input\.anonymousAggregate \|\| choice === "denied"/);
   assert.match(client, /"x-certscore-analytics-consent": choice === "denied" \? "denied"/);
   assert.match(client, /attempt < 2/);
   assert.match(client, /operational event ingestion failed/);

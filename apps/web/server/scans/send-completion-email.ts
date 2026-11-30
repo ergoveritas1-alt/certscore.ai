@@ -45,6 +45,7 @@ export async function sendScanCompletionEmail(
       : "your website";
     const content = buildScanCompletionEmail({
       summary: report.summary,
+      priorities: report.score?.priorityReview,
       domain,
       reportUrl: reportUrl.toString(),
     });

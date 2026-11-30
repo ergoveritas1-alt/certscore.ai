@@ -128,11 +128,12 @@ export function ProductAnalyticsTracker() {
       trackProductEvent({ eventName: "client_error", category: "reliability", feature: "unhandled_promise", outcome: "failure" });
     }
     function onConsent(event: Event) {
-      const choice = (event as CustomEvent<{ choice?: string }>).detail?.choice;
+      const { choice, explicit } = (event as CustomEvent<{ choice?: string; explicit?: boolean }>).detail ?? {};
       if (choice === "denied") {
         clearProductAnalyticsIdentity();
-        trackProductEvent({ eventName: "analytics_opted_out", category: "preference", feature: "analytics", outcome: "opted_out", anonymousAggregate: true });
       }
+      if (!explicit) return;
+      if (choice === "denied") trackProductEvent({ eventName: "analytics_opted_out", category: "preference", feature: "analytics", outcome: "opted_out", anonymousAggregate: true });
       if (choice === "granted") trackProductEvent({ eventName: "analytics_opted_in", category: "preference", feature: "analytics", outcome: "opted_in" });
     }
     window.addEventListener("error", onError);

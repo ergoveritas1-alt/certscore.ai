@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test, { beforeEach } from "node:test";
-import { buildConsentBootstrapScript } from "./consent-bootstrap";
-import { ANALYTICS_CONSENT_STORAGE_KEY, saveAnalyticsConsent } from "./consent";
+import { applyAnalyticsConsent } from "./consent";
+import { PILOT_REDDIT_CONSENT_KEY } from "./consent-shared";
 import {
   pushDataLayerEvent,
   pushDataLayerEventBeforeNavigation,
@@ -12,15 +12,13 @@ import { CAMPAIGN_SESSION_KEY } from "../attribution/campaign-attribution";
 type MockWindow = {
   location?: { pathname: string };
   certscoreAnalyticsConsent?: "granted" | "denied";
-  certscoreLoadAnalytics?: () => void;
-  certscoreLoadGoogleTag?: () => void;
-  certscoreUmamiEventQueue?: Array<{ eventName: string; properties: Record<string, unknown> }>;
   dataLayer?: unknown[];
   dispatchEvent: (event: Event) => boolean;
   gtag?: (...args: unknown[]) => void;
   localStorage: {
     getItem: (key: string) => string | null;
     setItem: (key: string, value: string) => void;
+    removeItem?: (key: string) => void;
   };
   sessionStorage?: MockWindow["localStorage"];
   setTimeout: typeof setTimeout;
@@ -31,13 +29,15 @@ const storage = new Map<string, string>();
 
 function installWindow(overrides: Partial<MockWindow> = {}) {
   const mockWindow: MockWindow = {
+    location: { pathname: "/" },
     dataLayer: [],
     dispatchEvent: () => true,
     localStorage: {
       getItem: (key: string) => storage.get(key) ?? null,
       setItem: (key: string, value: string) => {
         storage.set(key, value);
-      }
+      },
+      removeItem: key => { storage.delete(key); }
     },
     setTimeout,
     clearTimeout,
@@ -278,65 +278,24 @@ test("pre-navigation scan events still dispatch when consent is granted", async 
   await pending;
 });
 
-test("saved analytics consent applies consent mode, loads analytics only when granted, and clears denied queues", () => {
-  let loadCount = 0;
+test("analytics choice changes update app state and notify listeners", () => {
+  const choices: Array<{ choice: string; explicit: boolean }> = [];
   const mockWindow = installWindow({
     certscoreAnalyticsConsent: "denied",
-    dataLayer: [],
-    certscoreUmamiEventQueue: [{ eventName: "queued", properties: {} }],
-    certscoreLoadAnalytics: () => {
-      loadCount += 1;
+    dispatchEvent(event) {
+      choices.push((event as CustomEvent).detail);
+      return true;
     }
   });
-
-  saveAnalyticsConsent("denied");
-
-  assert.equal(storage.get(ANALYTICS_CONSENT_STORAGE_KEY), "denied");
-  assert.equal(loadCount, 0);
-  assert.deepEqual(mockWindow.certscoreUmamiEventQueue, []);
-  assert.deepEqual(mockWindow.dataLayer?.at(-1), [
-    "consent",
-    "update",
-    {
-      ad_personalization: "denied",
-      ad_storage: "denied",
-      ad_user_data: "denied",
-      analytics_storage: "denied"
-    }
-  ]);
-
-  saveAnalyticsConsent("granted");
-
-  assert.equal(storage.get(ANALYTICS_CONSENT_STORAGE_KEY), "granted");
-  assert.equal(loadCount, 1);
-  assert.deepEqual(mockWindow.dataLayer?.at(-1), [
-    "consent",
-    "update",
-    {
-      ad_personalization: "granted",
-      ad_storage: "granted",
-      ad_user_data: "granted",
-      analytics_storage: "granted"
-    }
-  ]);
+  applyAnalyticsConsent("granted");
+  applyAnalyticsConsent("granted");
+  applyAnalyticsConsent("denied");
+  applyAnalyticsConsent("denied", { explicit: true });
+  assert.equal(mockWindow.certscoreAnalyticsConsent, "denied");
+  assert.deepEqual(choices, [{ choice: "granted", explicit: false }, { choice: "denied", explicit: false }, { choice: "denied", explicit: true }]);
 });
 
-test("bootstrap defaults Google consent mode to denied before reading saved consent", () => {
-  const script = buildConsentBootstrapScript("G-TEST");
-
-  assert.match(script, /gtag\('consent', 'default'/);
-  assert.match(script, /gtag\/js\?id/);
-  assert.match(script, /certscoreLoadGoogleTag/);
-  assert.doesNotMatch(script, /certscoreLoadGtm/);
-  assert.match(script, /"analytics_storage":"denied"/);
-  assert.match(script, /"ad_storage":"denied"/);
-  assert.match(script, /"ad_user_data":"denied"/);
-  assert.match(script, /"ad_personalization":"denied"/);
-  assert.match(script, /storedChoice === 'granted'/);
-  assert.doesNotMatch(script, /ns\.html/);
-});
-
- test("GA campaign parameters are flat and consent-gated once events are not consumed early", () => {
+test("GA campaign parameters are flat and consent-gated once events are not consumed early", () => {
   const calls: unknown[][] = [];
   const w = installWindow({ certscoreAnalyticsConsent: "denied", gtag: (...args) => { calls.push(args); } });
   pushDataLayerEventOnce("consent-transition-test", {event:"registration_completed",auth_method:"password"});
@@ -347,4 +306,12 @@ test("bootstrap defaults Google consent mode to denied before reading saved cons
   pushDataLayerEventOnce("consent-transition-test", {event:"registration_completed",auth_method:"password"});
   assert.equal(calls.length,1);
   assert.deepEqual(calls[0], ["event","registration_completed",{auth_method:"password",utm_source:"linkedin",utm_campaign:"session_replay_2026"}]);
+});
+
+test("rejecting analytics clears pilot advertising permission before a later analytics-only grant", () => {
+  installWindow();
+  storage.set(PILOT_REDDIT_CONSENT_KEY, "granted");
+  applyAnalyticsConsent("denied");
+  applyAnalyticsConsent("granted");
+  assert.equal(storage.has(PILOT_REDDIT_CONSENT_KEY), false);
 });

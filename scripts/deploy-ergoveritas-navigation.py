@@ -1,13 +1,19 @@
 """Publish static crawl navigation and scanner-only robots policy via AWS.
 Dry run by default; --apply publishes with ETag guards and saves prior objects.
+Use --homepage-only to publish just the homepage navigation.
 """
+import argparse
 import hashlib
 import json
 from pathlib import Path
 import re
 import subprocess
-import sys
 from datetime import datetime, timezone
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--apply', action='store_true')
+parser.add_argument('--homepage-only', action='store_true')
+args = parser.parse_args()
 
 ROOT = Path(__file__).resolve().parents[1]
 BUCKET = 'ergoveritas-com-static-199536052647'
@@ -25,7 +31,12 @@ assert any(o['DomainName'] == f'{BUCKET}.s3.{REGION}.amazonaws.com' for o in ori
 source = ROOT / 'infra/aws/ergoveritas-navigation'
 documents = []
 fixture_keys = {f'{p.stem}/index.html': p for p in (source / 'forms').glob('*.html')}
-for key in ['index.html', '.well-known/certscore-canary/index.html', 'robots.txt', 'sample_09_03_26_01.html', *fixture_keys]:
+keys = ['index.html']
+paths = ['/', '/index.html']
+if not args.homepage_only:
+    keys += ['.well-known/certscore-canary/index.html', 'robots.txt', 'sample_09_03_26_01.html', *fixture_keys]
+    paths += ['/.well-known/certscore-canary/index.html', '/robots.txt', '/sample_09_03_26_01.html', '/form-inventory-*']
+for key in keys:
     stem = key.replace('/', '_')
     before = OUT / (stem + '.before')
     try:
@@ -56,8 +67,8 @@ for key in ['index.html', '.well-known/certscore-canary/index.html', 'robots.txt
     after.write_text(changed)
     documents.append((key, head, original, changed, after))
 print(json.dumps({'backups': str(OUT), 'changed': [d[0] for d in documents if d[2] != d[3]]}), flush=True)
-if '--apply' not in sys.argv:
-    sys.exit(0)
+if not args.apply:
+    raise SystemExit(0)
 for key, head, original, changed, after in documents:
     if original == changed:
         continue
@@ -67,7 +78,7 @@ for key, head, original, changed, after in documents:
         '--metadata', 'source-sha256=' + hashlib.sha256(after.read_bytes()).hexdigest(),
         *(['--if-match', head['ETag']] if head.get('ETag') else ['--if-none-match', '*']))
 invalidation = aws('cloudfront', 'create-invalidation', '--distribution-id', DISTRIBUTION,
-                   '--paths', '/', '/index.html', '/.well-known/certscore-canary/index.html', '/robots.txt', '/sample_09_03_26_01.html', '/form-inventory-*')['Invalidation']['Id']
+                   '--paths', *paths)['Invalidation']['Id']
 print(json.dumps({'invalidation': invalidation}), flush=True)
 subprocess.run(['aws', 'cloudfront', 'wait', 'invalidation-completed', '--distribution-id', DISTRIBUTION, '--id', invalidation], check=True)
-print('Navigation and robots policy published.', flush=True)
+print('Homepage navigation published.' if args.homepage_only else 'Navigation and robots policy published.', flush=True)

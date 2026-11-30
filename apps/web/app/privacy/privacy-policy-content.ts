@@ -47,14 +47,14 @@ export const CERTSCORE_PRIVACY_POLICY_SECTIONS = [
     body: [
       "Legal basis for processing personal data: CertScore.ai relies on performance of a contract when processing is needed to create or manage an account, authenticate a user, provide requested scans and reports, administer a paid plan, or respond to service requests.",
       "CertScore.ai relies on legitimate interests to secure the service, prevent fraud and abuse, maintain reliability, diagnose errors, provide customer support, and improve the service, where those interests are not overridden by the rights and interests of affected individuals.",
-      "CertScore.ai relies on consent for optional analytics and session-insight tools where consent is requested, and on legal obligations when processing or retaining records is required by applicable law. Consent may be withdrawn through Cookie preferences without affecting processing that occurred before withdrawal."
+      "CertScore.ai relies on consent for optional Google Analytics and on legal obligations when processing or retaining records is required by applicable law. Consent may be withdrawn through Cookie preferences without affecting processing that occurred before withdrawal."
     ]
   },
   {
     title: "7. Third-Party Service Providers And Recipients",
     body: [
       "Recipients of personal data may include third-party infrastructure and service providers that receive or process information on our behalf. These recipient and provider categories include cloud hosting, PostgreSQL-compatible database hosting, S3-compatible object storage, job processing, email delivery, payment and subscription processing, authentication, analytics, security, and operational monitoring.",
-      "Current provider examples include AWS for hosting and infrastructure, Stripe for payment and subscription processing, Gmail SMTP where applicable for email delivery, Google Analytics for optional website analytics, and Microsoft Clarity for optional session-insight analysis. Provider use may vary by feature, account state, and operational configuration.",
+      "Current provider examples include AWS for hosting and infrastructure, Stripe for payment and subscription processing, Gmail SMTP where applicable for email delivery, and Google Analytics for optional website analytics. Provider use may vary by feature, account state, and operational configuration.",
       "These providers process data to operate, secure, troubleshoot, measure, bill for, or support the CertScore.ai service. CertScore.ai does not describe service-provider access alone as a sale of personal information."
     ]
   },
@@ -65,10 +65,10 @@ export const CERTSCORE_PRIVACY_POLICY_SECTIONS = [
     ]
   },
   {
-    title: "9. Cookies, Analytics, And Session-Insight Tools",
+    title: "9. Cookies And Analytics",
     body: [
       "CertScore.ai uses cookies and similar technologies to operate the service, maintain sessions, remember preferences, protect accounts, and understand usage.",
-      "Optional analytics and session-insight tools, including Google Analytics and Microsoft Clarity, are intended to run only after analytics consent is allowed. Microsoft Clarity is configured with masking intended to avoid intentionally collecting sensitive form inputs or private report content.",
+      "CertScore.ai uses Klaro to record your optional analytics choice in your browser. If you allow Google Analytics, it uses first-party cookies to measure page visits and selected interactions. Google Analytics advertising and personalization settings stay off.",
       "Users can reject optional analytics from the consent surface and can review, change, or withdraw analytics consent from the Cookie preferences link in the site footer."
     ]
   },

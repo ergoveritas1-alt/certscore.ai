@@ -1,77 +1,62 @@
-import type { FullSiteReportResponse } from "./full-site-report";
+import type { FullSiteReportPreview } from "./full-site-report";
+
+function quantity(count: number, label: string) {
+  return `${count.toLocaleString("en-US")} ${label}${count === 1 ? "" : "s"}`;
+}
+
+function escapeHtml(value: string) {
+  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+}
 
 export function buildScanCompletionEmail(input: {
-  summary: FullSiteReportResponse["summary"];
+  summary: FullSiteReportPreview["summary"];
+  priorities?: ReadonlyArray<Pick<NonNullable<FullSiteReportPreview["score"]>["priorityReview"][number], "title" | "status">>;
   domain: string;
   reportUrl: string;
 }) {
-  const { state, counts, totals, excludedByReason = {} } = input.summary;
-  const robotsExcluded = excludedByReason.robots_disallowed ?? 0;
-  const robotsStopped = state.stopReason?.startsWith("robots_") ?? false;
-  const exclusionLabels: Array<[string, string]> = [
-    ["section_trap_limit", "section safety limit"],
-    ["query_variant_limit", "query variant limit"],
-    ["outside_validated_hostname_scope", "out-of-scope hosts"],
-    ["non_page_download", "non-page files"],
-    ["robots_disallowed", "robots.txt"],
-    ["malformed_path", "malformed links"],
-  ];
-  const described = exclusionLabels.reduce(
-    (sum, [reason]) => sum + (excludedByReason[reason] ?? 0),
-    0,
-  );
-  const excludedDetails = [
-    ...exclusionLabels.flatMap(([reason, label]) =>
-      excludedByReason[reason] ? [`${excludedByReason[reason]} ${label}`] : [],
-    ),
-    ...(counts.excluded > described ? [`${counts.excluded - described} other`] : []),
-  ];
-  const limited =
-    state.status !== "completed" ||
-    counts.partial > 0 ||
-    counts.blockedFailed > 0 ||
-    counts.excluded > 0 ||
-    state.stopReason === "sitemap_discovery_limited" ||
-    robotsStopped;
-  const elapsed = state.completedAt
-    ? Math.max(
-        0,
-        Math.round(
-          (Date.parse(state.completedAt) - Date.parse(state.startedAt)) / 1000,
-        ),
-      )
-    : null;
-  return {
-    subject: `Your CertScore.ai scan ${limited ? "finished with limited coverage" : "is complete"}`,
-    text: [
-      `Your scan of ${input.domain} ${limited ? "finished with limited coverage" : "is complete"}.`,
-      "",
-      "Scan summary:",
-      `• Page visits: ${counts.completed} complete, ${counts.partial} partial; ${counts.blockedFailed} blocked or failed.`,
-      `• Distinct services observed: ${totals.services}.`,
-      `• Distinct cookies observed: ${totals.cookies}.`,
-      `• Request events observed: ${totals.requestEvents}.`,
-      ...(elapsed === null
-        ? []
-        : [`• Total elapsed time: ${elapsed} seconds.`]),
-      "",
-      ...(state.robotsRestriction && (robotsExcluded > 0 || robotsStopped)
-        ? [state.robotsRestriction, ""]
-        : []),
-      ...(state.stopReason === "sitemap_discovery_limited"
-        ? ["Sitemap discovery was limited; some pages may not have been found.", ""]
-        : []),
-      ...(counts.excluded
-        ? [
-            `${counts.excluded} discovered links were excluded or left unvisited${excludedDetails.length ? `: ${excludedDetails.join(", ")}` : ""}.`,
-            "",
-          ]
-        : []),
-      "Counts combine independent page visits. Missing or unvisited pages are not evidence of absence. The report score combines the homepage audit with eligible evidence from scanned pages; other page-level assessments may remain unassessed.",
-      "",
-      `View your report: ${input.reportUrl}`,
-      "",
-      "CertScore.ai",
-    ].join("\n"),
-  };
+  const { state, counts, totals } = input.summary;
+  const visits = counts.completed + counts.partial;
+  const subject = `Your CertScore.ai report for ${input.domain} is ready`;
+  const summary: string[] = [];
+  if (visits > 0) {
+    const activity = [
+      totals.services && quantity(totals.services, "distinct service"),
+      totals.cookies && quantity(totals.cookies, "distinct cookie"),
+      totals.requestEvents && quantity(totals.requestEvents, "network request"),
+    ].filter((item): item is string => typeof item === "string");
+    summary.push(activity.length
+      ? `Across ${quantity(visits, "page visit")}, CertScore.ai recorded ${new Intl.ListFormat("en-US").format(activity)}.`
+      : `The scan included ${quantity(visits, "page visit")}. The report shows the results for each visit.`);
+    if (totals.requestEvents > 0 && !totals.services && !totals.cookies) {
+      summary.push("No cookies or named services appeared in the scan inventory for those visits.");
+    }
+    if (totals.additionalServices) {
+      summary.push(`Of the services observed, ${totals.additionalServices} appeared only on pages beyond the homepage during this scan.`);
+    }
+  } else {
+    summary.push("The scan ended before it could record page activity.");
+    if (state.stopReason?.startsWith("robots_") && state.robotsRestriction) summary.push(state.robotsRestriction);
+  }
+
+  const priorities = (input.priorities ?? []).slice(0, 2).map(item => `${item.title} (${item.status})`);
+  const nextStep = priorities.length
+    ? "Open the report to see the evidence behind each item and plan your team’s next steps."
+    : visits > 0 ? "Open the report to see what was recorded on each page." : "Open the report to review the scan details.";
+  const overview = summary.join(" ");
+  const text = [
+    subject, "", "Executive summary", overview, "",
+    ...(priorities.length ? ["Where to focus", ...priorities.map(item => `• ${item}`), ""] : []),
+    nextStep, "", "View site report", input.reportUrl, "", "CertScore.ai",
+  ].join("\n");
+  const html = `<!doctype html><html lang="en"><body style="margin:0;padding:24px 16px;background:#f5f8fa;color:#193047;font:16px/1.55 Arial,sans-serif">
+<div style="max-width:560px;margin:0 auto;padding:24px;background:#fff;border:1px solid #d5dfe8;border-radius:10px">
+<p style="margin:0 0 16px;color:#355a70;font-weight:bold">CertScore.ai</p>
+<h1 style="margin:0 0 20px;font-size:24px;line-height:1.25">Site report for ${escapeHtml(input.domain)}</h1>
+<h2 style="margin:0;font-size:17px">Executive summary</h2>
+<p style="margin:4px 0 18px">${escapeHtml(overview)}</p>
+${priorities.length ? `<h2 style="margin:0;font-size:17px">Where to focus</h2><ul style="margin:4px 0 18px;padding-left:22px">${priorities.map(item => `<li>${escapeHtml(item)}</li>`).join("")}</ul>` : ""}
+<p style="margin:0 0 16px">${escapeHtml(nextStep)}</p>
+<a href="${escapeHtml(input.reportUrl)}" style="display:inline-block;background:#254b68;color:#fff;padding:9px 16px;border-radius:6px;font-weight:bold;text-decoration:none">View site report</a>
+</div></body></html>`;
+  return { subject, text, html };
 }
