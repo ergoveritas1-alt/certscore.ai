@@ -33,3 +33,24 @@ export function verifiedPolicyDocumentUrls(
   });
   return [...new Set(urls)];
 }
+
+export function projectPolicySurfaceStatus(
+  verifiedUrls: readonly string[],
+  linkObserved?: boolean,
+  coverage?: "complete" | "limited" | "unavailable",
+) {
+  if (verifiedUrls.length > 0) return { label: `${verifiedUrls.length} found`, detail: null };
+  if (linkObserved) {
+    return {
+      label: "Policy link detected",
+      detail: "The scan detected a policy link but did not retain a verified policy URL.",
+    };
+  }
+  if (coverage === "complete") {
+    return { label: "0 found", detail: "No verified policy URL was retained within the scanned scope." };
+  }
+  if (coverage === "limited") {
+    return { label: "Coverage limited", detail: "Policy discovery or document retrieval was incomplete; no verified policy URL was retained." };
+  }
+  return { label: "Unavailable", detail: "Policy-surface coverage was unavailable for this scan." };
+}

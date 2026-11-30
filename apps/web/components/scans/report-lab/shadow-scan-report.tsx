@@ -1,3 +1,4 @@
+import { projectPolicySurfaceStatus } from "../../../lib/scans/verified-policy-document-urls";
 import { AdTechRequestDetails } from "../adtech-request-details";
 import { projectAdTechRequestDetails } from "../../../lib/scans/adtech-request-details";
 import { formatReportSeconds, formatReportSecondsRange, formatRetainedReportTiming } from "../../../lib/scans/report-time";
@@ -468,15 +469,9 @@ export function SignalSnapshot({ report, siteOverview = false }: { report: Shado
       : "No consent-platform identity was retained in the completed scan context.";
   const privacyUrls = report.verifiedPolicyDocumentUrls ??
     [...new Set(report.gdprTransparencyRows.flatMap((row) => row.policyEvidence?.sourceUrl ? [row.policyEvidence.sourceUrl] : []))];
-  const policySurfaceSummary = privacyUrls.length > 0
-    ? `${privacyUrls.length} found`
-    : report.policySurfaceLinkObserved
-      ? "Link found"
-    : report.policySurfaceCoverage === "limited"
-      ? "Coverage limited"
-      : report.policySurfaceCoverage === "complete"
-        ? "0 found"
-        : "Unavailable";
+  const policySurfaceStatus = projectPolicySurfaceStatus(
+    privacyUrls, report.policySurfaceLinkObserved, report.policySurfaceCoverage,
+  );
   const observedTransportRows = report.transportRows.filter((row) => row.status === "Observed").length;
   // Native disclosures can be toggled before hydration. Preserve the browser-owned open state.
   const signalRowClass = "group/signal border-b border-zinc-200 py-2";
@@ -522,18 +517,12 @@ export function SignalSnapshot({ report, siteOverview = false }: { report: Shado
         <details suppressHydrationWarning className={signalRowClass}>
           <summary className={signalSummaryClass}>
             <span className="text-xs font-medium text-zinc-500">Policy surfaces</span>
-            <span className={signalSnapshotValueClass}><span>{policySurfaceSummary}</span><DisclosureChevron className="text-zinc-400 group-open/signal:rotate-180" /></span>
+            <span className={signalSnapshotValueClass}><span>{policySurfaceStatus.label}</span><DisclosureChevron className="text-zinc-400 group-open/signal:rotate-180" /></span>
           </summary>
           <ul className={`${monoClass} mt-3 space-y-2 break-all text-[0.68rem] leading-5 text-zinc-600`}>
             {privacyUrls.length > 0 ? privacyUrls.map((url) => <li key={url}>{url}</li>) : (
               <li>
-                {report.policySurfaceCoverage === "limited"
-                  ? report.policySurfaceLinkObserved
-                    ? "Policy destination found; the policy document could not be captured and verified."
-                    : "Policy discovery or document retrieval was incomplete; no verified policy URL was retained."
-                  : report.policySurfaceCoverage === "complete"
-                    ? "No public policy URL was observed with complete policy-surface coverage."
-                    : "Policy-surface coverage was unavailable for this scan."}
+                {policySurfaceStatus.detail}
               </li>
             )}
           </ul>

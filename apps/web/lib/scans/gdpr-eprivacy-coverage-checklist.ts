@@ -3527,6 +3527,41 @@ function canonicalizeGdprTransparencyChecklistItem(
   });
 }
 
+/** The cookie-disclosure row can carry an older aggregate vendor hint. When the
+ * canonical storage and tracking rows explicitly contradict it, use those rows
+ * to determine whether the missing disclosure belongs among the findings. */
+export function reconcileCookieNoticeAvailability(
+  rows: GdprEprivacyCoverageChecklistItem[],
+): GdprEprivacyCoverageChecklistItem[] {
+  const cookieNotice = rows.find(row => row.id === "cookie_notice_policy_availability");
+  if (cookieNotice?.status !== "Gap observed" ||
+    cookieNotice.criticalEvidence.retainedEvidence.preConsentRuntimeEvidence !== true) return rows;
+
+  const storage = rows.find(row => row.id === "pre_consent_cookies_storage");
+  const tracking = rows.find(row => row.id === "pre_consent_third_party_tracking");
+  const assessment = getRecordValue(storage?.criticalEvidence.retainedEvidence.preConsentStorageAssessment);
+  if (storage?.status !== "Not observed" || assessment?.aggregateObservedCount !== 0 ||
+    assessment.reconciliationStatus !== "reconciled" || tracking?.status !== "Not observed") return rows;
+
+  const limitation = "No cookie disclosure surface was retained. The scan retained no pre-consent cookies or browser storage, and no request met the pre-consent tracking threshold.";
+  return rows.map(row => row === cookieNotice ? buildChecklistItem({
+    id: row.id,
+    label: row.label,
+    explanation: row.explanation,
+    evidenceRefs: row.evidenceRefs,
+    limitation,
+    status: "Not observed",
+    criticalEvidence: {
+      ...row.criticalEvidence,
+      statusBasis: limitation,
+      retainedEvidence: {
+        ...row.criticalEvidence.retainedEvidence,
+        preConsentRuntimeEvidence: false,
+      },
+    },
+  }) : row);
+}
+
 export function deriveGdprEprivacyCoverageChecklist(
   input: GdprEprivacyCoverageChecklistInput
 ): GdprEprivacyCoverageChecklistItem[] {
@@ -3751,7 +3786,7 @@ export function deriveGdprEprivacyCoverageChecklist(
     });
   });
 
-  return collapseSessionReplayDiagnosticRows(rows
+  return reconcileCookieNoticeAvailability(collapseSessionReplayDiagnosticRows(rows
     .map((item) => applyVisualNoGoUiControlGuard(item, visualNoGoObserved))
     .map((item) => visualNoGoObserved && item.status === "Not observed" &&
       !item.id.startsWith("transport_security_") &&
@@ -3759,5 +3794,5 @@ export function deriveGdprEprivacyCoverageChecklist(
       ? addDeducibilityDemotion(item, "Not testable", "The normal public page was not reached; this absence cannot be evaluated from the retained scan context.", "scan_quality_no_go_page_dependent_absence", "not_testable")
       : item)
     .map(applyChecklistEvidenceDeducibilityGuard))
-    .map(canonicalizeGdprTransparencyChecklistItem);
+    .map(canonicalizeGdprTransparencyChecklistItem));
 }

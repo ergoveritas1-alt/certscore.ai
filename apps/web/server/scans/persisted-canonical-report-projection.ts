@@ -6,10 +6,10 @@ import { isAfterActionReportEligible, retainedConsentAssessment } from "../../li
 import { getReportableGdprEprivacyCoverageItems } from "../../lib/scans/gdpr-eprivacy-reportable-rows";
 import type { ScanReportUnifiedFindingState } from "../../lib/scans/scan-report-unified-findings";
 import type { UnifiedFindingDisplayPacket } from "../../lib/scans/unified-findings";
-import type { GdprEprivacyCoverageChecklistItem } from "../../lib/scans/gdpr-eprivacy-coverage-checklist";
+import { reconcileCookieNoticeAvailability, type GdprEprivacyCoverageChecklistItem } from "../../lib/scans/gdpr-eprivacy-coverage-checklist";
 import type { ScanDetailResponse } from "./get-scan-by-id";
 import type { VersionedScoreAssessmentInput } from "./score-assessment-repository";
-import type { ChecklistEvidenceIndex } from "../../lib/scans/checklist-evidence-index";
+import { hydrateChecklistPolicyEvidence, type ChecklistEvidenceIndex } from "../../lib/scans/checklist-evidence-index";
 import {
   collectionSurfaceAssessmentSchema,
   preConsentBrowserStorageProjectionSchema,
@@ -17,6 +17,7 @@ import {
   type PreConsentBrowserStorageProjection,
 } from "@certscore/contracts";
 import {
+  buildGdprEprivacyChecklistPresentation,
   filterGdprEprivacyChecklistPresentationForReport,
   isGdprEprivacyChecklistPresentation,
   type GdprEprivacyChecklistPresentation,
@@ -133,9 +134,25 @@ export function getPersistedCanonicalReportProjection(
     return null;
   }
 
-  const checklistRows = preserveRetainedRejectClickCapture(
+  const retainedChecklistRows = preserveRetainedRejectClickCapture(
     (candidate.checklistRows as GdprEprivacyCoverageChecklistItem[]).filter(row => !row.id.includes("gpc")),
     isRecord(root.runtimeArtifacts) ? root.runtimeArtifacts.postRefusalEvidenceProjection : undefined,
+  );
+  const checklistRows = reconcileCookieNoticeAvailability(retainedChecklistRows);
+  const cookieNoticeCorrected = checklistRows !== retainedChecklistRows;
+  const consentAssessment = retainedConsentAssessment(scanRecord);
+  const reportableChecklistRows = getReportableGdprEprivacyCoverageItems(checklistRows, { consentControlAssessment: consentAssessment });
+  const savedPresentation = reportChecklistPresentation(candidate.checklistPresentation, consentAssessment);
+  const checklistPresentation = savedPresentation && cookieNoticeCorrected
+    ? {
+        ...buildGdprEprivacyChecklistPresentation(hydrateChecklistPolicyEvidence(
+          reportableChecklistRows, candidate.evidenceIndex as ChecklistEvidenceIndex | undefined,
+        )),
+        checklistScore: savedPresentation.checklistScore,
+      }
+    : savedPresentation;
+  const topFindingIds = candidate.topFindingIds.filter(id =>
+    id !== "gpc_response" && !(cookieNoticeCorrected && id === "regulatory_gap__gdpr_eprivacy__cookie_notice_policy_availability"),
   );
 
   const customerFindings = (rows: UnifiedFindingDisplayPacket[]) => rows.flatMap(row => {
@@ -162,13 +179,13 @@ export function getPersistedCanonicalReportProjection(
       .flatMap((id) => globalById.get(id) ?? []);
     return {
       ...candidate,
-      consentControlSummary: projectConsentControlReport(retainedConsentAssessment(scanRecord), scanRecord.scan.id),
-      checklistRows: getReportableGdprEprivacyCoverageItems(checklistRows, { consentControlAssessment: retainedConsentAssessment(scanRecord) }),
-      checklistPresentation: reportChecklistPresentation(candidate.checklistPresentation, retainedConsentAssessment(scanRecord)),
+      consentControlSummary: projectConsentControlReport(consentAssessment, scanRecord.scan.id),
+      checklistRows: reportableChecklistRows,
+      checklistPresentation,
       ownerUnifiedFindingIds: (candidate.ownerUnifiedFindingIds as string[]).filter(id => keptIds.has(id as UnifiedFindingDisplayPacket["unifiedFindingId"])),
       ownerUnifiedFindings: customerFindings(ownerUnifiedFindings),
       globalUnifiedFindings: customerFindings(candidate.globalUnifiedFindings as UnifiedFindingDisplayPacket[]),
-      topFindingIds: candidate.topFindingIds.filter(id => id !== "gpc_response"),
+      topFindingIds,
     } as PersistedCanonicalReportProjection;
   }
 
@@ -176,9 +193,9 @@ export function getPersistedCanonicalReportProjection(
     ...candidate,
     ownerUnifiedFindings: customerFindings(candidate.ownerUnifiedFindings as UnifiedFindingDisplayPacket[]),
     globalUnifiedFindings: customerFindings(candidate.globalUnifiedFindings as UnifiedFindingDisplayPacket[]),
-    topFindingIds: candidate.topFindingIds.filter(id => id !== "gpc_response"),
-    consentControlSummary: projectConsentControlReport(retainedConsentAssessment(scanRecord), scanRecord.scan.id),
-    checklistRows: getReportableGdprEprivacyCoverageItems(checklistRows, { consentControlAssessment: retainedConsentAssessment(scanRecord) }),
-    checklistPresentation: reportChecklistPresentation(candidate.checklistPresentation, retainedConsentAssessment(scanRecord)),
+    topFindingIds,
+    consentControlSummary: projectConsentControlReport(consentAssessment, scanRecord.scan.id),
+    checklistRows: reportableChecklistRows,
+    checklistPresentation,
   } as PersistedCanonicalReportProjection;
 }

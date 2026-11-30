@@ -1,7 +1,23 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { getGpcSnapshotLabel } from "./shadow-scan-report";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { ControlStatusGrid, getGpcSnapshotLabel, SignalSnapshot } from "./shadow-scan-report";
+import { SHADOW_REPORT, type ShadowReportData } from "./shadow-report-data";
+
+test("snapshot distinguishes a detected policy link from a verified policy URL", () => {
+  const report = {
+    ...SHADOW_REPORT,
+    policySurfaceCoverage: "complete" as const,
+    policySurfaceLinkObserved: true,
+    verifiedPolicyDocumentUrls: [],
+  };
+  const snapshot = renderToStaticMarkup(createElement(SignalSnapshot, { report }));
+  assert.match(snapshot, /Policy link detected/);
+  assert.match(snapshot, /The scan detected a policy link but did not retain a verified policy URL/);
+  assert.doesNotMatch(snapshot, /No public policy URL was observed|0 found/);
+});
 
 test("every GPC snapshot status stays below twenty characters", () => {
   for (const status of ["responsive", "no_observable_response", "indeterminate"] as const) {
@@ -297,8 +313,7 @@ test("GPC appears as a quiet snapshot signal and a dedicated evidence-index comp
   assert.match(gpcEvidenceCardSource, /evidenceJson=\{evidenceJson\}/);
   assert.match(modelSource, /buildGpcResponseReportProjection\(canonical\.ownerUnifiedFindings,\s*\{\s*scanId: scanRecord\.scan\.id, activityComparison: runtimeArtifacts\?\.gpcActivityComparison,/);
   assert.doesNotMatch(source, /GPC violation|GPC not honored/i);
-  assert.match(source, /report\.policySurfaceCoverage === "limited"/);
-  assert.match(source, /Policy discovery or document retrieval was incomplete/);
+  assert.match(source, /projectPolicySurfaceStatus\(\s*privacyUrls, report\.policySurfaceLinkObserved, report\.policySurfaceCoverage,/);
 });
 
 test("full runtime inventory shows six rows before becoming vertically scrollable", async () => {
@@ -392,11 +407,6 @@ test("preview and final reports share the vertically compressed timeline", async
   assert.match(source, /top-\[2\.55rem\]/);
   assert.doesNotMatch(source, /top-\[4\.2rem\]/);
 });
-
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import { ControlStatusGrid } from "./shadow-scan-report";
-import type { ShadowReportData } from "./shadow-report-data";
 
 test("control grids show binary results without an inspection caveat", () => {
   for (const compact of [true, false]) {
