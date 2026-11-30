@@ -37,6 +37,28 @@ test("does not treat a cross-site provider policy as the target policy", () => {
   assert.equal(result.documentOwnerEntity, "Cloudflare");
 });
 
+test("attributes only the reviewed Zillow Group notice to Trulia", () => {
+  const documentUrl = "https://www.zillow.com/corporate/zg-privacy-notice/";
+  const input = {
+    documentUrl,
+    targetUrl: "https://www.trulia.com/",
+    observedAt: "2026-11-30T12:00:00Z",
+    text: "Zillow Group Privacy Notice",
+  };
+  const ownership = classifyPolicyDocumentOwnership(input);
+  assert.equal(ownership.targetRelationship, "first_party_brand");
+  assert.equal(ownership.documentOwnerEntity, "Zillow Group, Inc.");
+  assert.ok(ownership.ownershipReasonCodes?.includes("canonical_relationship_trulia_zillow_privacy_notice"));
+  for (const override of [
+    { documentUrl: "https://privacy.zillowgroup.com/cookie" },
+    { documentUrl: "https://www.zillow.com/z/corp/privacy-policy/" },
+    { targetUrl: "https://example.org/" },
+    { observedAt: "2025-11-14T12:00:00Z" },
+  ]) {
+    assert.notEqual(classifyPolicyDocumentOwnership({ ...input, ...override }).targetRelationship, "first_party_brand");
+  }
+});
+
 test("retains a cross-site first-party notice only when the target brand is named in controller context", () => {
   const result = classifyPolicyDocumentOwnership({
     documentTitle: "Group Privacy Notice",

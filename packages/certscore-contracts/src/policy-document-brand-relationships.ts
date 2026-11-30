@@ -111,6 +111,19 @@ export const CANONICAL_POLICY_DOCUMENT_BRAND_RELATIONSHIPS:
       },
     },
     {
+      targetDomain: "trulia.com",
+      policyDomains: ["zillow.com"],
+      policyPaths: ["/corporate/zg-privacy-notice"],
+      ownerEntity: "Zillow Group, Inc.",
+      reasonCode: "canonical_relationship_trulia_zillow_privacy_notice",
+      validFrom: "2025-11-15",
+      source: {
+        title: "Zillow Group Privacy Notice",
+        url: "https://www.zillow.com/corporate/zg-privacy-notice/",
+        verifiedAt: "2026-11-30",
+      },
+    },
+    {
       targetDomain: "wpguardian.com",
       policyDomains: ["wpguardian.io"],
       ownerEntity: "WP Guardian",

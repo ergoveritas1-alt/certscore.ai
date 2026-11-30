@@ -19,10 +19,20 @@ const cookieProse = [
 
 const referenceOrDenial = /(?:\b(?:read|see|consult|visit)\s+(?:our|the)\b|\b(?:we do not|we don't|this site does not|nous n['’]|wir (?:verwenden|nutzen) keine|no (?:utilizamos|usamos)|não (?:utilizamos|usamos)|non (?:utilizziamo|usiamo)|wij gebruiken geen)\b|(?:لا|لن)\s+(?:نستخدم|يستخدم|تستخدم)|(?:不使用|未使用|使用しません|사용하지))/iu;
 
+// A passive collection statement can establish cookie use and purpose even
+// when the rest of the sentence is a long inventory of tracking technologies.
+const passiveAdvertisingCookieUse =
+  /^(?:typically, (?:though not always, )?)?(?:the )?(?:information|data) used for (?:interest[- ]based|targeted|personali[sz]ed) advertising (?:is|are) collected (?:through|using|via) (?:tracking technologies|automatic data collection technologies),? (?:such as|including) cookies(?=[,.;]|$)/i;
+
 export function findEmbeddedCookieDisclosure(text: string) {
   for (const sentence of text.matchAll(/[^.!?。！？؟\n]+[.!?。！？؟]?/gu)) {
     const passage = sentence[0].trim();
-    if (passage.length < 20 || passage.length > 360 || referenceOrDenial.test(passage)) continue;
+    if (passage.length < 20 || referenceOrDenial.test(passage)) continue;
+    const passiveUse = passiveAdvertisingCookieUse.exec(passage);
+    if (passiveUse) {
+      return { heading: undefined, excerpt: passage.length <= 360 ? passage : passiveUse[0] };
+    }
+    if (passage.length > 360) continue;
     const colon = /^[^:：]{1,120}[:：]/u.exec(passage);
     const heading = colon?.[0].slice(0, -1).trim();
     const body = colon ? passage.slice(colon[0].length).trim() : passage;

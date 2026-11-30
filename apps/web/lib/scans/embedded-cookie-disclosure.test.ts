@@ -32,6 +32,15 @@ test("returns the retained heading and original passage", () => {
   });
 });
 
+test("retains the cookie use and advertising purpose from a long passive disclosure", () => {
+  const excerpt = "Typically, though not always, the information used for interest-based advertising is collected through tracking technologies, such as cookies";
+  const passage = `${excerpt}, web beacons or pixels, embedded scripts, mobile SDKs, location-identifying technologies, and similar technology, which recognize the device you are using and collect information, including clickstream information, browser type, time and date you visited the site, device ID or AdID, geolocation, and other information.`;
+  assert.equal(findEmbeddedCookieDisclosure(passage)?.excerpt, excerpt);
+
+  const short = "Data used for targeted advertising are collected using tracking technologies including cookies.";
+  assert.equal(findEmbeddedCookieDisclosure(short)?.excerpt, short);
+});
+
 test("headings, referrals, denials and unrelated uses do not qualify", () => {
   const cases = [
     "Cookie disclosure: read our cookie policy for more information.",
@@ -39,6 +48,9 @@ test("headings, referrals, denials and unrelated uses do not qualify", () => {
     "We do not use cookies to track visitors.",
     "We use analytics to measure traffic and our cookie policy is available.",
     "We use analytics, and cookies are covered elsewhere.",
+    "If information used for targeted advertising is collected through tracking technologies, such as cookies, your settings may apply.",
+    "Information used for targeted advertising is not collected through tracking technologies, such as cookies.",
+    "Information used for targeted advertising is collected through tracking technologies, such as pixels. Cookies are covered elsewhere.",
     "Consulte nuestra política de cookies para más información.",
     "No utilizamos cookies para analizar tus visitas.",
     "لا نستخدم الكوكيز لتتبع تفضيلات الزوار.",
