@@ -16,11 +16,15 @@ match in a successful external request supports a score-neutral review.
 
 Local versions: `gdpr-eprivacy-posture.v26-consent-only`, `overall-posture.v13`, and
 `full-site-distinct-findings.v12`. See the October 26 privacy-posture release record for the deployed scope.
-The separately approved California recipient schedule is unchanged. New GPC
-observations use [sale/sharing qualification](certscore-v2/gpc-sale-sharing-qualification-policy.md),
-including request-level restricted-processing signals, under
-`california-gpc-response.v7-gpp`, including bounded
-[offline GPP decoding and consistency](certscore-v2/gpp-offline-decoder-policy.md).
+The California section of `/scoring-review` renders the recipient schedules used
+by the scorer. For current assessments, the schedules distinguish classified
+non-essential presence, verified collection with unresolved purpose, and
+qualified collection. Each recipient receives its strongest eligible tier per
+visit, subject to the shared caps. [California recipient scoring policy](certscore-v2/california-potential-risk-policy.md)
+
+For earlier GPC observations, [sale/sharing qualification](certscore-v2/gpc-sale-sharing-qualification-policy.md)
+under `california-gpc-response.v7-gpp` uses request-level restricted-processing
+signals and bounded [offline GPP decoding and consistency](certscore-v2/gpp-offline-decoder-policy.md).
 Historical v5/v6 observations retain their original interpretation.
 
 The score starts at 100, subtracts eligible deductions after shared family caps,

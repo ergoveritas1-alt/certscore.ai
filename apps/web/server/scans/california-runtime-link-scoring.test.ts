@@ -101,6 +101,7 @@ test("three-point non-discrimination treatment and qualified collection remain i
 test("analytics-only collection, restricted processing, failed or unverified GPC cannot supply the runtime basis",()=>{
   const f=fixture([ANALYTICS_URL]),r=canonical(project(f),f.bundle.gpcResponseAssessment);
   assert.equal(r.points,0);
+  assert.equal(r.score.policyVersion, "california-regulatory-posture.v26-verified-event");
   assert.equal(r.score.deductions.find(d=>d.findingId==="california_collection_review")?.points,7,
     "verified analytics collection qualifies for review while the full runtime basis remains unsupported");
   for(const mutate of [
