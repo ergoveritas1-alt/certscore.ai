@@ -20,6 +20,7 @@ import { renderPulseMarkdown } from "./markdown";
 import { normalizePulseUrl } from "./request";
 import { LIGHT_MCP_NEW_SCAN_POLICY } from "../../server/pulse/anonymous-scan-quota";
 import { MCP_LIGHT_QUOTA_SUMMARY } from "../mcp-light-quota-copy";
+import { MCP_LIGHT_FIRST_REVIEW_PROMPT } from "../mcp-public-copy";
 import { PUBLIC_CERTSCORE_MCP_VERSION, PUBLIC_CERTSCORE_MCP_CASK_VERSION, PUBLIC_CERTSCORE_SDK_VERSION } from "../public-integration-versions";
 import { certScoreMcpToolContracts } from "@certscore/api-contracts";
 
@@ -526,9 +527,25 @@ test("Light MCP onboarding is no-auth, copyable, and agent-complete", () => {
   const docs = [lightPage, fullMcpPage, readme, llms, llmsFull];
   const setupCommand = "codex mcp add certscore --url https://mcp.certscore.ai/mcp/light";
   const canaryUrl = "https://ergoveritas.com/.well-known/certscore-canary/sentinels/broad-baseline.html";
-  const firstRunPrompt = `Review ${canaryUrl} for website privacy risks. Explain the main findings, supporting evidence, coverage limits, and what to inspect next.`;
-  const verificationPrompt = "List the available CertScore tools. Read certscore://example-report if resources are supported; otherwise call certscore_get_scan_bundle with scanId=9ba99a8c-b1ad-44c1-985f-92cef760ab40. Report the retained example’s original date and coverage. If unavailable, report that; do not create a new scan to test the connection.";
-  const disclaimer = "CertScore results are automated observations from a public-web scan. No-go, not-observed, and limited-coverage results are not proof of compliance, absence of risk, or legal status. Review the retained evidence and applicable context before relying on a finding.";
+  const canaryPrompt = `Review ${canaryUrl} for website privacy risks. Explain the main findings, supporting evidence, coverage limits, and what to inspect next.`;
+  const verificationPrompt = "List the available CertScore.ai tools. Read certscore://example-report if resources are supported; otherwise call certscore_get_scan_bundle with scanId=9ba99a8c-b1ad-44c1-985f-92cef760ab40. Report the retained example’s original date and coverage. If unavailable, report that; do not create a new scan to test the connection.";
+  const disclaimer = "CertScore.ai results are automated observations from a public-web scan. No-go, not-observed, and limited-coverage results are not proof of compliance, absence of risk, or legal status. Review the retained evidence and applicable context before relying on a finding.";
+
+  for (const source of [lightPage, fullMcpPage]) {
+    assert.match(source, /const firstRunPrompt = MCP_LIGHT_FIRST_REVIEW_PROMPT;/);
+    assert.match(source, /<CodeBlock>\{firstRunPrompt\}<\/CodeBlock>/);
+  }
+  assert.match(lightPage, /<CopyMcpValue label="first-run prompt" value=\{firstRunPrompt\}/);
+  assert.match(MCP_LIGHT_FIRST_REVIEW_PROMPT, /Ask me for the public website URL I want to review, and wait for my reply/);
+  assert.match(MCP_LIGHT_FIRST_REVIEW_PROMPT, /scan only that URL within existing access limits/);
+  assert.match(MCP_LIGHT_FIRST_REVIEW_PROMPT, /Request a fresh scan only if I explicitly ask/);
+  assert.match(MCP_LIGHT_FIRST_REVIEW_PROMPT, /evidence-linked next actions/);
+  assert.match(MCP_LIGHT_FIRST_REVIEW_PROMPT, /material coverage limits/);
+  for (const source of [readme, llms, llmsFull]) {
+    assert.ok(source.includes(canaryPrompt));
+    assert.match(source, /ErgoVeritas[^.]*stable/);
+    assert.match(source, /substitute[^.]*public[^.]*URL/i);
+  }
 
   for (const source of docs) {
     assert.match(source, /https:\/\/mcp\.certscore\.ai\/mcp\/light/);
@@ -538,7 +555,6 @@ test("Light MCP onboarding is no-auth, copyable, and agent-complete", () => {
     assert.doesNotMatch(source, /50 (?:genuinely )?new scans per UTC day across (?:the public )?Light/i);
     assert.match(source, /MCP_LIGHT_QUOTA_SUMMARY|reused eligible results do not consume quota/i);
     assert.ok(source.includes(setupCommand));
-    assert.ok(source.includes(firstRunPrompt));
     assert.ok(source.includes(verificationPrompt));
     assert.ok(source.includes(disclaimer));
     assert.match(source, /certscore_scan_site/);
@@ -566,8 +582,7 @@ test("Light MCP onboarding is no-auth, copyable, and agent-complete", () => {
   assert.match(lightPage, /retry certscore_scan_site if a retryable error has no scanId/);
   assert.match(lightPage, /certscore_get_scan_status with scanId if still running/);
   assert.match(lightPage, /certscore_get_scan_bundle after terminal status/);
-  assert.match(lightPage, /ErgoVeritas canary page is a controlled, stable test site/);
-  assert.match(lightPage, /Substitute your own public URL at any time/);
+  assert.match(lightPage, /Supply the public URL you want to review/);
   assert.match(lightPage, /retry .*certscore_scan_site.* only when the error says .*retryable: true/);
   assert.match(lightPage, /eligible prior scan was reused and quota was not consumed/);
   assert.match(lightPage, /completed_limited.*no-go.*not-observed.*limited coverage are observations only, never proof of compliance/);
@@ -633,7 +648,7 @@ test("MCP docs identify and serve the OpenAI integration demo", () => {
 
   assert.match(fullMcpPage, /OpenAI MCP integration demo/);
   assert.match(fullMcpPage, /OpenAI MCP integration path/);
-  assert.match(fullMcpPage, /See CertScore MCP tools run in ChatGPT/);
+  assert.match(fullMcpPage, /See CertScore\.ai MCP tools run in ChatGPT/);
   assert.match(fullMcpPage, /\/videos\/openai-mcp-certscore-demo\.mp4/);
   assert.match(fullMcpPage, /<video/);
   assert.ok(statSync(demoPath).size < 50 * 1024 * 1024, "web demo should remain below 50 MiB");
@@ -652,6 +667,7 @@ test("Developer API docs are discoverable by crawlers and agent manifests", asyn
   const llms = readFileSync("apps/web/public/llms.txt", "utf8");
   const llmsFull = readFileSync("apps/web/public/llms-full.txt", "utf8");
   const homepage = readFileSync("apps/web/app/(marketing)/page.tsx", "utf8");
+  const productOverview = readFileSync("apps/web/app/what-is-certscore/page.tsx", "utf8");
   const aiVisibilityContent = readFileSync("apps/web/components/marketing/ai-visibility-content.tsx", "utf8");
   const gtmPositioning = readFileSync("docs/gtm/positioning.md", "utf8");
   const header = readFileSync("apps/web/components/layout/site-header.tsx", "utf8");
@@ -677,7 +693,9 @@ test("Developer API docs are discoverable by crawlers and agent manifests", asyn
   assert.match(llms, new RegExp(CORE_MARKETING_POSITIONING.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
   assert.match(llmsFull, new RegExp(CORE_MARKETING_POSITIONING.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
   assert.match(gtmPositioning, new RegExp(CORE_MARKETING_POSITIONING.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
-  assert.match(homepage, /CORE_MARKETING_POSITIONING/);
+  assert.match(productOverview, /intro=\{CORE_MARKETING_POSITIONING\}/);
+  assert.match(homepage, /CertScore\.ai is an evidence-led website privacy scanner/);
+  assert.match(homepage, /description: WEBSITE_PRIVACY_DESCRIPTION/);
   assert.match(aiVisibilityContent, /getTopFindingAtlasItems/);
   assert.match(llms, /support@certscore\.ai/);
   assert.match(llmsFull, /support@certscore\.ai/);
@@ -806,11 +824,11 @@ test("Developer API docs are discoverable by crawlers and agent manifests", asyn
   assert.equal(pulseDiscovery.developerMcpDocs, "https://certscore.ai/developers/mcp");
   assert.equal(pulseDiscovery.terms, "https://certscore.ai/terms");
 
-  assert.match(header, /href: "\/developers", label: "Developers"/);
-  assert.match(footer, /href: "\/developers", label: "Developers"/);
-  assert.match(footer, /href: "\/developers\/reference", label: "API reference"/);
-  assert.match(footer, /href: "\/developers\/sdk", label: "SDK docs"/);
-  assert.match(footer, /href: "\/developers\/mcp", label: "MCP docs"/);
+  assert.match(header, /href: "\/developers", label: "Developers\b/);
+  const developerFooterLinks = footer.match(/title: "Developers",\s*links: \[([^\]]*)\]/)?.[1] ?? "";
+  for (const path of ["/developers/reference", "/developers/sdk", "/developers/mcp"]) {
+    assert.ok(developerFooterLinks.includes(`href: "${path}"`), `Developer footer should link to ${path}`);
+  }
   assert.match(llms, /Authorization: Bearer <token>/);
   assert.match(llms, /Developer and agent integration/);
   assert.match(llms, /https:\/\/certscore\.ai\/api\/v2\/openapi\.json/);
