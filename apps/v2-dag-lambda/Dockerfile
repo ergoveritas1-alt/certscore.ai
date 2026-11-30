@@ -52,7 +52,9 @@ COPY apps/v2-dag-lambda/src ./apps/v2-dag-lambda/src
 COPY apps/v2-dag-lambda/tsconfig.json ./apps/v2-dag-lambda/tsconfig.json
 COPY apps/v2-dag-lambda/runtime-bootstrap.mjs ./apps/v2-dag-lambda/runtime-bootstrap.mjs
 
-RUN pnpm --filter @website-signal-risk-scanner/v2-dag-lambda bundle
+# The scanner's retained GPC proof reader imports a compiled contracts submodule.
+RUN pnpm --filter @certscore/contracts build \
+  && pnpm --filter @website-signal-risk-scanner/v2-dag-lambda bundle
 
 # Validate after bundling so a database refresh can reuse compiled application layers.
 COPY config/iplocate/*.mmdb ./config/iplocate/
