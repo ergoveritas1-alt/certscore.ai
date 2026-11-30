@@ -3,7 +3,7 @@ import Link from "next/link";
 import { getPlanDefinition } from "@website-signal-risk-scanner/shared";
 import { SiteHeader } from "../../../components/layout/site-header";
 import { SiteFooter } from "../../../components/layout/site-footer";
-import { AnalyticsConsentBanner } from "../../../components/analytics/analytics-consent-banner";
+import { CampaignConsentPlacement } from "../../../components/analytics/analytics-consent-banner";
 import { CampaignView } from "../../../components/promotions/campaign-form";
 import { createPageMetadata } from "../../../lib/seo";
 import { campaignStore } from "../../../server/promotions/repository";
@@ -138,7 +138,7 @@ export default async function BlackFridayPage() {
             <p className="mt-4 text-sm leading-6 text-[#b9cbea]">
               {open ? "Apply by December 2, 2026. No automatic paid renewal." : filled ? "All ten places have been allocated." : "Applications are currently closed."}
             </p>
-            <AnalyticsConsentBanner campaignPlacement />
+            <CampaignConsentPlacement />
           </div>
 
           <aside aria-labelledby="report-graphic-title" className="relative isolate min-w-0 pb-3 pt-28 sm:pt-10">

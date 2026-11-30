@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { CAMPAIGN_ATTRIBUTION_STORAGE_KEY, CAMPAIGN_SESSION_KEY, captureCampaignAttribution, getStoredCampaignAttribution, getFirstTouchCampaignAttribution, markCampaignLandingSeen, normalizeCampaignAttribution, readCampaignAttributionFromSearch } from "./campaign-attribution";
-import { saveAnalyticsConsent } from "../analytics/consent";
+import { applyAnalyticsConsent } from "../analytics/consent";
 function storage() {
  const values = new Map<string,string>();
  return {values, getItem:(k:string)=>values.get(k)??null, setItem:(k:string,v:string)=>{values.set(k,v)},removeItem:(k:string)=>{values.delete(k)}};
@@ -41,7 +41,7 @@ test("expired records and legacy records do not silently restore attribution",()
  assert.equal(w.localStorage.getItem("certscore:campaign-attribution:v1"),null);
 }));
 test("revocation removes attribution and landing bookkeeping",()=>browser(w=>{
- captureCampaignAttribution();markCampaignLandingSeen();saveAnalyticsConsent("denied");
+ captureCampaignAttribution();markCampaignLandingSeen();applyAnalyticsConsent("denied");
  assert.equal(w.localStorage.getItem(CAMPAIGN_ATTRIBUTION_STORAGE_KEY),null);
  assert.equal(w.sessionStorage.getItem(CAMPAIGN_SESSION_KEY),null);
  assert.equal(getStoredCampaignAttribution(),null);
