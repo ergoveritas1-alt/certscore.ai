@@ -443,7 +443,8 @@ test("Light registry metadata and distribution copy stay aligned", () => {
 
   assert.equal(manifest.name, "ai.certscore/mcp-light");
   assert.equal(manifest.title, "CertScore.ai MCP Light");
-  assert.equal(manifest.version, CERTSCORE_MCP_VERSION);
+  const hostedPackage = JSON.parse(readFileSync(new URL("../../../apps/mcp/package.json", import.meta.url), "utf8")) as { version: string };
+  assert.equal(manifest.version, hostedPackage.version);
   assert.equal(manifest.websiteUrl, "https://certscore.ai/mcp/light");
   assert.deepEqual(manifest.remotes, [{ type: "streamable-http", url: "https://mcp.certscore.ai/mcp/light" }]);
   assert.equal(manifest.repository?.url, "https://github.com/ergoveritas1-alt/certscore.ai");

@@ -1,7 +1,7 @@
 import { MCP_LIGHT_FIRST_REVIEW_PROMPT } from "../../../lib/mcp-public-copy";
 import { MCP_LIGHT_QUOTA_SUMMARY } from "../../../lib/mcp-light-quota-copy";
 import { MCP_FREE_AUTHENTICATION, MCP_FREE_AUTHENTICATION_ALLOWANCE } from "@website-signal-risk-scanner/shared";
-import { PUBLIC_CERTSCORE_MCP_VERSION } from "../../../lib/public-integration-versions";
+import { PUBLIC_CERTSCORE_MCP_NPM_VERSION } from "../../../lib/public-integration-versions";
 import { MCP_OAUTH_ELIGIBILITY, MCP_OAUTH_AUTHORIZATION, MCP_OAUTH_RECONNECT } from "../../../lib/mcp-public-copy";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -167,7 +167,7 @@ export default function DeveloperMcpPage() {
           <p className="mt-3 text-sm leading-7 text-slate-600">GPC facts can remain available when the paired comparison is indeterminate. Completed Accept/Reject execution and confirmed consent are separate results. Summarize returned after-click facts, and use canonical findings for score effects.</p>
           <h3 className="mt-4 font-semibold">Refresh an older integration</h3>
           <p className="mt-2 text-sm leading-7 text-slate-600">Hosted users keep the same endpoint. If the client still shows an older tool definition, refresh its tool list or reconnect the existing connection. Local npm users can update the package below and restart their MCP process. SDK users can follow the <Link href="/developers/sdk" className="text-sky-700 underline">SDK examples</Link>.</p>
-          <CodeBlock>{`npm install -g @certscore/mcp@${PUBLIC_CERTSCORE_MCP_VERSION}`}</CodeBlock>
+          <CodeBlock>{`npm install -g @certscore/mcp@${PUBLIC_CERTSCORE_MCP_NPM_VERSION}`}</CodeBlock>
         </Section>
 
         <Section id="forms-evidence" eyebrow="Forms & fields" title="Retrieve retained forms and screenshots">

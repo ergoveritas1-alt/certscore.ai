@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { PUBLIC_CERTSCORE_MCP_VERSION } from "../apps/web/lib/public-integration-versions";
+import { PUBLIC_CERTSCORE_MCP_NPM_VERSION, PUBLIC_CERTSCORE_MCP_VERSION } from "../apps/web/lib/public-integration-versions";
 
 const repoRoot = process.cwd();
 const packageJson = json("packages/certscore-mcp/package.json");
@@ -12,7 +12,7 @@ const EXPECTED = {
   openAiVersion: "2.0.1",
   owner: "CertScore.ai, LLC",
   registryName: "ai.certscore/mcp-light",
-  serverVersion: packageJson.version as string,
+  serverVersion: json("apps/mcp/package.json").version as string,
 } as const;
 const CURSOR_DISCOVERY_KEYWORDS = [
   "cookie",
@@ -64,9 +64,10 @@ assert.equal(server.name, EXPECTED.registryName);
 assert.equal(server.version, EXPECTED.serverVersion);
 assert.equal(server.remotes?.[0]?.url, EXPECTED.endpoint);
 assert.match(EXPECTED.serverVersion, /^\d+\.\d+\.\d+$/);
-assert.equal(fullServer.version, EXPECTED.serverVersion);
-assert.equal(fullServer.packages?.[0]?.version, EXPECTED.serverVersion);
+assert.equal(fullServer.version, packageJson.version);
+assert.equal(fullServer.packages?.[0]?.version, packageJson.version);
 assert.equal(PUBLIC_CERTSCORE_MCP_VERSION, EXPECTED.serverVersion);
+assert.equal(PUBLIC_CERTSCORE_MCP_NPM_VERSION, packageJson.version);
 
 assert.equal(claudeCatalog.owner?.name, EXPECTED.owner);
 assert.equal(claudePlugin.author?.name, EXPECTED.owner);

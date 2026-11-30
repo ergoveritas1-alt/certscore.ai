@@ -1,5 +1,10 @@
 # @certscore/sdk
 
+## 0.2.29
+
+- Add typed PDF and DOCX downloads and five-minute download links for completed reports with advanced workspace access.
+- Expose full-site scores, page counts, and Accept, Reject, and GPC coverage in scan and report resources.
+
 ## 0.2.28
 
 - Expose optional CCPA applicability guidance on retained report findings.

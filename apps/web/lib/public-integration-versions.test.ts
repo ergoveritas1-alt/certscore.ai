@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import {
+  PUBLIC_CERTSCORE_MCP_NPM_VERSION,
   PUBLIC_CERTSCORE_MCP_VERSION,
   PUBLIC_CERTSCORE_SDK_VERSION
 } from "./public-integration-versions";
@@ -19,7 +20,7 @@ test("public integration versions match the released package manifests", async (
   ]);
 
   assert.equal(PUBLIC_CERTSCORE_SDK_VERSION, sdkVersion);
-  assert.equal(PUBLIC_CERTSCORE_MCP_VERSION, mcpVersion);
+  assert.equal(PUBLIC_CERTSCORE_MCP_NPM_VERSION, mcpVersion);
   assert.equal(PUBLIC_CERTSCORE_MCP_VERSION, hostedMcpVersion);
 });
 
