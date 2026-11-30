@@ -470,7 +470,7 @@ export function SignalSnapshot({ report, siteOverview = false }: { report: Shado
   const privacyUrls = report.verifiedPolicyDocumentUrls ??
     [...new Set(report.gdprTransparencyRows.flatMap((row) => row.policyEvidence?.sourceUrl ? [row.policyEvidence.sourceUrl] : []))];
   const policySurfaceStatus = projectPolicySurfaceStatus(
-    privacyUrls, report.policySurfaceLinkObserved, report.policySurfaceCoverage,
+    privacyUrls, report.policySurfaceLinkObserved, report.policySurfaceCoverage, report.retrievedUnconfirmedPolicyUrls,
   );
   const observedTransportRows = report.transportRows.filter((row) => row.status === "Observed").length;
   // Native disclosures can be toggled before hydration. Preserve the browser-owned open state.
@@ -523,6 +523,7 @@ export function SignalSnapshot({ report, siteOverview = false }: { report: Shado
             {privacyUrls.length > 0 ? privacyUrls.map((url) => <li key={url}>{url}</li>) : (
               <li>
                 {policySurfaceStatus.detail}
+                {report.retrievedUnconfirmedPolicyUrls?.map(url => <span className="block" key={url}>{url}</span>)}
               </li>
             )}
           </ul>

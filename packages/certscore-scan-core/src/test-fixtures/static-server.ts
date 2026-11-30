@@ -4149,7 +4149,7 @@ function policyDocumentHtml(pathname: string): string | undefined {
 </html>`;
 }
 
-function createTextPdf(text: string): Buffer {
+export function createTextPdf(text: string): Buffer {
   const lines = text.split(/\r?\n/).flatMap((line) => chunkPdfLine(line, 88));
   const stream = [
     "BT",

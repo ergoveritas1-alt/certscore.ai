@@ -43,6 +43,39 @@ test("Article 13 absence rationale does not claim matching policy text", () => {
   assert.match(rationale, /did not retain|not observed|did not contain/i);
 });
 
+test("saved cookie disclosure coverage explains the failed policy check instead of repeating complete link discovery", () => {
+  const row = gapRow("cookie_notice_policy_availability");
+  row.status = "Not testable";
+  row.assessmentStatus = "coverage_limitation";
+  row.evidenceState = "not_testable";
+  row.criticalEvidence.statusBasis = "Cookie notice/policy absence cannot be determined because policy-surface link discovery did not retain complete typed coverage.";
+  row.criticalEvidence.missingOrIncompleteSourceSignals = [{
+    field: "runtimeArtifacts.policySurfaceInspection.linkDiscoveryCoverageStatus",
+    expected: "complete",
+    actual: "complete",
+    source: "scanner",
+    whyNeeded: "Complete typed policy-surface discovery is required before projecting cookie-policy absence.",
+  }];
+  row.criticalEvidence.retainedEvidence = { policySurfaceInspection: {
+    inspectionCompleted: true,
+    linkDiscoveryCoverageStatus: "complete",
+    coverageStatus: "limited",
+    documentRetrievalCoverageStatus: "insufficient",
+  } };
+  assert.equal(deriveGdprEprivacyCoverageChecklistRowRationale(row),
+    "Cookie disclosure availability could not be assessed. The scan could not verify a usable privacy-policy document.");
+  row.criticalEvidence.retainedEvidence = { policySurfaceInspection: {
+    inspectionCompleted: false,
+    linkDiscoveryCoverageStatus: "complete",
+    coverageStatus: "complete",
+  } };
+  assert.equal(deriveGdprEprivacyCoverageChecklistRowRationale(row),
+    "Cookie disclosure availability could not be assessed. The policy inspection did not finish.");
+  row.criticalEvidence.retainedEvidence = {};
+  assert.equal(deriveGdprEprivacyCoverageChecklistRowRationale(row),
+    "The saved scan did not retain enough evidence to assess cookie disclosure availability.");
+});
+
 test("pre-consent storage rationale includes the retained first-observed time", () => {
   const rationale = deriveGdprEprivacyCoverageChecklistRowRationale({
     assessmentStatus: "gap_observed",

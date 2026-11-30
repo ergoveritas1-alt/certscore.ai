@@ -1,3 +1,4 @@
+import { embeddedCookieDisclosureSchema } from "../../../lib/scans/embedded-cookie-disclosure";
 import { formatReportSeconds } from "../../../lib/scans/report-time";
 import { projectActionResourceInventory } from "../../../lib/scans/action-resource-inventory";
 import { CHECKLIST_GROUPS, projectReportPriorityFindings, reportPriorityEvidenceRow } from "../../../lib/scans/report-priority-projection";
@@ -32,7 +33,7 @@ import { GDPR_TRANSPARENCY_REPORT_ROW_ID_SET } from "../../../lib/scans/gdpr-tra
 import { hydrateChecklistPolicyEvidence } from "../../../lib/scans/checklist-evidence-index";
 import type { UnifiedFindingDisplayPacket } from "../../../lib/scans/unified-findings";
 import { getHybridRuntimeEvidence } from "../../../lib/scans/hybrid-runtime-evidence";
-import { verifiedPolicyDocumentUrls } from "../../../lib/scans/verified-policy-document-urls";
+import { retrievedUnconfirmedPolicyUrls, verifiedPolicyDocumentUrls } from "../../../lib/scans/verified-policy-document-urls";
 import {
   buildNonEssentialInventoryTallies,
   classifyInventoryEvidence,
@@ -222,6 +223,15 @@ function collectKeyedStrings(
 
 function policyEvidenceForRow(item: GdprEprivacyCoverageChecklistItem, capturedAt: string) {
   const retained = item.criticalEvidence?.retainedEvidence;
+  if (item.id === "cookie_notice_policy_availability") {
+    const disclosure = embeddedCookieDisclosureSchema.safeParse(retained?.embeddedCookieDisclosure).data;
+    return disclosure ? {
+      capturedAt,
+      documentTitle: "Privacy policy",
+      sourceUrl: disclosure.sourceUrl,
+      sections: [{ heading: disclosure.heading ?? "Cookie disclosure", excerpt: disclosure.excerpt }],
+    } : undefined;
+  }
   const urls = collectKeyedStrings(retained, /(?:source|policy|page).*url|url$/i, 4)
     .filter((value) => /^https?:\/\//i.test(value));
   const snippets = collectKeyedStrings(retained, /snippet|excerpt|evidence.*text|matched.*text/i, 5)
@@ -719,6 +729,7 @@ export function buildTimelineReportModel(scanRecord: ScanDetailResponse, reviewe
     policySurfaceCoverage,
     policySurfaceLinkObserved: getPolicySurfaceLinkObserved(runtimeArtifacts),
     verifiedPolicyDocumentUrls: verifiedPolicyDocumentUrls(runtimeArtifacts),
+    retrievedUnconfirmedPolicyUrls: retrievedUnconfirmedPolicyUrls(runtimeArtifacts),
     gpcResponse,
     gpcTimeline: projectGpcTimeline(gpcResponse),
     gpcLaneStatus,

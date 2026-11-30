@@ -1,6 +1,7 @@
 export type CanonicalPolicyDocumentBrandRelationship = {
   targetDomain: string;
   policyDomains: readonly string[];
+  policyPaths?: readonly string[];
   ownerEntity: string;
   reasonCode: string;
   validFrom?: string;
@@ -87,6 +88,18 @@ export const CANONICAL_POLICY_DOCUMENT_BRAND_RELATIONSHIPS:
       },
     },
     {
+      targetDomain: "nbc.com",
+      policyDomains: ["nbcuniversalprivacy.com"],
+      policyPaths: ["/privacy/cookies"],
+      ownerEntity: "NBCUniversal Media",
+      reasonCode: "canonical_relationship_nbc_cookie_notice",
+      source: {
+        title: "About NBCUniversal",
+        url: "https://www.nbcuniversal.com/about",
+        verifiedAt: "2026-11-30",
+      },
+    },
+    {
       targetDomain: "telemundo.com",
       policyDomains: ["nbcuniversalprivacy.com"],
       ownerEntity: "NBCUniversal Media",
@@ -122,6 +135,7 @@ export function canonicalPolicyDocumentBrandRelationship(input: {
   return CANONICAL_POLICY_DOCUMENT_BRAND_RELATIONSHIPS.find((relationship) =>
     hostnameMatchesDomain(targetHostname, relationship.targetDomain) &&
     relationship.policyDomains.some((domain) => hostnameMatchesDomain(documentHostname, domain)) &&
+    (!relationship.policyPaths || relationship.policyPaths.includes(new URL(input.documentUrl).pathname.replace(/\/+$/, ""))) &&
     relationshipIsValidAt(relationship, input.observedAt)
   );
 }

@@ -4,6 +4,7 @@ import test from "node:test";
 import { classifyPrivacySurface } from "@certscore/contracts";
 import {
   capPolicyCandidatesWithSurfaceDiversity,
+  assessPolicyDocumentSubstance,
   classifyPolicyDocumentOwnership,
   dedupeCandidates,
   deterministicFetchFallback,
@@ -125,6 +126,46 @@ test("multiple observed policies share the cap with cookie and choice surfaces, 
   }
   assert.equal(recapped.length, 6);
   assert.deepEqual(capPolicyCandidatesWithSurfaceDiversity(recapped, 6), recapped);
+});
+
+test("a discovered cookie destination keeps a slot ahead of guessed URLs regardless of its link label", () => {
+  const privacy = observed("/privacy");
+  for (const [path, label] of [
+    ["/cookies", "Do Not Sell My Personal Information"],
+    ["https://privacy.example.net/privacy/cookies", "Ad Choices"],
+    ["https://privacy.example.net/cookie", "Do Not Sell or Share My Personal Information"],
+    ["/repository/Cookie-Policy-2019.pdf", "Cookie Policy"],
+  ]) {
+    const cookie = observed(path!, label);
+    const ranked = select([...guesses(), privacy, cookie], 2);
+    assert.deepEqual(ranked.map(row => row.normalizedUrl), [privacy.normalizedUrl, cookie.normalizedUrl]);
+    assert.equal(ranked[1]?.linkText, label);
+  }
+});
+
+test("a cookie destination labeled as an opt-out leaves room for a distinct opt-out route", () => {
+  const label = "Do Not Sell My Personal Information";
+  const privacy = observed("/privacy");
+  const cookie = observed("/cookies", label);
+  const optOut = observed("/do-not-sell", label);
+  const terms = observed("/terms", "Terms of Use");
+  assert.equal(cookie.deterministicSurfaceType, "do_not_sell_or_share");
+  assert.equal(cookie.deterministicSurfaceType, optOut.deterministicSurfaceType);
+  const capped = capPolicyCandidatesWithSurfaceDiversity([privacy, cookie, optOut, terms], 3);
+  assert.deepEqual(capped, [privacy, cookie, optOut]);
+});
+
+test("cookie-policy verification requires disclosure text or populated table evidence", () => {
+  const url = "https://publisher.example/cookie-policy";
+  const evaluate = (text: string, finalUrl = url, hasCookieTable = false) =>
+    assessPolicyDocumentSubstance({ surfaceType: "cookie_policy", finalUrl, text, hasCookieTable });
+  const body = "Cookie policy. Session cookies expire at the end of your browser session and help us remember your preferences.";
+  assert.equal(evaluate(body).matchesExpectedSurface, true);
+  assert.equal(evaluate("Ce document décrit l’utilisation des cookies de mesure d’audience et des cookies publicitaires.").matchesExpectedSurface, true);
+  assert.equal(evaluate("Cookie notice. Contact. Terms. Privacy portal.").matchesExpectedSurface, false);
+  assert.equal(evaluate("Info cookies. Consultez notre politique de cookies pour plus d’informations.").matchesExpectedSurface, false);
+  assert.equal(evaluate(body, "https://publisher.example/sign-in?next=/cookie-policy").matchesExpectedSurface, false);
+  assert.equal(evaluate("Cookie disclosure table", url, true).matchesExpectedSurface, true);
 });
 
 for (const seeded of [true, false]) {

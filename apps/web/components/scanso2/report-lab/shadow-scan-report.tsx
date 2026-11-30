@@ -430,7 +430,7 @@ function SignalSnapshot({ report, siteOverview = false }: { report: ShadowReport
   const privacyUrls = report.verifiedPolicyDocumentUrls ??
     [...new Set(report.gdprTransparencyRows.flatMap((row) => row.policyEvidence?.sourceUrl ? [row.policyEvidence.sourceUrl] : []))];
   const policySurfaceStatus = projectPolicySurfaceStatus(
-    privacyUrls, report.policySurfaceLinkObserved, report.policySurfaceCoverage,
+    privacyUrls, report.policySurfaceLinkObserved, report.policySurfaceCoverage, report.retrievedUnconfirmedPolicyUrls,
   );
   const observedTransportRows = report.transportRows.filter((row) => row.status === "Observed").length;
   const signalRowClass = "group/signal border-b border-zinc-200 py-2";
@@ -495,6 +495,7 @@ function SignalSnapshot({ report, siteOverview = false }: { report: ShadowReport
             {privacyUrls.length > 0 ? privacyUrls.map((url) => <li key={url}>{url}</li>) : (
               <li>
                 {policySurfaceStatus.detail}
+                {report.retrievedUnconfirmedPolicyUrls?.map(url => <span className="block" key={url}>{url}</span>)}
               </li>
             )}
           </ul>

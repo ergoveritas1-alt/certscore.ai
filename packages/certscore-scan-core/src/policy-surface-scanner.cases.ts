@@ -65,7 +65,7 @@ import {
   wwwFallbackUrlForPolicyFetch,
 } from "./scanners/policy-surface-scanner.js";
 import { preConsentRuntimeScanner } from "./scanners/pre-consent-runtime-scanner.js";
-import { startStaticFixtureServer, type StaticFixturePage } from "./test-fixtures/static-server.js";
+import { createTextPdf, startStaticFixtureServer, type StaticFixturePage } from "./test-fixtures/static-server.js";
 
 import { publisherPolicyHtml, publisherPolicyText, vendorPolicyHtml } from "./test-fixtures/policy-source-association.js";
 
@@ -4588,6 +4588,46 @@ test("policySurfaceScanner samples late GDPR sections beyond the opening classif
     assert.equal(topics.has("dpo_contact"), true);
     assert.equal(topics.has("supervisory_authority"), true);
   });
+});
+
+test("a directly linked cookie PDF is evaluated on its own body rather than privacy-document vocabulary", async () => {
+  const text = [
+    "HOW THIS WEBSITE USES COOKIES",
+    "Session cookies expire at the end of a visit and allow us to keep navigation working while you move between pages.",
+    "Persistent cookies are stored on your device between visits so that your browser can remember language preferences.",
+    ...Array.from({ length: 7 }, () => "Functional cookies are placed by this service to remember display settings and prevent loss of your selections when moving between pages."),
+    "For further information, see the privacy policy.",
+  ].join("\n");
+  assert.equal(assessPolicyTextQuality(text).reason, "low_quality_non_policy_text");
+  const pdf = createTextPdf(text);
+  const server = createServer((request, response) => {
+    if (request.url !== "/cookie-policy.pdf") {
+      response.writeHead(404).end();
+      return;
+    }
+    response.writeHead(200, { "content-type": "application/pdf" }).end(pdf);
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const url = `http://127.0.0.1:${address.port}/`;
+  const dir = await mkdtemp(path.join(tmpdir(), "cookie-policy-pdf-"));
+  try {
+    const recovered = await recoverPolicyDocumentsFromRetainedRenderedLinks({
+      scannerInput: { url, normalizedUrl: url, scanStartedAtMs: Date.now(), internalBudgetMs: 6_000, artifactWriter: await createArtifactWriter(dir) },
+      links: [{ domLocation: "footer", href: `${url}cookie-policy.pdf`, linkText: "Cookie Policy", pageUrl: url }],
+      existingObservations: [],
+    });
+    const cookie = recovered.observations.find(row => row.surfaceType === "cookie_policy");
+    assert.equal(cookie?.documentFormat, "pdf", JSON.stringify(cookie));
+    assert.equal(cookie?.documentRole, "policy_document", JSON.stringify(cookie));
+    assert.equal(cookie?.documentEvaluationState, "usable");
+    assert.ok(cookie?.artifactRefs.some(ref => ref.artifactId.startsWith("policy_surface_text_")));
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test("policySurfaceScanner follows a rendered dated privacy index and extracts the latest PDF", async () => {

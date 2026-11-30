@@ -1,10 +1,44 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+
 import { classifyGdprTransparencyTopics, deriveConsentControlAssessment } from "@certscore/contracts";
 import { deriveGdprEprivacyCoveragePolicyOutcomes as deriveGdprEprivacyCoveragePolicyOutcomesRaw } from "./gdpr-eprivacy-coverage-policy";
 import { GDPR_TRANSPARENCY_MULTILINGUAL_ARTICLE13_PROFILE } from "./gdpr-transparency-production-profile";
 import { adaptGdprTransparencyTopicCandidatesForProduction } from "./gdpr-transparency-topic-evidence-adapter";
 import { buildNormalizedConcerns } from "./normalized-concerns";
+
+test("cookie disclosure coverage identifies the failed check even when link discovery completed", () => {
+  const complete = {
+    inspectionCompleted: true,
+    linkDiscoveryCoverageStatus: "complete",
+    coverageStatus: "complete",
+  };
+  const consent = { inspectionCompleted: true, inspectedPreInteraction: true, coverageStatus: "complete" };
+  const row = (policySurfaceInspection: Record<string, unknown>, consentSurfaceInspection = consent) =>
+    deriveGdprEprivacyCoveragePolicyOutcomes({
+      scanCompleted: true,
+      coverageLimited: false,
+      snapshot: { preconsent_tracking_detected: true, pages_scanned: 1 },
+      runtimeArtifacts: { policySurfaceInspection, consentSurfaceInspection },
+    }).cookie_notice_policy_availability!;
+
+  const retrieval = row({ ...complete, coverageStatus: "limited", documentRetrievalCoverageStatus: "insufficient" });
+  assert.equal(retrieval.status, "Not testable");
+  assert.deepEqual(retrieval.criticalEvidence.missingOrIncompleteSourceSignals.map(gap => [gap.field, gap.expected, gap.actual]), [
+    ["runtimeArtifacts.policySurfaceInspection.coverageStatus", "complete", "limited"],
+  ]);
+  assert.match(retrieval.limitation, /could not verify a usable privacy-policy document/);
+
+  const unfinished = row({ ...complete, inspectionCompleted: false });
+  assert.equal(unfinished.status, "Not testable");
+  assert.equal(unfinished.criticalEvidence.missingOrIncompleteSourceSignals[0]?.field,
+    "runtimeArtifacts.policySurfaceInspection.inspectionCompleted");
+  const consentBeforeInteraction = row(complete, { ...consent, inspectedPreInteraction: false });
+  assert.equal(consentBeforeInteraction.status, "Not testable");
+  assert.equal(consentBeforeInteraction.criticalEvidence.missingOrIncompleteSourceSignals[0]?.field,
+    "runtimeArtifacts.consentSurfaceInspection.inspectedPreInteraction");
+  assert.equal(row(complete).status, "Gap observed");
+});
 
 const completedInputBase = {
   coverageLimited: true,
@@ -3718,8 +3752,10 @@ test("deriveGdprEprivacyCoveragePolicyOutcomes fails closed when cookie-policy o
   assert.equal(outcomes.cookie_notice_policy_availability?.status, "Not testable");
   assert.match(
     outcomes.cookie_notice_policy_availability?.limitation ?? "",
-    /did not retain complete typed coverage/i
+    /The policy inspection did not finish\. The scan did not complete policy link discovery\./
   );
+  assert.ok(outcomes.cookie_notice_policy_availability?.criticalEvidence.missingOrIncompleteSourceSignals
+    .some(gap => gap.field === "runtimeArtifacts.consentControlAssessment.coverage.status" && gap.actual === "limited"));
   assert.equal(outcomes.privacy_notice_availability?.status, "Not testable");
 });
 

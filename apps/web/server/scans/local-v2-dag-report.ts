@@ -34,6 +34,7 @@ import { projectSiteMetadata } from "./site-metadata-projection";
 import { projectAccessibilityAudit, projectPreferenceAccessibilityAudit, accessibilityExamples } from "./accessibility-audit-projection";
 import "server-only";
 import { retainedPolicySectionHeading } from "../../lib/scans/retained-policy-source";
+import { embeddedCookieDisclosureSchema, findEmbeddedCookieDisclosure, type EmbeddedCookieDisclosure } from "../../lib/scans/embedded-cookie-disclosure";
 import { projectRuntimeEvidenceGraphs } from "./runtime-evidence-graph-projection";
 
 import { GetObjectCommand, S3Client, type GetObjectCommandOutput } from "@aws-sdk/client-s3";
@@ -977,6 +978,7 @@ function isReportablePolicySurface(surface: LocalV2PolicySurface) {
   if (surface.status === "fetched") {
     const retainedText = firstString(surface.textExcerpt)?.replace(/\s+/g, " ").trim() ?? "";
     if (surface.surfaceType === "cookie_policy" &&
+      !surface.documentRoleReasonCodes?.includes("substantive_cookie_policy_body_retained") &&
       (surface.governingPolicyBodyAssessment?.state === "insufficient" ||
         (retainedText.length < 120 && (surface.policyCookieDisclosures ?? []).length === 0))) {
       // A fetched route or site-title shell is not a retained cookie policy.
@@ -993,6 +995,15 @@ function isReportablePolicySurface(surface: LocalV2PolicySurface) {
   }
 
   return surface.status === "observed" || hasSubstantivePolicySurfaceEvidence(surface);
+}
+
+function hasReportableCookieDocument(surface: LocalV2PolicySurface) {
+  if (surface.status === "failed" || surface.status === "skipped_budget") return false;
+  // Older retained surfaces have no typed fetch/evaluation state.
+  if (!surface.documentFetchState && !surface.documentEvaluationState) return true;
+  return surface.status === "fetched" && surface.documentFetchState === "fetched" &&
+    surface.documentEvaluationState === "usable" &&
+    ["target_controller", "first_party_brand"].includes(surface.targetRelationship ?? "");
 }
 
 function policySurfaceEvidenceWeight(surface: LocalV2PolicySurface, pageUrl: string | null) {
@@ -2965,7 +2976,8 @@ export function summarizePolicySurfaces(
     gdprTransparencyProductionEvidenceProfileEnabled(gdprTransparencyEvidenceProfile);
   const privacySurfaces = policySurfaces.filter((row) => row.surface.surfaceType === "privacy_policy");
   const cookieSurfaces = policySurfaces.filter((row) =>
-    (row.surface.surfaceType === "cookie_policy" || row.surface.surfaceType === "cookie_settings") &&
+    (row.surface.surfaceType === "cookie_settings" ||
+      row.surface.surfaceType === "cookie_policy" && hasReportableCookieDocument(row.surface)) &&
     !isGenericThirdPartyPrivacySurface(row, rootDomain, { homepageNoGo: options.homepageNoGo === true })
   );
   const cookiePolicyText = cookieSurfaces
@@ -3200,6 +3212,26 @@ export function summarizePolicySurfaces(
     retainedTargetPrivacySurfaces,
     options.policyTextEvidenceContext,
   );
+  let embeddedCookieDisclosure: EmbeddedCookieDisclosure | undefined;
+  if (policyTextEvidenceProjection.sourceBundle.verificationStatus === "verified") {
+    for (const { surface } of article13Surfaces) {
+      const document = policyTextEvidenceProjection.documents.find(({ observationId }) => observationId === surface.observationId);
+      if (document?.artifactVerificationStatus !== "verified" || document.extractionStatus !== "complete" ||
+          document.documentRole !== "policy_document") continue;
+      const retainedText = readPolicySurfaceTextArtifact(surface, options.policyTextEvidenceContext);
+      const passage = retainedText && findEmbeddedCookieDisclosure(retainedText);
+      if (!passage) continue;
+      const source = embeddedCookieDisclosureSchema.safeParse({
+        ...passage,
+        observationId: document.observationId,
+        sourceUrl: document.finalUrl ?? document.requestedUrl,
+      });
+      if (source.success) {
+        embeddedCookieDisclosure = source.data;
+        break;
+      }
+    }
+  }
   const policyTextExtractionHealth = buildPolicyTextExtractionHealth(
     retainedTargetPrivacySurfaces,
     text || retainedTargetPrivacySurfaces.map(row => readPolicySurfaceTextArtifact(row.surface, options.policyTextEvidenceContext)).filter(Boolean).join("\n"),
@@ -3659,8 +3691,9 @@ export function summarizePolicySurfaces(
     // privacy notice is an independent presence fact.
     cookiePolicyPresent: cookieSurfaces.some(row => row.surface.surfaceType === "cookie_policy"),
     dedicatedCookiePolicyPresent: cookieSurfaces.some(row => row.surface.surfaceType === "cookie_policy"),
-    cookieDisclosurePresent: cookieSurfaces.length > 0 || article13Surfaces.some(row =>
+    cookieDisclosurePresent: Boolean(embeddedCookieDisclosure) || cookieSurfaces.length > 0 || article13Surfaces.some(row =>
       row.surface.observedTopics?.includes("cookies") || (row.surface.policyCookieDisclosures?.length ?? 0) > 0),
+    ...(embeddedCookieDisclosure ? { embeddedCookieDisclosure } : {}),
     cookiePolicyUrls: uniqueStrings(cookieSurfaces.map((row) => row.pageUrl ?? row.surface.normalizedUrl ?? row.surface.url)),
     cookieDisclosures: policyCookieDisclosures,
     cookie_disclosures: policyCookieDisclosures,
@@ -6114,7 +6147,7 @@ export function buildMaterializedLocalV2Detail(
   const termsSurface = verifiedPolicySurfaces.find((row) => row.surface.surfaceType === "terms" ||
     row.surface.classifierReasonCodes?.includes("variant_combined_privacy_terms_surface"));
   const cookieSurface = verifiedPolicySurfaces.find((row) =>
-    row.surface.surfaceType === "cookie_policy" ||
+    (row.surface.surfaceType === "cookie_policy" && hasReportableCookieDocument(row.surface)) ||
     row.surface.surfaceType === "cookie_settings"
   );
   const findObservedVendor = (

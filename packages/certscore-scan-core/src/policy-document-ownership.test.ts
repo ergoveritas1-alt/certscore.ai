@@ -17,6 +17,14 @@ test("attributes same-site policies to the scanned target", () => {
   assert.equal(result.ownershipConfidence, 0.98);
 });
 
+test("NBC's reviewed affiliation is limited to the cookie notice route", () => {
+  const targetUrl = "https://www.nbc.com/";
+  const text = "NBCUniversal Cookie Notice. First-party cookies are placed by us on the Services.";
+  const verify = (documentUrl: string) => classifyPolicyDocumentOwnership({ documentUrl, targetUrl, text });
+  assert.equal(verify("https://www.nbcuniversalprivacy.com/privacy/cookies").targetRelationship, "first_party_brand");
+  assert.notEqual(verify("https://www.nbcuniversalprivacy.com/privacy/other").targetRelationship, "first_party_brand");
+});
+
 test("does not treat a cross-site provider policy as the target policy", () => {
   const result = classifyPolicyDocumentOwnership({
     documentTitle: "Cloudflare Privacy Policy",

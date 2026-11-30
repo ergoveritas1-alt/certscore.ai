@@ -2,6 +2,7 @@ import { formatReportSeconds } from "./report-time";
 import { describePreconsentTrackingTiming, readPreconsentTrackingTiming } from "./preconsent-tracking-timing";
 import type { GdprEprivacyCoverageChecklistItem } from "./gdpr-eprivacy-coverage-checklist";
 import { getEvidenceLabel } from "./gdpr-eprivacy-assessment-direction";
+import { cookieDisclosureCoverageRationale, cookiePolicyInspectionGaps } from "./cookie-notice-policy-coverage";
 
 type CanonicalRuntimeEvidenceKind = "advertising" | "analytics" | "retargeting" | "storage" | "tracking";
 
@@ -48,6 +49,17 @@ function getSpecificChecklistRowRationale(item: GdprEprivacyCoverageChecklistIte
   }
 
   if (evidenceLabel === "Not testable") {
+    if (item.id === "cookie_notice_policy_availability") {
+      const statusBasis = item.criticalEvidence.statusBasis;
+      if (statusBasis?.startsWith("Cookie disclosure availability could not be assessed.")) return statusBasis;
+
+      // Historical rows recorded only the link-discovery status, even when a
+      // different policy subcheck blocked assessment. Read the original
+      // inspection saved with that row instead of repeating matching statuses.
+      const policyInspection = getRecord(evidence.policySurfaceInspection ?? evidence.policy_surface_inspection);
+      const policyGaps = policyInspection ? cookiePolicyInspectionGaps(policyInspection) : [];
+      return cookieDisclosureCoverageRationale(policyGaps);
+    }
     return null;
   }
 

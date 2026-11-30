@@ -46,6 +46,7 @@ import { consentAccessibilityDomBindingSchema } from "./consent-accessibility-do
 export * from "./consent-accessibility-dom-binding";
 export * from "./cookie-classification";
 export * from "./cookie-disclosure-column";
+export * from "./cookie-policy-prose";
 import { googleConsentModeObservationSchema } from "./google-consent-mode";
 export * from "./google-consent-mode";
 import { cmpBasicEvidenceSchema, type CmpBasicEvidence, cmpPreferencesEvidenceSchema, type CmpPreferencesEvidence } from "./cmp-audit-evidence";

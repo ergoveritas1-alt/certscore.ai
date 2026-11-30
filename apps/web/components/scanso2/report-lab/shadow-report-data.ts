@@ -177,6 +177,7 @@ export type ShadowReportData = {
   policySurfaceCoverage: "complete" | "limited" | "unavailable";
   policySurfaceLinkObserved?: boolean;
   verifiedPolicyDocumentUrls?: string[] | null;
+  retrievedUnconfirmedPolicyUrls?: string[];
   acceptPath?: ExecutiveAcceptPathProjection | null;
   choicePathComparison?: ChoicePathComparison | null;
   rejectPath?: ExecutiveRejectPathProjection | null;

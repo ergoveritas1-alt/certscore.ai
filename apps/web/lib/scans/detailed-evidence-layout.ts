@@ -11,7 +11,7 @@ export function detailedEvidenceLayout(report: ShadowReportData) {
   const platformRows = report.consentRows.filter(row => ["cmp_framework_signal_observed", "consent-management-framework"].includes(row.id));
   const cookieRows = report.consentRows.filter(row => row.id === "cookie_notice_policy_availability" || row.id === "cookie-notice-policy").map(row => ({
     ...row, title: "Cookie disclosure available",
-    summary: row.status === "Observed" ? "A cookie policy or disclosure notice was found." : row.summary,
+    summary: row.status === "Observed" && !row.policyEvidence ? "A cookie policy or disclosure notice was found." : row.summary,
   }));
   const policyRows = [...report.gdprTransparencyRows, ...cookieRows];
   const rejectActivityCaptured = report.cmpAudit?.version === "cmp_audit_report.v3" &&

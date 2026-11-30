@@ -1,6 +1,7 @@
 import type { BrowserPolicyLink } from "@certscore/contracts";
 import { PolicyGuessStop } from "../policy-guess-stop.js";
 import { retainedPolicyBodyDeclarations } from "../policy-body-declarations";
+import { hasSubstantiveCookiePolicyText, isCookiePolicyAccessShell, isCookiePolicyDestination } from "../cookie-policy-content";
 import { nonGoverningPolicyDocumentReason, type NonGoverningPolicyReason } from "../policy-document-purpose";
 import { createPrivacyFrameContinuityProof } from "../privacy-frame-continuity";
 import { buildPrivacyChoiceDiagnostics, createPrivacyChoiceDomDiagnostics } from "../privacy-choice-diagnostics";
@@ -2150,6 +2151,7 @@ export function prioritizePolicyCandidateEvaluation(
       Number(Boolean(right.candidate.verifiedDocument)) - Number(Boolean(left.candidate.verifiedDocument)) ||
       Number(isBrowserPolicyFallback(right.candidate)) - Number(isBrowserPolicyFallback(left.candidate)) ||
       californiaDocumentPriority(left.candidate) - californiaDocumentPriority(right.candidate) ||
+      observedPolicyDocumentPriority(left.candidate) - observedPolicyDocumentPriority(right.candidate) ||
       surfacePriority(left.candidate.deterministicSurfaceType) - surfacePriority(right.candidate.deterministicSurfaceType) ||
       policyCandidateDiscoveryPriority(left.candidate) - policyCandidateDiscoveryPriority(right.candidate) ||
       commonPathEvaluationPriority(left.candidate) - commonPathEvaluationPriority(right.candidate) ||
@@ -2881,8 +2883,8 @@ async function processPolicyCandidate({
   const analysisVisibleText = boundedAfterSoftBudget
     ? boundedPrefetchedPolicyAnalysisText(retainedVisibleText)
     : retainedVisibleText;
-  const textQuality = assessPolicyTextQuality(analysisVisibleText);
-  if (textQuality.reason === "low_quality_access_challenge") {
+  const policyTextQuality = assessPolicyTextQuality(analysisVisibleText);
+  if (policyTextQuality.reason === "low_quality_access_challenge") {
     const excerpt = boundedExcerpt(analysisVisibleText, []);
     return {
       observation: observationFromCandidate(effectiveCandidate, {
@@ -2914,12 +2916,25 @@ async function processPolicyCandidate({
       MAX_POLICY_SURFACE_TEXT_ARTIFACT_CHARS, policySurfaceTextArtifactBudget.remainingChars),
   });
   if (retainedPrivacyDocumentCandidate) effectiveCandidate = retainedPrivacyDocumentCandidate;
+  const cookieTable = effectiveCandidate.deterministicSurfaceType === "cookie_policy" && !boundedAfterSoftBudget
+    ? extractPolicyCookieDisclosuresFromHtml(fetchedHtml, effectiveCandidate.normalizedUrl)
+    : [];
   const documentSubstance = assessPolicyDocumentSubstance({
     surfaceType: effectiveCandidate.deterministicSurfaceType,
     text: analysisVisibleText,
     title,
     finalUrl: fetchedFinalUrl,
+    hasCookieTable: cookieTable.some(row => row.purpose || row.duration),
   });
+  // The generic privacy-text quality gate can reject real cookie PDFs that
+  // lack Article 13 topics. Only a linked, owned PDF with cookie-specific
+  // evidence can resolve that particular mismatch.
+  const retainedCookiePdf = policyTextQuality.reason === "low_quality_non_policy_text" &&
+    fetched.documentFormat === "pdf" && isObservedFetchableCookieCandidate(candidate) &&
+    effectiveCandidate.deterministicSurfaceType === "cookie_policy" &&
+    ["target_controller", "first_party_brand"].includes(ownership.targetRelationship ?? "") &&
+    documentSubstance.matchesExpectedSurface;
+  const textQuality = retainedCookiePdf ? { ...policyTextQuality, usable: true } : policyTextQuality;
   const californiaChoiceBarrier = !boundedAfterSoftBudget && documentSubstance.reasonCode !== "soft_404" &&
     ["do_not_sell_or_share", "your_privacy_choices"].includes(linkedChoiceCandidate.deterministicSurfaceType) &&
     linkedChoiceCandidate.deterministicClassifierProvenance === "privacy_surface_classifier.v1" &&
@@ -3016,6 +3031,7 @@ async function processPolicyCandidate({
         html: boundedAfterSoftBudget ? "" : fetchedHtml,
         retainedPolicySections: policySections,
         sourceUrl: effectiveCandidate.normalizedUrl,
+        tableRows: effectiveCandidate.deterministicSurfaceType === "cookie_policy" ? cookieTable : undefined,
       })
     : [];
   const retainedPolicySections = retainedPolicySectionsForObservation(policySections);
@@ -3282,12 +3298,15 @@ async function processPolicyCandidate({
       text: normalizeWhitespace(retainedVisibleText),
       textArtifact: policySurfaceTextArtifactRef,
     });
+  const primaryObservation = choiceObservation && !documentFacetVerified ? choiceObservation : retainedObservation;
+  const cookieDocument = verifyRetainedCookiePolicyDocument(primaryObservation, retainedVisibleText);
   return {
-    observation: choiceObservation && !documentFacetVerified ? choiceObservation : retainedObservation,
+    observation: primaryObservation.surfaceType === "cookie_policy" ? cookieDocument ?? primaryObservation : primaryObservation,
     artifactRefs,
     secondaryCandidates: termsPrivacy?.candidate && !prefetchedOnly
       ? [termsPrivacy.candidate, ...childSelection.fetchCandidates] : childSelection.fetchCandidates,
-    secondaryCandidateObservations: [...(termsPrivacy?.observation ? [termsPrivacy.observation] : []),
+    secondaryCandidateObservations: [...(cookieDocument && primaryObservation.surfaceType !== "cookie_policy" ? [cookieDocument] : []),
+      ...(termsPrivacy?.observation ? [termsPrivacy.observation] : []),
       ...(choiceObservation && documentFacetVerified ? [choiceObservation] : []), ...recoveredShellObservations, ...observationsForUnselectedPrivacyIndexChildren(
       childSelection.observedChildCandidates,
     )],
@@ -3566,6 +3585,7 @@ export type PolicyDocumentSubstanceAssessment = {
     | NonGoverningPolicyReason
     | "consent_settings_shell"
     | "application_error_shell"
+    | "cookie_policy_body_unverified"
     | "multilingual_policy_reviewable"
     | "obvious_navigation_shell"
     | "soft_404"
@@ -3586,6 +3606,7 @@ export function assessPolicyDocumentSubstance(input: {
   text: string;
   title?: string;
   finalUrl?: string;
+  hasCookieTable?: boolean;
 }): PolicyDocumentSubstanceAssessment {
   const normalized = normalizeWhitespace(`${input.title ?? ""}\n${input.text}`);
   if (looksLikePolicyDocumentSoft404({
@@ -3658,10 +3679,10 @@ export function assessPolicyDocumentSubstance(input: {
     return { matchesExpectedSurface: substantive, reasonCode: substantive ? "substantive_privacy_signals" : "regional_notice_substance_unverified" };
   }
   if (input.surfaceType === "cookie_policy") {
-    const cookieSignal = /\b(?:cookie|browser storage|local storage|tracking technolog)\b/i.test(normalized);
-    return cookieSignal || obviousNavigationShellSignals < 2
+    return !isCookiePolicyAccessShell(input.finalUrl ?? "", input.title) &&
+      (input.hasCookieTable || hasSubstantiveCookiePolicyText(normalized))
       ? { matchesExpectedSurface: true, reasonCode: "surface_specific_signal" }
-      : { matchesExpectedSurface: false, reasonCode: "obvious_navigation_shell" };
+      : { matchesExpectedSurface: false, reasonCode: "cookie_policy_body_unverified" };
   }
   if (input.surfaceType === "terms") {
     const termsSignal = /\b(?:terms of (?:use|service)|conditions of (?:use|service)|agreement)\b/i.test(normalized);
@@ -3670,6 +3691,51 @@ export function assessPolicyDocumentSubstance(input: {
       : { matchesExpectedSurface: false, reasonCode: "obvious_navigation_shell" };
   }
   return { matchesExpectedSurface: true, reasonCode: "unrestricted_surface" };
+}
+
+/** Retain a verified cookie document without changing the meaning of a link
+ * originally observed as an opt-out or privacy-choice control. */
+export function verifyRetainedCookiePolicyDocument(
+  observation: PolicySurfaceObservation,
+  text: string,
+): PolicySurfaceObservation | undefined {
+  const cookieDocument = observation.surfaceType === "cookie_policy";
+  const finalUrl = observation.finalUrl ?? observation.normalizedUrl ?? observation.url;
+  const choiceDestination = ["your_privacy_choices", "do_not_sell_or_share"].includes(observation.surfaceType) &&
+    observation.directlyLinkedFromScannedPage === true &&
+    isCookiePolicyDestination(finalUrl);
+  if ((!cookieDocument && !choiceDestination) ||
+    observation.status !== "fetched" || observation.documentFetchState !== "fetched" ||
+    observation.documentEvaluationState !== "usable" ||
+    (observation.httpStatus ?? 0) < 200 || (observation.httpStatus ?? 0) >= 300 ||
+    !["target_controller", "first_party_brand"].includes(observation.targetRelationship ?? "") ||
+    observation.documentTextCoverage?.status !== "complete" ||
+    observation.documentTextCoverage.retainedTextChars !== normalizeWhitespace(text).length ||
+    !assessPolicyDocumentSubstance({
+      surfaceType: "cookie_policy", title: observation.title, text, finalUrl,
+      hasCookieTable: observation.policyCookieDisclosures?.some(row => row.purpose || row.duration),
+    }).matchesExpectedSurface) return undefined;
+
+  const verified = { ...observation,
+    documentRole: "policy_document" as const,
+    documentRoleReasonCodes: ["substantive_cookie_policy_body_retained"],
+    governingPolicyBodyAssessment: undefined,
+    governingPolicySelection: undefined,
+  };
+  if (cookieDocument) return verified;
+  return {
+    ...verified,
+    observationId: `${observation.observationId}_verified_cookie_document`,
+    surfaceType: "cookie_policy",
+    californiaChoiceBarrier: undefined,
+    mayLeadToConsentControls: false,
+    mentionedControls: [],
+    article13DisclosureSignals: [],
+    discardedArticle13DisclosureSignals: [],
+    gdprTransparencyTopicCandidates: [],
+    retainedArticle13SectionEvidence: [],
+    gdprTransparencyTopicCoverageDiagnostics: [],
+  };
 }
 
 export function looksLikePolicyDocumentSoft404(input: {
@@ -6316,8 +6382,8 @@ export function deterministicFetchFallback(candidates: PolicySurfaceCandidate[])
       candidate.deterministicScore >= 0.5,
     )
     .sort((left, right) =>
+      observedPolicyDocumentPriority(left) - observedPolicyDocumentPriority(right) ||
       surfacePriority(left.deterministicSurfaceType) - surfacePriority(right.deterministicSurfaceType) ||
-      Number(isObservedFetchablePrivacyCandidate(right)) - Number(isObservedFetchablePrivacyCandidate(left)) ||
       policyDocumentScopePriority(left) - policyDocumentScopePriority(right) ||
       materialPolicySupplementPriority(left) - materialPolicySupplementPriority(right) ||
       policyCandidateDiscoveryPriority(left) - policyCandidateDiscoveryPriority(right) ||
@@ -6661,6 +6727,20 @@ function isObservedFetchablePrivacyCandidate(candidate: PolicySurfaceCandidate):
     !isObviousCommercePolicyFalsePositive(candidate);
 }
 
+function isObservedFetchableCookieCandidate(candidate: PolicySurfaceCandidate): boolean {
+  return candidate.fetchable && !candidate.observationOnly && candidate.deterministicScore >= 0.5 &&
+    isDirectlyLinkedPolicyCandidate(candidate) && !isCommonPathFallbackCandidate(candidate) &&
+    !isObviousCommercePolicyFalsePositive(candidate) &&
+    (candidate.deterministicSurfaceType === "cookie_policy" ||
+      (["do_not_sell_or_share", "your_privacy_choices"].includes(candidate.deterministicSurfaceType) &&
+        isCookiePolicyDestination(candidate.normalizedUrl)));
+}
+
+function observedPolicyDocumentPriority(candidate: PolicySurfaceCandidate): number {
+  if (isObservedFetchablePrivacyCandidate(candidate)) return 0;
+  return isObservedFetchableCookieCandidate(candidate) ? 1 : 2;
+}
+
 export function capPolicyCandidatesWithSurfaceDiversity(
   candidates: PolicySurfaceCandidate[],
   limit: number,
@@ -6686,6 +6766,15 @@ export function capPolicyCandidatesWithSurfaceDiversity(
     selected.add(key);
     selectedSurfaceTypes.add(candidate.deterministicSurfaceType);
     diverse.push(candidate);
+  }
+
+  const observedCookie = candidates.find(isObservedFetchableCookieCandidate);
+  if (observedCookie && diverse.length < limit) {
+    selected.add(candidateKey(observedCookie));
+    // A choice-labeled cookie destination fills the cookie slot. Keep the
+    // choice slot available for a distinct route.
+    selectedSurfaceTypes.add("cookie_policy");
+    diverse.push(observedCookie);
   }
 
   for (const candidate of candidates) {
@@ -7416,9 +7505,14 @@ function canonicalPolicyBodyContextTermCount(title: string | undefined, text: st
   return PRIVACY_EVIDENCE_LOCALE_REGISTRY.reduce((best, entry) => {
     const labels = entry.privacyPolicyLabels.map((term) => term.normalize("NFKC").toLowerCase());
     if (!labels.some((term) => normalizedTitleAndOpening.includes(term))) return best;
+    // Arabic notices may describe personal data as personal information,
+    // including the colloquial spelling with a final heh.
+    const arabicPersonalInformation = entry.locale === "ar" &&
+      /(?:^|[^\p{L}])(?:ال)?معلومات (?:ال)?شخصي[ةه](?!\p{L})/u.test(normalizedText);
     const contextTerms = uniqueStrings(entry.contextHints
       .map((term) => term.normalize("NFKC").toLowerCase()));
-    return Math.max(best, contextTerms.filter((term) => normalizedText.includes(term)).length);
+    return Math.max(best, contextTerms.filter((term) => normalizedText.includes(term)).length +
+      Number(arabicPersonalInformation));
   }, 0);
 }
 
@@ -10912,9 +11006,10 @@ export function extractPolicyCookieDisclosures(input: {
   html: string;
   retainedPolicySections: PolicySurfaceObservation["retainedPolicySections"];
   sourceUrl: string;
+  tableRows?: PolicyCookieDisclosureObservation[];
 }): PolicyCookieDisclosureObservation[] {
   const rows = [
-    ...extractPolicyCookieDisclosuresFromHtml(input.html, input.sourceUrl),
+    ...(input.tableRows ?? extractPolicyCookieDisclosuresFromHtml(input.html, input.sourceUrl)),
     ...extractPolicyCookieDisclosuresFromSections(
       input.retainedPolicySections,
       input.sourceUrl,

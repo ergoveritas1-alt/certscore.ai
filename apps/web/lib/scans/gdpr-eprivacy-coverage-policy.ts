@@ -1,4 +1,6 @@
 import { isCompletePrivacyPolicyAbsence } from "./privacy-policy-discovery";
+import { cookieDisclosureCoverageRationale, cookiePolicyInspectionGaps } from "./cookie-notice-policy-coverage";
+import { embeddedCookieDisclosureSchema } from "./embedded-cookie-disclosure";
 import {controlAccessibilityReceipt} from "@certscore/contracts";
 import { readAfterRejectScoringAssessment } from "./after-reject-scoring-policy";
 import { GDPR_NARROW_RULES, gdprNarrowFindingId, GDPR_NARROW_SIGNAL, isActiveGdprNarrowKind } from "@certscore/contracts";
@@ -428,32 +430,35 @@ function getPolicySurfaceInspection(runtimeArtifacts: Record<string, unknown> | 
   );
 }
 
-function hasCompletePolicySurfaceLinkDiscovery(input: GdprEprivacyCoveragePolicyInput) {
-  const inspection = getPolicySurfaceInspection(input.runtimeArtifacts);
-  return (
-    getBoolean(inspection, ["inspectionCompleted", "inspection_completed"]) === true &&
-    getString(inspection, ["linkDiscoveryCoverageStatus", "link_discovery_coverage_status"]) === "complete" &&
-    getString(inspection, ["coverageStatus", "coverage_status"]) === "complete" &&
-    getStringArray(inspection, ["limitationKeys", "limitation_keys"]).length === 0
-  );
-}
-
-function hasCompleteConsentSurfaceCoverage(input: GdprEprivacyCoveragePolicyInput) {
-  const assessment = getConsentControlAssessmentFromArtifacts(input.runtimeArtifacts);
+function cookieConsentSurfaceGaps(
+  input: GdprEprivacyCoveragePolicyInput,
+  assessment: ReturnType<typeof getConsentControlAssessmentFromArtifacts>,
+) {
   if (assessment) {
-    return (
-      assessment.assessmentStatus === "complete" &&
-      assessment.coverage.status === "complete" &&
-      assessment.document.identityStatus === "matched" &&
-      assessment.scan.noGo === false
-    );
+    const path = "runtimeArtifacts.consentControlAssessment.";
+    return [
+      assessment.assessmentStatus !== "complete"
+        ? sourceGap(path + "assessmentStatus", "complete", assessment.assessmentStatus, "The consent assessment did not finish.") : null,
+      assessment.coverage.status !== "complete"
+        ? sourceGap(path + "coverage.status", "complete", assessment.coverage.status, "The scan retained incomplete consent-banner evidence.") : null,
+      assessment.document.identityStatus !== "matched"
+        ? sourceGap(path + "document.identityStatus", "matched", assessment.document.identityStatus, "The consent evidence could not be matched to the scanned page.") : null,
+      assessment.scan.noGo !== false
+        ? sourceGap(path + "scan.noGo", false, assessment.scan.noGo, "The scan did not reach the intended page for the consent check.") : null,
+    ].filter((gap): gap is GdprEprivacyCoverageSourceSignalGap => gap !== null);
   }
   const inspection = getConsentSurfaceInspection(input.runtimeArtifacts);
-  return (
-    getBoolean(inspection, ["inspectionCompleted", "inspection_completed"]) === true &&
-    getBoolean(inspection, ["inspectedPreInteraction", "inspected_pre_interaction"]) === true &&
-    getString(inspection, ["coverageStatus", "coverage_status"]) === "complete"
-  );
+  if (!inspection) return [sourceGap("runtimeArtifacts.consentSurfaceInspection", "retained", "missing",
+    "The saved scan has no pre-interaction consent inspection record.")];
+  const path = "runtimeArtifacts.consentSurfaceInspection.";
+  const completed = getBoolean(inspection, ["inspectionCompleted", "inspection_completed"]);
+  const preInteraction = getBoolean(inspection, ["inspectedPreInteraction", "inspected_pre_interaction"]);
+  const coverage = getString(inspection, ["coverageStatus", "coverage_status"]);
+  return [
+    completed !== true ? sourceGap(path + "inspectionCompleted", true, completed ?? "missing", "The consent inspection did not finish.") : null,
+    preInteraction !== true ? sourceGap(path + "inspectedPreInteraction", true, preInteraction ?? "missing", "The scan did not confirm the consent-banner inspection occurred before interaction.") : null,
+    coverage !== "complete" ? sourceGap(path + "coverageStatus", "complete", coverage ?? "missing", "The scan retained incomplete consent-banner evidence.") : null,
+  ].filter((gap): gap is GdprEprivacyCoverageSourceSignalGap => gap !== null);
 }
 
 function hasTypedConsentSurfaceObservation(input: GdprEprivacyCoveragePolicyInput) {
@@ -2872,16 +2877,23 @@ function deriveCookieNoticePolicyAvailabilityOutcome(input: GdprEprivacyCoverage
     ]).length > 0;
 
   if (policySurfaceAvailable) {
+    const embedded = canonicalSurfaceAdmission
+      ? embeddedCookieDisclosureSchema.safeParse(policyDisclosureSummary?.embeddedCookieDisclosure).data
+      : undefined;
+    const location = embedded?.heading ? ` under “${embedded.heading}”` : "";
     return makeOutcome(
       "cookie_notice_policy_availability",
       "Observed",
-      granularCookieInventoryConfirmed
+      embedded
+        ? `A cookie disclosure was found in the site’s privacy policy${location}.`
+        : granularCookieInventoryConfirmed
         ? `A durable cookie disclosure surface and named-cookie inventory were retained in the tested context (${disclosedCookieNames.length} named cookie${disclosedCookieNames.length === 1 ? "" : "s"}${disclosedCookieNames.length > 0 ? `, including ${disclosedCookieNames.slice(0, 5).join(", ")}` : ""}). ${preferenceInterfaceConfirmed ? "A cookie preference interface was also retained." : "A separate cookie preference interface was not confirmed."}`
         : preferenceInterfaceConfirmed
           ? "A durable cookie disclosure surface and cookie preference interface were retained in the tested context; a granular named-cookie inventory was not confirmed."
         : "A durable cookie disclosure surface was retained in the tested context; a granular named-cookie inventory or preference interface was not confirmed.",
       [
         "Evidence: cookie policy or cookie disclosure surface retained",
+        ...(embedded ? [`Policy URL: ${embedded.sourceUrl}`, `Excerpt: ${embedded.excerpt}`] : []),
         granularCookieInventoryConfirmed
           ? `Evidence: named-cookie inventory retained (${disclosedCookieNames.length}): ${disclosedCookieNames.slice(0, 8).join(", ")}`
           : "Not confirmed: granular named-cookie inventory",
@@ -2891,7 +2903,8 @@ function deriveCookieNoticePolicyAvailabilityOutcome(input: GdprEprivacyCoverage
       {
         retainedEvidence: {
           cookieNoticeObserved: true,
-          cookiePolicyPresent: true,
+          cookiePolicyPresent: embedded ? getBoolean(policyDisclosureSummary, ["dedicatedCookiePolicyPresent"]) === true : true,
+          ...(embedded ? { embeddedCookieDisclosure: embedded } : {}),
           granularCookieInventoryConfirmed,
           policyCookieDisclosures: compactArray(policyCookieDisclosures, 40),
           disclosedCookieNames: compactArray(disclosedCookieNames, 40),
@@ -2949,44 +2962,22 @@ function deriveCookieNoticePolicyAvailabilityOutcome(input: GdprEprivacyCoverage
     );
   }
 
-  const policyLinkDiscoveryComplete = hasCompletePolicySurfaceLinkDiscovery(input);
-  const consentSurfaceCoverageComplete = hasCompleteConsentSurfaceCoverage(input);
-  if (!policyLinkDiscoveryComplete || !consentSurfaceCoverageComplete) {
-    const incompleteSources = [
-      !policyLinkDiscoveryComplete ? "policy-surface link discovery" : null,
-      !consentSurfaceCoverageComplete ? "pre-interaction consent-surface inspection" : null,
-    ].filter((value): value is string => value !== null);
+  const policyGaps = cookiePolicyInspectionGaps(policySurfaceInspection);
+  const consentGaps = cookieConsentSurfaceGaps(input, consentControlAssessment);
+  const missingOrIncompleteSourceSignals = [...policyGaps, ...consentGaps];
+  if (missingOrIncompleteSourceSignals.length > 0) {
     return makeOutcome(
       "cookie_notice_policy_availability",
       "Not testable",
-      `Cookie notice/policy absence cannot be determined because ${incompleteSources.join(" and ")} did not retain complete typed coverage.`,
+      cookieDisclosureCoverageRationale(missingOrIncompleteSourceSignals),
       ["Evidence limitation: incomplete canonical cookie-notice/policy coverage"],
       {
-        missingOrIncompleteSourceSignals: [
-          !policyLinkDiscoveryComplete
-            ? sourceGap(
-                "runtimeArtifacts.policySurfaceInspection.linkDiscoveryCoverageStatus",
-                "complete",
-                getString(policySurfaceInspection, ["linkDiscoveryCoverageStatus", "link_discovery_coverage_status"]) ?? "missing",
-                "Complete typed policy-surface discovery is required before projecting cookie-policy absence.",
-              )
-            : null,
-          !consentSurfaceCoverageComplete
-            ? sourceGap(
-                "runtimeArtifacts.consentControlAssessment.coverage.status",
-                "complete",
-                getConsentControlAssessmentFromArtifacts(input.runtimeArtifacts)?.coverage.status ??
-                  getString(getConsentSurfaceInspection(input.runtimeArtifacts), ["coverageStatus", "coverage_status"]) ??
-                  "missing",
-                "Complete typed pre-interaction consent-surface coverage is required before projecting cookie-notice absence.",
-              )
-            : null,
-        ].filter((value): value is GdprEprivacyCoverageSourceSignalGap => value !== null),
+        missingOrIncompleteSourceSignals,
         retainedEvidence: {
-          consentSurfaceCoverageComplete,
+          consentSurfaceCoverageComplete: consentGaps.length === 0,
           cookieNoticeObserved: false,
           cookiePolicyPresent: false,
-          policyLinkDiscoveryComplete,
+          policyLinkDiscoveryComplete: policyGaps.length === 0,
           policySurfaceInspection,
           preConsentRuntimeEvidence,
         },

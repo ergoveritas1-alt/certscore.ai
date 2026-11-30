@@ -48,6 +48,26 @@ test("multilingual notice context remains reviewable without English disclosure 
   assert.equal(body.state,"substantive");
 });
 
+test("Arabic privacy notices recognize colloquial personal-information wording", () => {
+  const title = "سياسة الخصوصية";
+  const url = "https://example.test/privacy-policy/";
+  const classification = classifyPrivacySurface({ linkText: "Privacy Policy", url });
+  const candidate = {
+    normalizedUrl: url,
+    deterministicSurfaceType: "privacy_policy",
+    deterministicMatchStrength: classification.matchStrength,
+    deterministicClassifierReasonCodes: classification.reasonCodes,
+  } as PolicySurfaceCandidate;
+  const assess = (text: string) => assessGoverningPolicyBodyEvidence({
+    candidate, text, title, documentTextChars: text.length, documentTextCoverageStatus: "complete",
+    documentSubstance: { matchesExpectedSurface: true, reasonCode: "multilingual_policy_reviewable" },
+    targetRelationship: "target_controller", evidenceBoundObservedTopicCount: 0, substantiveDisclosureSignalCount: 0,
+  });
+  const body = assess(`${title}. ${"تصف هذه الوثيقة أنواع المعلومات الشخصيه التي نجمعها وكيف نستخدمها. ".repeat(55)}`);
+  assert.equal(body.state, "substantive");
+  assert.notEqual(assess("الرئيسية المنتجات الخدمات تواصل معنا ".repeat(90)).state, "substantive");
+});
+
 test("a corroborated substantive notice remains eligible when a preference center is also retained", () => {
   const text=("Privacy Policy. We collect personal data to provide our services. We retain personal data for six months. You have the right to access and delete your information. ").repeat(20)+
     " Privacy Preference Center. Reject all cookies. Allow all cookies. Manage consent preferences.";

@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { ControlStatusGrid, getGpcSnapshotLabel, SignalSnapshot } from "./shadow-scan-report";
 import { SHADOW_REPORT, type ShadowReportData } from "./shadow-report-data";
 
-test("snapshot distinguishes a detected policy link from a verified policy URL", () => {
+test("snapshot describes an unverified privacy-policy signal without claiming a link", () => {
   const report = {
     ...SHADOW_REPORT,
     policySurfaceCoverage: "complete" as const,
@@ -14,9 +14,22 @@ test("snapshot distinguishes a detected policy link from a verified policy URL",
     verifiedPolicyDocumentUrls: [],
   };
   const snapshot = renderToStaticMarkup(createElement(SignalSnapshot, { report }));
-  assert.match(snapshot, /Policy link detected/);
-  assert.match(snapshot, /The scan detected a policy link but did not retain a verified policy URL/);
-  assert.doesNotMatch(snapshot, /No public policy URL was observed|0 found/);
+  assert.match(snapshot, /Privacy policy unverified/);
+  assert.match(snapshot, /The scan recorded a privacy-policy signal\. This check could not verify a link or page\./);
+  assert.doesNotMatch(snapshot, /Policy link detected|0 found/);
+});
+
+test("snapshot shows a retrieved URL with unconfirmed policy content", () => {
+  const url = "https://example.test/privacy-policy/";
+  const report = {
+    ...SHADOW_REPORT,
+    verifiedPolicyDocumentUrls: [],
+    retrievedUnconfirmedPolicyUrls: [url],
+  };
+  const snapshot = renderToStaticMarkup(createElement(SignalSnapshot, { report }));
+  assert.match(snapshot, /Policy content unconfirmed/);
+  assert.ok(snapshot.includes(url));
+  assert.doesNotMatch(snapshot, /1 found/);
 });
 
 test("every GPC snapshot status stays below twenty characters", () => {

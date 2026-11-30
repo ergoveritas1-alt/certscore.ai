@@ -5,10 +5,13 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { assessCmsSignals, assessCmsPluginSignals, buildTechnologyInventory, type CmsSecurityProjection, type CmsSignal } from "@certscore/contracts";
 import { SHADOW_REPORT, type ShadowReportData } from "../../components/scans/report-lab/shadow-report-data";
 import { EvidenceDirectory } from "../../components/scans/report-lab/shadow-scan-report";
+import { mapChecklistRow } from "../../components/scans/report-lab/timeline-report-model";
 import { CmpDetails } from "../../components/scans/cmp-details";
 import { RegulatoryChecklistCorrectionSteps } from "../../components/scans/regulatory-checklist-evidence-details";
 import { CMP_AUDIT_CRITERIA } from "./cmp-audit-projection";
 import { buildDetailedEvidenceExport } from "./detailed-evidence-report";
+import { deriveGdprEprivacyCoveragePolicyOutcomes } from "./gdpr-eprivacy-coverage-policy";
+import { deriveGdprEprivacyCoverageChecklist } from "./gdpr-eprivacy-coverage-checklist";
 import { buildReportDisplayExport } from "../api-v2/report-display-export";
 import { selectReportEvidenceSection } from "../api-v2/report-evidence-selection";
 import { buildReportEvidencePage } from "../api-v2/report-evidence-page";
@@ -68,6 +71,42 @@ test("privacy-policy wording distinguishes a signal from retained policy evidenc
     assert.doesNotMatch(html, /A privacy-policy link or page was found\./);
     assert.deepEqual(report, before);
   }
+});
+
+test("an embedded cookie disclosure keeps the privacy-policy location in the report and export", () => {
+  const report = fixture();
+  report.reviewFocus = "gdpr_eprivacy";
+  const source = {
+    observationId: "verified-privacy-policy",
+    sourceUrl: "https://example.test/privacy",
+    heading: "Cookies et préférences",
+    excerpt: "Nous utilisons des cookies pour mémoriser vos préférences.",
+  };
+  const input = {
+    coverageLimited: false,
+    scanCompleted: true,
+    runtimeArtifacts: { policyDisclosureSummary: {
+      policySurfaceAdmissionVersion: "target_policy_surfaces.v1",
+      cookieDisclosurePresent: true,
+      dedicatedCookiePolicyPresent: false,
+      embeddedCookieDisclosure: source,
+    } },
+    snapshot: { preconsent_tracking_detected: true },
+  };
+  const coverageOutcomes = deriveGdprEprivacyCoveragePolicyOutcomes(input);
+  const id = "cookie_notice_policy_availability";
+  assert.equal(coverageOutcomes[id]?.status, "Observed");
+  assert.equal(coverageOutcomes[id]?.criticalEvidence.retainedEvidence.cookiePolicyPresent, false);
+  const checklist = deriveGdprEprivacyCoverageChecklist({ ...input, coverageOutcomes, unifiedFindings: [] });
+  report.consentRows = [mapChecklistRow(checklist.find(row => row.id === id)!, "")];
+  const { detailedEvidence } = buildDetailedEvidenceExport(report);
+  const row = detailedEvidence.sections.find(section => section.id === "policy")?.rows.find(item => item.id === id);
+  assert.match(row?.summary ?? "", /privacy policy under “Cookies et préférences”/);
+  assert.ok(row?.evidenceRefs.includes(`Policy URL: ${source.sourceUrl}`));
+  assert.ok(row?.evidenceRefs.includes(`Excerpt: ${source.excerpt}`));
+  const html = renderToStaticMarkup(<EvidenceDirectory report={report} />);
+  assert.ok(html.includes(source.heading));
+  assert.ok(html.includes(source.sourceUrl));
 });
 
 test("report and focused exports retain the 13 CMP outcomes, comparisons and shared display wording", () => {
