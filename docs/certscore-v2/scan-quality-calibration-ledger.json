@@ -3612,8 +3612,8 @@
     },
     "https://slate.com/": {
       "consecutiveNoGoCount": 0,
-      "cooldownUntil": "2026-12-29T20:37:34.008Z",
-      "lastContactAt": "2026-12-01T20:37:34.008Z",
+      "cooldownUntil": "2026-12-29T20:45:11.992Z",
+      "lastContactAt": "2026-12-01T20:45:11.992Z",
       "lastContactSource": "calibration",
       "lastNoGoReasons": [],
       "lastOutcome": "completed",
@@ -3742,7 +3742,7 @@
     }
   },
   "ledgerVersion": "certscore.scan_quality_calibration_ledger.1",
-  "updatedAt": "2026-12-01T20:38:26.094Z",
+  "updatedAt": "2026-12-01T20:45:18.522Z",
   "contactOnlyUrls": [
     "https://10tv.com/",
     "https://aacsb.edu/",
