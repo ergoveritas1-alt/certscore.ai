@@ -24,6 +24,7 @@ export const CERTSCORE_PRIVACY_POLICY_SECTIONS = [
   {
     title: "3. Usage And Operational Data",
     body: [
+      "Our servers also count requests for public pages and whether a browser confirmed a view. These counts work independently of Google Analytics and your cookie choice.",
       "We may collect technical information needed to operate the service, such as authentication events, usage logs, scan status events, browser metadata, and product interaction data. Authenticated application activity, including page and report views, scan actions, clicks, and form outcomes, is recorded with your account and relevant scan identifiers for operations, support, reliability, and security independently of optional analytics consent. These activity records are restricted to authorized administrators and retained for up to 90 days, subject to routine deletion processing. We do not include form contents, passwords, or report contents in these activity records."
     ]
   },
@@ -36,10 +37,8 @@ export const CERTSCORE_PRIVACY_POLICY_SECTIONS = [
   {
     title: "5. Purposes Of Processing Personal Data",
     body: [
-      "Processing purposes: CertScore.ai processes personal data and service data for account administration, authentication, scan and report delivery, monitoring, customer support, billing, security, fraud and abuse prevention, product reliability, optional analytics after consent, legal or business recordkeeping, and responding to privacy requests.",
-      "CertScore.ai may process account and submitted information to create and manage accounts, authenticate users, provide scans and reports, manage plans, respond to requests, send service messages, and operate customer support.",
-      "CertScore.ai may process usage and operational data to run the service, secure accounts, debug errors, monitor scan status, improve product reliability, measure product usage after optional analytics consent, prevent abuse, and maintain business records.",
-      "CertScore.ai may process public website scan data to generate evidence-led reports, support remediation review, preserve limited evidence context, compare changes over time, and operate monitoring or validation workflows requested by users."
+      "We use personal data to manage accounts and billing, deliver scans and reports, send service messages, and respond to support and privacy requests.",
+      "We use operational records to secure the service, prevent abuse, diagnose errors, monitor reliability and meet recordkeeping obligations. Section 9 explains how we measure website use."
     ]
   },
   {
@@ -47,14 +46,14 @@ export const CERTSCORE_PRIVACY_POLICY_SECTIONS = [
     body: [
       "Legal basis for processing personal data: CertScore.ai relies on performance of a contract when processing is needed to create or manage an account, authenticate a user, provide requested scans and reports, administer a paid plan, or respond to service requests.",
       "CertScore.ai relies on legitimate interests to secure the service, prevent fraud and abuse, maintain reliability, diagnose errors, provide customer support, and improve the service, where those interests are not overridden by the rights and interests of affected individuals.",
-      "CertScore.ai relies on consent for optional Google Analytics and on legal obligations when processing or retaining records is required by applicable law. Consent may be withdrawn through Cookie preferences without affecting processing that occurred before withdrawal."
+      "CertScore.ai relies on consent for optional Google Analytics where prior consent is required and on legal obligations when processing or retaining records is required by applicable law. Consent may be withdrawn through Cookie preferences without affecting processing that occurred before withdrawal."
     ]
   },
   {
     title: "7. Third-Party Service Providers And Recipients",
     body: [
       "Recipients of personal data may include third-party infrastructure and service providers that receive or process information on our behalf. These recipient and provider categories include cloud hosting, PostgreSQL-compatible database hosting, S3-compatible object storage, job processing, email delivery, payment and subscription processing, authentication, analytics, security, and operational monitoring.",
-      "Current provider examples include AWS for hosting and infrastructure, Stripe for payment and subscription processing, Gmail SMTP where applicable for email delivery, and Google Analytics for optional website analytics. Provider use may vary by feature, account state, and operational configuration.",
+      "Providers include Cloudflare for website delivery and regional measurement eligibility, AWS for hosting, Stripe for payment and subscription processing, Gmail SMTP where applicable for email delivery, and Google Analytics for optional website analytics. Provider use may vary by feature, account state, and operational configuration.",
       "These providers process data to operate, secure, troubleshoot, measure, bill for, or support the CertScore.ai service. CertScore.ai does not describe service-provider access alone as a sale of personal information."
     ]
   },
@@ -67,9 +66,11 @@ export const CERTSCORE_PRIVACY_POLICY_SECTIONS = [
   {
     title: "9. Cookies And Analytics",
     body: [
-      "CertScore.ai uses cookies and similar technologies to operate the service, maintain sessions, remember preferences, protect accounts, and understand usage.",
-      "CertScore.ai uses Klaro to record your optional analytics choice in your browser. If you allow Google Analytics, it uses first-party cookies to measure page visits and selected interactions. Google Analytics advertising and personalization settings stay off.",
-      "Users can reject optional analytics from the consent surface and can review, change, or withdraw analytics consent from the Cookie preferences link in the site footer."
+      "We use cookies to keep you signed in and protect your account. We save your cookie choice in this browser.",
+      "Google Analytics uses first-party cookies to measure visits. If you opt in, it can also measure interactions such as outbound clicks, downloads and form interactions. We disable Google Analytics advertising features.",
+      "Where regional measurement is active, we may count visits to selected public pages before you choose, even with Global Privacy Control (GPC) on. This applies only when Cloudflare locates your connection in Australia or in California, Colorado, Hawaii, Illinois, Indiana, Texas or Virginia. In the EU, elsewhere outside these regions, or when your location is unknown, Google Analytics waits for your permission.",
+      "Choose Reject all to turn off Google Analytics in this browser, wherever you are. You can change your choice at any time through Cookie preferences in the footer.",
+      "On the pilot application page, you can separately allow Reddit to measure whether its ads led to an application. GPC keeps that measurement off."
     ]
   },
   {

@@ -88,8 +88,9 @@ export default function TermsPage() {
           <Badge tone="warning">Automated scanning only. No legal advice. No certification.</Badge>
           <h1 className="text-4xl font-semibold tracking-tight text-slate-900">Terms of Service</h1>
           <p className="text-lg text-slate-600">
-            These terms explain how CertScore.ai may be used and set expectations around lawful use,
-            service limitations, subscriptions, cancellation, acceptable use, and the review-oriented nature of the product.
+            These terms cover use of CertScore.ai, scan limitations, subscriptions and cancellation.
+            For information about your data and cookie choices, read our{" "}
+            <a className="underline underline-offset-4" href="/privacy">Privacy Policy</a>.
           </p>
           <p className="text-sm leading-6 text-slate-600">
             To cancel a paid subscription, sign in and use{" "}

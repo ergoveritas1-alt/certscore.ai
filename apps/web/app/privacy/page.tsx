@@ -1,4 +1,3 @@
-import { Badge } from "@website-signal-risk-scanner/ui";
 import type { Metadata } from "next";
 import { SiteFooter } from "../../components/layout/site-footer";
 import { SiteHeader } from "../../components/layout/site-header";
@@ -18,18 +17,10 @@ export default function PrivacyPage() {
       <SiteHeader />
       <section className="mx-auto max-w-4xl px-6 py-16">
         <div className="space-y-4">
-          <Badge tone="neutral">Public scan data, account data, and retained evidence context</Badge>
           <h1 className="text-4xl font-semibold tracking-tight text-slate-900">Privacy Policy</h1>
           <p className="text-lg text-slate-600">
-            This page explains how CertScore.ai handles account information, public website scan data,
-            limited evidence context, cookies, and the third-party infrastructure used to operate the service.
-          </p>
-          <p className="text-sm leading-6 text-slate-600">
-            Privacy contact point:{" "}
-            <a className="font-medium text-sky-700 hover:text-sky-800" href="mailto:privacy@certscore.ai">
-              privacy@certscore.ai
-            </a>
-            .
+            Learn how CertScore.ai handles your information when you visit the site, create an account or run a scan.
+            {" "}<a className="underline underline-offset-4" href="#cookies-analytics">Cookies and analytics</a>
           </p>
           <p className="text-sm text-slate-600">
             To exercise privacy rights, use{" "}

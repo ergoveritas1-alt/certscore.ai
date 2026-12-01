@@ -1,17 +1,21 @@
 import { applyAnalyticsConsent, isAnalyticsBlockedInBrowser, parseKlaroAnalyticsChoice } from "./consent";
+import { checkCaliforniaMeasurement, isCaliforniaMeasurementPage } from "./california-measurement";
 import { createGoogleAnalytics } from "./consent-bootstrap";
 import {
   ANALYTICS_CONSENT_STORAGE_KEY,
+  CALIFORNIA_ANALYTICS_ID,
   GOOGLE_ANALYTICS_ID,
   GOOGLE_ANALYTICS_SERVICE,
   KLARO_CONSENT_STORAGE_KEY,
   PILOT_REDDIT_CONSENT_KEY
 } from "./consent-shared";
 
-const syncProductionGoogle = createGoogleAnalytics(process.env.NODE_ENV === "production" ? GOOGLE_ANALYTICS_ID : "");
+const syncProductionGoogle = createGoogleAnalytics(
+  process.env.NODE_ENV === "production" ? GOOGLE_ANALYTICS_ID : "", CALIFORNIA_ANALYTICS_ID
+);
 
 function createConfig(storageName: string, privacyPolicyUrl: string) {
-  const analyticsCookies = ["_ga", `_ga_${GOOGLE_ANALYTICS_ID.slice(2)}`];
+  const analyticsCookies = ["_ga", ...[GOOGLE_ANALYTICS_ID, CALIFORNIA_ANALYTICS_ID].map(id => `_ga_${id.slice(2)}`)];
   return {
     elementID: "certscore-klaro",
     storageMethod: "localStorage",
@@ -29,7 +33,7 @@ function createConfig(storageName: string, privacyPolicyUrl: string) {
         privacyPolicy: { name: "Privacy policy" },
         consentNotice: {
           title: "Cookie preferences",
-          description: "Optional Google Analytics cookies help us measure site usage. {privacyPolicy}",
+          description: "In the regions listed in our privacy policy, Google Analytics may count public page visits before you choose, even with GPC on. Elsewhere it waits for permission. Reject all turns it off. {privacyPolicy}",
           learnMore: "Cookie settings"
         },
         consentModal: { title: "Cookie preferences" },
@@ -42,8 +46,12 @@ function createConfig(storageName: string, privacyPolicyUrl: string) {
       name: GOOGLE_ANALYTICS_SERVICE,
       title: "Google Analytics",
       purposes: ["analytics"],
-      translations: { en: { description: "Measures page visits and selected actions to help improve CertScore.ai." } },
-      cookies: analyticsCookies.flatMap((name) => [[name, "/"], [name, "/", ".certscore.ai"]])
+      translations: { en: { description: "Allow CertScore.ai to measure visits and interactions. Saving this setting as off also stops automatic page-view measurement." } },
+      get cookies() {
+        return parseKlaroAnalyticsChoice(window.localStorage.getItem(storageName)) === "denied"
+          ? analyticsCookies.flatMap((name) => [[name, "/"], [name, "/", ".certscore.ai"]])
+          : [];
+      }
     }]
   };
 }
@@ -72,9 +80,15 @@ declare global {
 export function mountKlaroConsent(klaro: Klaro, options?: { storageName: string; privacyPolicyUrl: string }) {
   const storageName = options?.storageName ?? KLARO_CONSENT_STORAGE_KEY;
   const storage = window.localStorage;
-  const rawChoice = storage.getItem(storageName);
-  if (rawChoice !== null && parseKlaroAnalyticsChoice(rawChoice) === null) storage.removeItem(storageName);
-  if (!options && parseKlaroAnalyticsChoice(rawChoice) === null) {
+  function readPreference() {
+    const raw = storage.getItem(storageName);
+    if (raw === null || parseKlaroAnalyticsChoice(raw) !== null) return raw;
+    // Keep a damaged preference closed until the visitor chooses again.
+    const denied = encodeURIComponent(JSON.stringify({ [GOOGLE_ANALYTICS_SERVICE]: false }));
+    storage.setItem(storageName, denied);
+    return denied;
+  }
+  if (readPreference() === null && !options) {
     const legacy = storage.getItem(ANALYTICS_CONSENT_STORAGE_KEY);
     if (legacy === "denied") {
       storage.setItem(storageName, encodeURIComponent(JSON.stringify({ [GOOGLE_ANALYTICS_SERVICE]: false })));
@@ -84,11 +98,40 @@ export function mountKlaroConsent(klaro: Klaro, options?: { storageName: string;
   }
 
   let wasGranted = false;
+  let geoPath: string | undefined;
+  let california = false;
+  let lookup: AbortController | undefined;
+
+  function clearLocation() {
+    lookup?.abort();
+    lookup = undefined;
+    geoPath = undefined;
+    california = false;
+  }
 
   function sync(explicit = false) {
-    const recordedChoice = parseKlaroAnalyticsChoice(storage.getItem(storageName));
+    const raw = readPreference();
+    const recordedChoice = parseKlaroAnalyticsChoice(raw);
     const granted = recordedChoice === "granted" && !isAnalyticsBlockedInBrowser();
-    if (!options) syncProductionGoogle(granted);
+    if (!options) {
+      const { hostname, pathname } = window.location;
+      const checkLocation = process.env.NODE_ENV === "production" &&
+        (hostname === "certscore.ai" || hostname === "www.certscore.ai") &&
+        raw === null && isCaliforniaMeasurementPage(pathname);
+      if (!checkLocation) clearLocation();
+      else if (geoPath !== pathname) {
+        clearLocation();
+        geoPath = pathname;
+        const pending = new AbortController();
+        lookup = pending;
+        void checkCaliforniaMeasurement(pending.signal).then((eligible) => {
+          if (pending.signal.aborted || window.location.pathname !== pathname) return;
+          california = eligible;
+          sync(); // Re-read the preference even if its storage event is still queued.
+        });
+      }
+      syncProductionGoogle(granted, checkLocation && california);
+    }
     applyAnalyticsConsent(granted ? "granted" : "denied", {
       cleanup: recordedChoice === "denied" || (wasGranted && recordedChoice === null),
       explicit: explicit && (granted || recordedChoice === "denied")
@@ -111,7 +154,7 @@ export function mountKlaroConsent(klaro: Klaro, options?: { storageName: string;
   function onStorage(event: StorageEvent) {
     if (event.storageArea !== storage || (event.key !== storageName && event.key !== null)) return;
     sync();
-    if (parseKlaroAnalyticsChoice(storage.getItem(storageName)) === null) {
+    if (storage.getItem(storageName) === null) {
       manager.resetConsents();
     } else {
       manager.loadConsents();
@@ -120,6 +163,18 @@ export function mountKlaroConsent(klaro: Klaro, options?: { storageName: string;
     render();
   }
 
+  function suspend() {
+    clearLocation();
+    if (!options) syncProductionGoogle(false);
+  }
+  function onPageHide(event: PageTransitionEvent) {
+    if (event.persisted) suspend();
+  }
+  function onPageShow(event: PageTransitionEvent) {
+    if (event.persisted) sync();
+  }
+  window.addEventListener("pagehide", onPageHide);
+  window.addEventListener("pageshow", onPageShow);
   window.addEventListener("storage", onStorage);
   return {
     sync,
@@ -131,7 +186,10 @@ export function mountKlaroConsent(klaro: Klaro, options?: { storageName: string;
       render();
     },
     dispose: () => {
+      suspend();
       manager.unwatch(watcher);
+      window.removeEventListener("pagehide", onPageHide);
+      window.removeEventListener("pageshow", onPageShow);
       window.removeEventListener("storage", onStorage);
     }
   };

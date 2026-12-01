@@ -66,3 +66,27 @@ test("manual page views omit private route details and campaign exclusions stay 
   assert.equal(googleAnalyticsPagePath("/pricing?utm_source=private#section"), "/pricing");
   assert.equal(googleAnalyticsPagePath("/preview/private-reference?email=person@example.test"), "/preview/:detail");
 });
+
+test("California measurement uses its own destination and an opt-in does not repeat the page view", () => {
+  const result = browser();
+  const sync = createGoogleAnalytics("G-PRIMARY", "G-CALIFORNIA");
+  sync(false, true);
+  assert.match(result.scripts[0]!.src, /id=G-CALIFORNIA$/);
+  assert.equal(Reflect.get(result.window, "ga-disable-G-PRIMARY"), true);
+  assert.equal(Reflect.get(result.window, "ga-disable-G-CALIFORNIA"), false);
+  const config = result.calls().find(call => call[0] === "config")?.[2];
+  assert.equal(config.groups, "california_page_views");
+  assert.equal(config.restricted_data_processing, true);
+  assert.equal(result.calls().at(-1)?.[2].send_to, "G-CALIFORNIA");
+  sync(true);
+  assert.equal(Reflect.get(result.window, "ga-disable-G-CALIFORNIA"), false);
+  assert.equal(Reflect.get(result.window, "ga-disable-G-PRIMARY"), false);
+  assert.equal(result.calls().filter(call => call[1] === "page_view").length, 1);
+  result.location.pathname = "/pricing/next";
+  sync(true);
+  assert.equal(result.calls().at(-1)?.[1].page_title, "/pricing/next");
+  assert.equal(result.calls().filter(call => call[1] === "page_view").length, 1);
+  sync(false);
+  assert.equal(Reflect.get(result.window, "ga-disable-G-CALIFORNIA"), true);
+  assert.equal(Reflect.get(result.window, "ga-disable-G-PRIMARY"), true);
+});

@@ -1,0 +1,15 @@
+{
+  "ref": "certscore_california_measurement",
+  "description": "CertScore.ai regional page measurement",
+  "expression": "(http.host in {\"certscore.ai\" \"www.certscore.ai\"} and http.request.uri.path eq \"/api/public/measurement-policy\" and http.request.method eq \"GET\" and http.response.code eq 204 and (ip.src.country eq \"AU\" or (ip.src.country eq \"US\" and ip.src.region_code in {\"CA\" \"CO\" \"HI\" \"IL\" \"IN\" \"TX\" \"VA\"})))",
+  "action": "rewrite",
+  "action_parameters": {
+    "headers": {
+      "x-certscore-measurement": {
+        "operation": "set",
+        "value": "public-page-measurement"
+      }
+    }
+  },
+  "enabled": true
+}

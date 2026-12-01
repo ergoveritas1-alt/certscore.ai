@@ -1,5 +1,6 @@
 export const ANALYTICS_CONSENT_STORAGE_KEY = "certscore:analytics-consent:v1";
 export const KLARO_CONSENT_STORAGE_KEY = "certscore:cookie-preferences:v1";
+export const CALIFORNIA_ANALYTICS_ID = "G-MPWCKS9H9V";
 export const GOOGLE_ANALYTICS_SERVICE = "google-analytics";
 export const GOOGLE_ANALYTICS_ID = "G-B6TQVX35ZB";
 export const ANALYTICS_CONSENT_CHANGE_EVENT = "certscore:analytics-consent-change";

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { Metadata } from "next";
-import { Badge, Card, CardContent, CardHeader, CardTitle } from "@website-signal-risk-scanner/ui";
+import { Card, CardContent, CardHeader, CardTitle } from "@website-signal-risk-scanner/ui";
 import { PrivacyRequestForm } from "../../components/privacy/privacy-request-form";
 import { SiteFooter } from "../../components/layout/site-footer";
 import { SiteHeader } from "../../components/layout/site-header";
@@ -31,10 +31,9 @@ export default async function PrivacyRequestPage({ searchParams }: PrivacyReques
       <section className="border-b border-slate-200 bg-white">
         <div className="mx-auto max-w-5xl px-6 py-16">
           <div className="max-w-3xl space-y-4">
-            <Badge tone="neutral">Data access, deletion, correction, portability, objection, and opt-out</Badge>
             <h1 className="text-4xl font-semibold tracking-tight text-slate-950">Privacy request</h1>
             <p className="text-lg text-slate-600">
-              Use this form to submit a data subject request or other privacy rights request to CertScore.ai.
+              Use this form to request access, correction, deletion or a copy of your data, or to object to its use.
               You can also email{" "}
               <a className="font-medium text-sky-700 hover:text-sky-800" href="mailto:privacy@certscore.ai">
                 privacy@certscore.ai
@@ -69,9 +68,9 @@ export default async function PrivacyRequestPage({ searchParams }: PrivacyReques
                   <CardTitle>What to expect</CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-3 text-sm leading-6 text-slate-600">
-                  <p>Submit the request from your account email when possible. That gives us a lower-friction verification path.</p>
+                  <p>If you have an account, using its email address helps us verify your request.</p>
                   <p>We may ask for proportionate identity verification before disclosing, deleting, or changing records.</p>
-                  <p>Requests are triaged by request type, identifiers provided, and applicable jurisdiction.</p>
+                  <p>To turn off Google Analytics in this browser, open Cookie preferences in the footer and choose Reject all.</p>
                 </CardContent>
               </Card>
 
