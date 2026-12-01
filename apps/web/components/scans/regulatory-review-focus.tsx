@@ -7,12 +7,10 @@ import { DisclosureChevron } from "./report-finding-row";
 import { EvidenceStatusBadge } from "./evidence-status-badge";
 import { CaliforniaReviewCoverage as CaliforniaChoiceInspection } from "./california-review-coverage";
 import { californiaPrivacyReviewSchema, type CaliforniaPrivacyReview } from "@certscore/contracts";
-import { EvidenceHeaderStatus } from "./evidence-header-status";
 import React from "react";
-import type { PrivacyAuditEvidence, ReportReviewFocus } from "@certscore/api-contracts";
+import type { PrivacyAuditEvidence } from "@certscore/api-contracts";
 export { RegulatoryReviewFocus } from "./report-posture-tabs";
-import { californiaPrivacyEvidence, PRIVACY_CONTROL_LABELS as controlLabels, PRIVACY_TOPIC_LABELS as topicLabels } from "../../lib/scans/california-privacy-evidence";
-import { EvidenceSectionHeader } from "./evidence-section-header";
+import { type californiaPrivacyEvidence, PRIVACY_TOPIC_LABELS as topicLabels } from "../../lib/scans/california-privacy-evidence";
 import { CALIFORNIA_REVIEW_FAMILY_LABELS,californiaCoverageFamilyLabel, type CaliforniaReviewCoverage, type CaliforniaRightsClauseAssessment, type CaliforniaCollectionNoticeAssessment,type CaliforniaCollectionNoticeV2,type CaliforniaCollectionNoticeV3,type CaliforniaCollectionNoticeV4,type CaliforniaCollectionNoticeV5,type RuntimeStoragePurposeV2,type RuntimeScriptEvidence,type CaliforniaSaleSharingAssessment } from "@certscore/contracts";
 
 type CollectionPoint=(CaliforniaCollectionNoticeAssessment|CaliforniaCollectionNoticeV2|CaliforniaCollectionNoticeV3|CaliforniaCollectionNoticeV4|CaliforniaCollectionNoticeV5)["points"][number];
@@ -151,7 +149,7 @@ export function CaliforniaCoverageSummary({coverage, choicePresence, policyChoic
         </div>
       </details> : null}
       {coverage ? <p>{californiaCoverageLabel(coverage)}</p> : null}
-      <EvidenceJumpLink targetId="california-privacy-evidence" className="inline-block text-xs">View California privacy review ↓</EvidenceJumpLink>
+      <EvidenceJumpLink targetId="california-privacy-evidence" className="inline-block text-xs">View California assessment ↓</EvidenceJumpLink>
     </div>
   </details>;
 }
@@ -197,75 +195,103 @@ export function CaliforniaCoverageDetails({coverage,rightsAssessment,collectionN
   </section>;
 }
 
-export function CaliforniaPrivacyWorkpaper({ evidence: retainedEvidence, focus, scanId, assessment, gpcAvailable = false, homepage = false, ...coverageProps }: CaliforniaCoverageProps & {
-  evidence?: PrivacyAuditEvidence | null; focus: ReportReviewFocus; scanId?: string;
-  assessment?: CaliforniaPrivacyReview | null; gpcAvailable?: boolean; homepage?: boolean;
+const californiaNoticeLabels = {
+  privacy_policy: "Privacy policy",
+  california_notice: "California privacy notice",
+  notice_at_collection: "Notice at collection",
+} as const;
+
+export function CaliforniaNoticeEvidence({ notices, rightsAssessment }: {
+  notices: PrivacyAuditEvidence["notices"];
+  rightsAssessment?: CaliforniaCoverageProps["rightsAssessment"];
 }) {
-  if (focus !== "ccpa_cpra") return null;
-  const { evidence, candidates, section } = californiaPrivacyEvidence(retainedEvidence, scanId);
+  const rightsLabels = { right_to_know: "Access", right_to_delete: "Deletion", right_to_correct: "Correction", non_discrimination: "Non-discrimination" } as const;
+  const rights = rightsAssessment?.topics.filter(topic => topic.status === "disclosed" && topic.passages.length)
+    .map(topic => rightsLabels[topic.topic]) ?? [];
+  if (!notices.length && !rights.length) return null;
+  return <div className="mt-3 space-y-3 text-xs leading-5" data-california-notice-evidence>
+    {notices.map(notice => <div key={notice.evidenceRef}>
+      <a className="break-words font-medium text-sky-800 underline" href={notice.url} target="_blank" rel="noreferrer">{californiaNoticeLabels[notice.kind]}</a>
+      {notice.passages.length ? <ul aria-label="Notice topics" className="mt-1 flex flex-wrap gap-1.5">
+        {[...new Set(notice.passages.map(passage => passage.topic))].map(topic =>
+          <li key={topic} className="rounded-md bg-slate-50 px-2 py-0.5 text-slate-700">{topicLabels[topic]}</li>)}
+      </ul> : null}
+    </div>)}
+    {rights.length ? <div>
+      <p className="font-medium text-zinc-800">Rights wording found</p>
+      <ul aria-label="Rights wording found" className="mt-1 flex flex-wrap gap-1.5">
+        {rights.map(right => <li key={right} className="rounded-md bg-slate-50 px-2 py-0.5 text-slate-700">{right}</li>)}
+      </ul>
+    </div> : null}
+  </div>;
+}
+
+export function CaliforniaVerifiedPrivacyControls({ controls }: { controls: PrivacyAuditEvidence["controls"] }) {
+  if (!controls.length) return null;
+  return <section className="mt-3 space-y-1.5 text-xs leading-5" data-california-verified-controls>
+    <h4 className="font-semibold text-zinc-800">Verified privacy controls</h4>
+    <ul className="divide-y divide-zinc-200 rounded-md border border-zinc-200">
+      {controls.map(control => <li key={control.evidenceRef} className="px-3 py-2">
+        {control.destinationUrl ?
+          <a className="break-words font-medium text-sky-800 underline" href={control.destinationUrl} target="_blank" rel="noreferrer">{control.label}</a> :
+          <span className="break-words font-medium text-zinc-800">{control.label}</span>}
+        <p className="text-zinc-600">{control.placement.replaceAll("_", " ")} · {control.retrieval === "fetched" ? "Destination retrieved" : control.retrieval === "not_attempted" ? "Destination not fetched" : `Destination fetch ${control.retrieval.replaceAll("_", " ")}`}</p>
+        <p className="break-words text-zinc-500">Evidence {control.evidenceRef}</p>
+      </li>)}
+    </ul>
+  </section>;
+}
+
+export function CaliforniaPrivacyWorkpaper({ privacy, scanId, assessment, gpcAvailable = false, homepage = false, ...coverageProps }: CaliforniaCoverageProps & {
+  privacy: ReturnType<typeof californiaPrivacyEvidence>;
+  scanId?: string;
+  assessment?: CaliforniaPrivacyReview | null;
+  gpcAvailable?: boolean;
+  homepage?: boolean;
+}) {
+  const { evidence, candidates } = privacy;
   const parsedAssessment = californiaPrivacyReviewSchema.safeParse(assessment);
   const registration = parsedAssessment.success && parsedAssessment.data.contractVersion === "certscore.california-privacy-review.v10" &&
     (!scanId || parsedAssessment.data.scanId === scanId) ? parsedAssessment.data.agentRegistrationAssessment : undefined;
-  const topics = evidence ? [...new Set(evidence.notices.flatMap(notice => notice.passages.map(passage => passage.topic)))] : [];
-  const rightsLabels = { right_to_know: "Access", right_to_delete: "Deletion", right_to_correct: "Correction", non_discrimination: "Non-discrimination" } as const;
-  const rights = coverageProps.rightsAssessment?.topics.filter(topic => topic.status === "disclosed" && topic.passages.length)
-    .map(topic => rightsLabels[topic.topic]) ?? [];
-  const choices = [...new Set(evidence?.controls.map(control => control.label) ?? [])];
-  return <details id="california-privacy-evidence" className="group/privacy-choices border-b border-r border-zinc-200 p-5">
-    <EvidenceSectionHeader title={section.title}
-      recap={section.recap}
-      badge={<EvidenceHeaderStatus rows={section.displayStatus === "Limited" ? [{status: "Limited"}] : section.displayStatus === "Review" ? [{status: "Needs review"}] : []} />} />
-    <div className="mt-4 space-y-3 text-sm text-zinc-700">
-      <dl className="space-y-2 text-xs leading-5" data-california-review-summary>
-        {choices.length ? <div><dt className="font-semibold text-zinc-800">Choices found</dt><dd>{choices.join(" · ")}</dd></div> : null}
-        {topics.length ? <div><dt className="font-semibold text-zinc-800">Disclosures captured</dt><dd>{topics.map(topic => topicLabels[topic]).join(" · ")}</dd></div> : null}
-        {rights.length ? <div><dt className="font-semibold text-zinc-800">Rights wording found</dt><dd>{rights.join(" · ")}</dd></div> : null}
-      </dl>
-      {!choices.length && !topics.length && !rights.length ? <p className="text-xs text-zinc-600">{evidence ? "Capture details are available below." : "No verified evidence retained for this visit."}</p> : null}
-      {gpcAvailable ? <p className="text-xs"><EvidenceJumpLink targetId="gpc-evidence" className="text-sky-800 underline">View GPC evidence ↓</EvidenceJumpLink></p> : null}
-      <details className="border-t border-zinc-200 pt-3 text-xs" data-california-review-details>
-        <summary className="cursor-pointer font-medium text-zinc-600">Evidence &amp; assessment details</summary>
-        <div className="mt-4 space-y-6">
-          <CaliforniaCoverageDetails {...coverageProps} />
-          {registration ? <section data-california-agent-registration>
-            <h3 className="font-semibold">Authorized-agent registration requirement</h3>
-            <blockquote className="mt-2 border-l-2 border-zinc-200 pl-3">{registration.excerpt}</blockquote>
-            <p className="mt-2 text-xs">Review the stated registration condition and available authorization routes for individuals acting as agents.</p>
-            <a className="mt-1 inline-block break-all text-sky-800 underline" href={registration.sourceDocumentUrl} target="_blank" rel="noreferrer">Retained policy source</a>
-            <p className="text-xs text-zinc-500">Evidence: {registration.evidenceRef}</p>
-          </section> : null}
-          <CaliforniaChoiceInspection assessment={assessment && (!scanId || assessment.scanId === scanId) ? assessment : undefined} homepage={homepage} />
-          {!evidence ? <p>No verified privacy-choice or notice evidence was retained for this scan. This does not establish that these items are absent.</p> : <>
-            <dl className="space-y-2">{Object.entries(controlLabels).map(([kind, label]) => {
-              const rows = evidence.controls.filter(row => row.kind === kind);
-              const pending = candidates.filter(row => row.kind === kind);
-              return <div key={kind}><dt className="font-semibold">{label}</dt><dd>{rows.map(row => <div key={row.evidenceRef} className="mt-1">
-                <span>Observed: “{row.label}” · {row.placement.replaceAll("_", " ")}</span>
-                {row.destinationUrl ? <a className="ml-2 break-all text-sky-800 underline" href={row.destinationUrl} target="_blank" rel="noreferrer">View destination</a> : <span> · No separate HTTP destination retained</span>}
-                <p className="text-xs text-zinc-500">{row.retrieval === "fetched" ? "Destination page retrieved" : row.retrieval === "not_attempted" ? "Destination page not fetched" : `Destination fetch ${row.retrieval.replaceAll("_", " ")}`} · Evidence: {row.evidenceRef}</p>
-              </div>)}{pending.map(row => <div key={row.evidenceRef} className="mt-1 text-zinc-600">
-                <span>Link identified: “{row.label}” · {row.verification === "visibility_unverified" ? "visibility not verified" : "accessible name not verified"}.</span>
-                <a className="ml-2 break-all text-sky-800 underline" href={row.destinationUrl} target="_blank" rel="noreferrer">Retained destination</a>
-                <p className="text-xs text-zinc-500">Visitor-facing choice not confirmed. Evidence: {row.evidenceRef}</p>
-              </div>)}{!rows.length && !pending.length ? "No retained evidence; absence was not verified." : null}</dd></div>;
-            })}</dl>
-            <div><h3 className="font-semibold">Notice topics found</h3>
-              {!evidence.notices.length ? <p className="mt-2">No verified, target-owned notice text available in this workpaper.</p> : evidence.notices.map(notice => <div className="mt-3 border-t border-zinc-100 pt-3" key={notice.evidenceRef}>
-                <a className="break-all text-sky-800 underline" href={notice.url} target="_blank" rel="noreferrer">{notice.kind.replaceAll("_", " ")}</a>
-                <p className="text-xs text-zinc-500">{notice.passages.length} {notice.passages.length === 1 ? "topic" : "topics"} located · {notice.directlyLinkedFromScannedPage ? "Linked from the scanned page" : "Direct link not established"}</p>
-                {notice.passages.length ? <><p className="mt-2 text-xs">{notice.passages.map(passage => topicLabels[passage.topic]).join(" · ")}</p>
-                  <details className="mt-2 text-xs text-zinc-500"><summary className="cursor-pointer">View retained passages</summary>
-                    {notice.passages.map(passage => <div className="mt-2" key={passage.topic}><p className="font-semibold">{topicLabels[passage.topic]}</p><blockquote className="mt-1 border-l-2 border-zinc-200 pl-3 leading-5">{passage.excerpt}</blockquote></div>)}
-                  </details></> : null}
-                {!notice.passages.length ? <p className="text-xs">No supported topic passage located in the retained excerpt.</p> : null}
-              </div>)}
-            </div>
-            {evidence.truncated ? <p>Display limits apply; this workpaper is not an exhaustive inventory of privacy surfaces.</p> : null}
-            <details className="border-t border-zinc-200 pt-3 text-xs text-zinc-500"><summary className="cursor-pointer">Evidence scope</summary><p className="mt-2">This passive scan verifies visible links, retained destinations, and located notice topics. It does not submit opt-out choices or determine whether the notice is complete.</p></details>
-            <details className="border-t border-zinc-200 pt-3 text-xs text-zinc-500"><summary className="cursor-pointer">Evidence provenance</summary><p className="mt-2 break-all">Captured {evidence.capturedAt} · Source SHA-256: {evidence.sourceHash}</p></details>
-          </>}
-        </div>
-      </details>
+  return <details id="california-privacy-evidence" className="mt-3 scroll-mt-6 text-xs text-zinc-700" data-california-review-details>
+    <summary className="report-evidence-link w-fit cursor-pointer py-1 font-medium">View California assessment</summary>
+    <div className="mt-2 space-y-4 border-l border-zinc-200 pl-3">
+      <CaliforniaCoverageDetails {...coverageProps} />
+      {registration ? <section data-california-agent-registration>
+        <h4 className="font-semibold">Authorized-agent registration requirement</h4>
+        <blockquote className="mt-2 border-l-2 border-zinc-200 pl-3">{registration.excerpt}</blockquote>
+        <p className="mt-2 text-xs">Review the stated registration condition and available authorization routes for individuals acting as agents.</p>
+        <a className="mt-1 inline-block break-all text-sky-800 underline" href={registration.sourceDocumentUrl} target="_blank" rel="noreferrer">Retained policy source</a>
+        <p className="text-xs text-zinc-500">Evidence {registration.evidenceRef}</p>
+      </section> : null}
+      <CaliforniaChoiceInspection assessment={assessment && (!scanId || assessment.scanId === scanId) ? assessment : undefined} homepage={homepage} />
+      {!evidence ? <p>No verified privacy-choice or notice evidence was retained for this visit.</p> : <>
+        {candidates.length ? <section className="space-y-2">
+          <h4 className="font-semibold">Unverified privacy links</h4>
+          {candidates.map(row => <div key={row.evidenceRef} className="text-zinc-600">
+            <span>Link identified: “{row.label}” · {row.verification === "visibility_unverified" ? "visibility not verified" : "accessible name not verified"}.</span>
+            <a className="ml-2 break-all text-sky-800 underline" href={row.destinationUrl} target="_blank" rel="noreferrer">Retained destination</a>
+            <p className="text-xs text-zinc-500">Evidence {row.evidenceRef}</p>
+          </div>)}
+        </section> : null}
+        {evidence.notices.length ? <section className="space-y-2">
+          <h4 className="font-semibold">Retained notice passages</h4>
+          {evidence.notices.map(notice => <div key={notice.evidenceRef} className="space-y-2">
+            <p className="font-medium">{californiaNoticeLabels[notice.kind]}</p>
+            <p className="text-zinc-500">{notice.directlyLinkedFromScannedPage ? "Linked from the scanned page" : "Direct link not established"} · Evidence {notice.evidenceRef}</p>
+            {notice.passages.length ? notice.passages.map(passage => <blockquote className="border-l-2 border-zinc-200 pl-3 leading-5" key={passage.topic}>
+              <p className="font-medium">{topicLabels[passage.topic]}</p>
+              <p>{passage.excerpt}</p>
+            </blockquote>) : <p>No supported topic passage located in the retained excerpt.</p>}
+          </div>)}
+        </section> : null}
+        {evidence.truncated ? <p>Display limits apply; this workpaper is not an exhaustive inventory of privacy surfaces.</p> : null}
+        <dl className="space-y-2 border-t border-zinc-200 pt-3 text-xs leading-5 text-zinc-600">
+          <div><dt className="font-medium text-zinc-800">Evidence scope</dt><dd>This passive scan verifies visible links, retained destinations, and located notice topics. It does not submit opt-out choices or determine whether the notice is complete.</dd></div>
+          <div><dt className="font-medium text-zinc-800">Evidence provenance</dt><dd className="break-words">Captured {evidence.capturedAt} · Source SHA-256: {evidence.sourceHash}</dd></div>
+        </dl>
+      </>}
+      {gpcAvailable ? <EvidenceJumpLink targetId="gpc-evidence">View GPC evidence ↓</EvidenceJumpLink> : null}
     </div>
   </details>;
 }

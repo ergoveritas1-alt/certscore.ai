@@ -3,9 +3,9 @@ import test from "node:test";
 import { buildConsentTrackingOverview } from "./consent-tracking-overview";
 import { projectActionResourceInventory } from "./action-resource-inventory";
 import { completedActionProjection } from "./test-fixtures/action-execution-projection";
-import { afterRejectClickProjection } from "./test-fixtures/after-reject-scoring";
+import { afterRejectClickProjection, afterRejectProjection } from "./test-fixtures/after-reject-scoring";
 import { observedControlAssessment } from "./test-fixtures/observed-control-assessment";
-import { SHADOW_REPORT } from "../../components/scans/report-lab/shadow-report-data";
+import { SHADOW_REPORT, type ExecutiveAcceptPathProjection } from "../../components/scans/report-lab/shadow-report-data";
 import { gpcProductFixture } from "./test-fixtures/gpc-product";
 import { saleSharingOptOutEvidenceSchema, postAcceptReportProjectionSchema, postRefusalReportProjectionSchema } from "@certscore/contracts";
 import type { CaliforniaPrivacyReview } from "@certscore/contracts";
@@ -81,14 +81,27 @@ test("incomplete capture preserves positive Reject activity but suppresses a mis
   const accept = projectActionResourceInventory({ ...input, action: "accept", projection: {
     ...completedActionProjection("accept"), afterActionCapture: { ...completedActionProjection("accept").afterActionCapture, stopReason: "aborted" },
   } });
-  const tiles = buildConsentTrackingOverview({ scan, actionInventories: { accept, reject } }, "gdpr_eprivacy");
+  const acceptPath: ExecutiveAcceptPathProjection = { state: "activity_observed", label: "Consent-dependent activity observed",
+    note: "A confirmed Accept was followed by 9 requests.", evidenceRows: [], observationWindowMs: 500, resolverMethod: null, scoreEffect: "none" };
+  const tiles = buildConsentTrackingOverview({ scan, acceptPath, actionInventories: { accept, reject } }, "gdpr_eprivacy");
   assert.equal(tiles[1]?.state, "partial");
   assert.equal(tiles[1]?.count, null);
+  assert.deepEqual(tiles[1]?.notes, ["Capture stopped before the window elapsed."]);
   assert.equal(tiles[2]?.state, "partial");
   assert.equal(tiles[2]?.count, 1);
   assert.match(tiles[2]?.notes?.join(" ") ?? "", /target changed/);
   assert.equal(tiles[2]?.metrics?.[0]?.counts?.review, 0);
   assert.equal(tiles[2]?.metrics?.[2]?.value, null);
+
+  const confirmedReject = afterRejectProjection("advertising");
+  const stoppedAfterEvidence = projectActionResourceInventory({ ...input, action: "reject", projection: {
+    ...confirmedReject,
+    registeredObservationCompletion: { ...confirmedReject.registeredObservationCompletion, termination: "evidence_satisfied" },
+  } });
+  const rejectTile = buildConsentTrackingOverview({ scan, actionInventories: { reject: stoppedAfterEvidence } }, "gdpr_eprivacy")[2];
+  assert.equal(rejectTile?.count, 1);
+  assert.equal(rejectTile?.facts?.find(fact => fact.label === "Choice")?.value, "Confirmed");
+  assert.deepEqual(rejectTile?.notes, []);
 });
 
 test("California uses dedicated GPC evidence and keeps Reject and site opt-out separate", () => {

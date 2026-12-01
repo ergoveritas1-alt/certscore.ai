@@ -172,7 +172,9 @@ export function ConsentTrackingSummary({ tiles: initialTiles, requestDetails, cr
         {active.gpcWindow ? <GpcRequestTable comparison={active.gpcWindow} visitItems={{
           baseline: tiles.find(tile => tile.id === "before")?.breakdown,
           gpc: active.count === null ? undefined : active.breakdown,
-        }} /> : <h4 className="text-sm font-semibold text-slate-900">{active.label} <span className="ml-2 text-[11px] font-medium text-slate-600">{statusLabel[active.state]}</span></h4>}
+        }} /> : <h4 className="text-sm font-semibold text-slate-900">{active.label}
+          {active.id === "reject" && active.state === "recorded" ? null : <> <span className="ml-2 text-[11px] font-medium text-slate-600">{statusLabel[active.state]}</span></>}
+        </h4>}
         {active.id === "before" || active.id === "reject" ? <AdTechRequestDetails rows={requestDetails?.filter(row => row.kind === (active.id === "before" ? "consent_mode" : "reject_ad"))} /> : null}
         {active.id === "gpc" && active.state === "partial" ? <p>The count covers the resources retained from the GPC visit. Capture coverage was limited.</p> : null}
         {active.caption ? <p>{active.caption}</p> : null}

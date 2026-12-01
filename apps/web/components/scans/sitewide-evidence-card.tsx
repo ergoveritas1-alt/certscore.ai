@@ -1,6 +1,6 @@
 "use client";
 import { EvidenceHeaderStatus } from "./evidence-header-status";
-import { createContext, useContext, type ReactNode } from "react";
+import { createContext, useContext } from "react";
 import { sitewideEvidenceGroups, type SitewideEvidencePage } from "../../lib/scans/sitewide-evidence-index";
 import { DetailedEvidenceFinding } from "./detailed-evidence-finding";
 import { checklistRemediation } from "../../lib/scans/checklist-remediation";
@@ -10,10 +10,9 @@ import { EvidenceSectionHeader } from "./evidence-section-header";
 import { evidenceRowAnchor } from "../../lib/scans/report-evidence-navigation";
 
 export const SitewideEvidenceContext = createContext<{pages: SitewideEvidencePage[]; limitedPages: number} | null>(null);
-export function SitewideEvidenceCard({group, children}: {group: keyof typeof sitewideEvidenceGroups; children?: ReactNode}) {
+export function SitewideEvidenceCard() {
   const evidence = useContext(SitewideEvidenceContext);
-  const title = group === "tracking" ? EVIDENCE_SECTION_TITLES.tracking : EVIDENCE_SECTION_TITLES.runtime;
-  const ids = new Set<string>(sitewideEvidenceGroups[group]);
+  const ids = new Set<string>([...sitewideEvidenceGroups.tracking, ...sitewideEvidenceGroups.runtime]);
   const pages = evidence?.pages.map(page => ({...page, rows: page.rows.filter(row => ids.has(row.id))})) ?? [];
   const checks = [...ids].map(id => {
     const observations = pages.flatMap(page => page.rows.filter(row => row.id === id).map(row => ({...row, pageId: page.pageId, url: page.url, sourceHash: page.sourceHash})));
@@ -32,7 +31,7 @@ export function SitewideEvidenceCard({group, children}: {group: keyof typeof sit
   }).filter(check => check.observations.length);
   const count = checks.filter(check => check.needsReview).length;
   return <details className="group/sitewide border-b border-r border-zinc-200 p-5">
-    <EvidenceSectionHeader title={`${title} · Sitewide`}
+    <EvidenceSectionHeader title={`${EVIDENCE_SECTION_TITLES.tracking} · Sitewide`}
       recap={evidence ? `${checks.length} checks · ${pages.length} ${pages.length === 1 ? "page" : "pages"}${count ? ` · ${count} to review` : ""}` : "Sitewide assessment unavailable"}
       badge={<EvidenceHeaderStatus rows={[...pages.flatMap(page => page.rows), ...(!evidence || evidence.limitedPages ? [{status: "Limited"}] : [])]} />} />
     {evidence ? <div className="mt-3 divide-y border-t">

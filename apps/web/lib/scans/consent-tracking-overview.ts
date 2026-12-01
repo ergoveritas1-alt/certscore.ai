@@ -96,9 +96,10 @@ export function buildConsentTrackingOverview(report: OverviewInput, focus: Repor
   const actions = (["accept", "reject"] as const).map((id): ConsentTrackingTile => {
     const label = id === "accept" ? "After Accept click" : "After Reject click";
     const path = id === "accept" ? report.acceptPath : report.rejectPath;
+    const pathNote = path?.state === "activity_observed" ? undefined : path?.note;
     const capture = report.actionInventories?.[id];
     if (!capture) return { id, label, count: null, unit: "flagged items", state: "unavailable",
-      notes: path?.note ? [path.note] : undefined, evidence: report.actionTimelines?.[id] ? id : undefined };
+      notes: pathNote ? [pathNote] : undefined, evidence: report.actionTimelines?.[id] ? id : undefined };
     const action = buildNetworkInventoryOverview(capture.inventory.services);
     const proof = capture.measurement;
     const flags = choiceInventoryCounts(capture);
@@ -109,7 +110,7 @@ export function buildConsentTrackingOverview(report: OverviewInput, focus: Repor
     if (proof?.elapsedMs !== undefined) facts.push({ label: "Observed duration", value: duration(proof.elapsedMs) });
     if (proof?.elapsedAfterConfirmationMs !== undefined) facts.push({ label: "After confirmation", value: duration(proof.elapsedAfterConfirmationMs) });
     const stop = proof?.stopReason && ({
-      evidence_satisfied: "Observation ended when qualifying activity was recorded.",
+      evidence_satisfied: id === "reject" ? undefined : "Observation ended when qualifying activity was recorded.",
       aborted: "Capture stopped before the window elapsed.",
       target_changed: "Capture stopped when the target changed.",
       click_uncertain: "Capture stopped because click completion was uncertain.",
@@ -127,7 +128,7 @@ export function buildConsentTrackingOverview(report: OverviewInput, focus: Repor
       metrics,
       notes: [...(stop ? [stop] : []),
         ...(proof?.documentChanged ? ["The page or control frame changed during the capture. Treat the counts as a partial view of this choice."] : []),
-        ...(path?.note && states === "partial" ? [path.note] : [])],
+        ...(pathNote && states === "partial" ? [pathNote] : [])],
       facts, services: action.identifiedServiceNames,
       sharedServices: capture.inventory.services.filter(service => baselineServices.has(service.key)).map(service => service.name),
       evidence: report.actionTimelines?.[id] ? id : undefined,

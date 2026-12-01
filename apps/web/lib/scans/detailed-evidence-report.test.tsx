@@ -232,7 +232,6 @@ test("scanner integration support remains independent of a CMP feature assessmen
 });
 
 test("California privacy review share website/export headers and retain verified controls, candidates and passages", async () => {
-  const { CaliforniaPrivacyWorkpaper } = await import("../../components/scans/regulatory-review-focus");
   const report = fixture(); report.reviewFocus = "ccpa_cpra";
   report.privacyAuditEvidence = {
     contractVersion: "certscore.privacy-audit-evidence.v2", scanId: report.scan.id, documentUrl: "https://example.com/",
@@ -259,8 +258,10 @@ test("California privacy review share website/export headers and retain verified
   assert.equal(section.rows[1]!.displayStatus, "Review");
   assert.equal(section.rows[0]!.source.field, "privacyAuditEvidence.controls");
   assert.equal(section.rows[2]!.source.field, "privacyAuditEvidence.notices");
-  const html = renderToStaticMarkup(<CaliforniaPrivacyWorkpaper evidence={report.privacyAuditEvidence} focus="ccpa_cpra" />);
-  assert.ok(html.includes(section.title)); assert.ok(html.includes(section.recap));
+  assert.equal(section.title, "California privacy review");
+  assert.equal(section.recap, "1 choice · 1 notice");
+  const html = renderToStaticMarkup(<EvidenceDirectory report={report} />);
+  assert.ok(html.includes("View California assessment"));
   assert.ok(html.includes(report.privacyAuditEvidence.notices[0]!.passages[0]!.excerpt));
   assert.match(section.rows[1]!.summary!, /visibility not verified/);
   assert.ok(selection.selection.fields.includes("privacyAuditEvidence"));

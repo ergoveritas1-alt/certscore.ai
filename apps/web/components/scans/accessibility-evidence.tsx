@@ -70,18 +70,21 @@ export function AccessibilityEvidence({ audit, observation }: Props) {
     <EvidenceSectionHeader title={ACCESSIBILITY_REPORT_LABEL}
       recap={accessibilityEvidenceRecap(audit, observation?.limitations)}
       badge={followUp ? <EvidenceStatusBadge label={followUp.label} description={followUp.description} tone={followUp.kind === "review" ? "review" : "limited"} /> : null} />
-    <div className="mt-5 space-y-3 text-xs leading-5 text-zinc-600">
-      <p>WCAG 2.2 A/AA automated checks on the starting page.</p>
-      <p>{audit.engine}{audit.engineVersion ? ` ${audit.engineVersion}` : ""}{observation?.frameCoverage ? ` · ${observation.frameCoverage.engineRuleCount} rules run` : observation?.rulesEvaluated.length ? ` · ${observation.rulesEvaluated.length} rules evaluated` : ""}</p>
-      {observation?.frameCoverage ? <p className="text-amber-800">Main-page findings retained. Embedded-frame results could not be verified.</p> : audit.status !== "completed" ? <p className="text-amber-800">{audit.failedRuleCount === null ? accessibilityAuditUnavailableSummary(observation?.limitations) : `Coverage is limited${audit.reviewRuleCount ? `: ${audit.reviewRuleCount} ${audit.reviewRuleCount === 1 ? "check needs" : "checks need"} manual review` : ""}.`}</p> : null}
+    <div className="mt-3 space-y-2 text-xs leading-5 text-zinc-600">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 rounded-md bg-slate-50 px-3 py-2">
+        <p><strong className="font-semibold text-slate-900">WCAG 2.2 A/AA</strong> · Automated starting-page checks</p>
+        <p>{audit.engine}{audit.engineVersion ? ` ${audit.engineVersion}` : ""}{observation?.frameCoverage ? ` · ${observation.frameCoverage.engineRuleCount} rules run` : observation?.rulesEvaluated.length ? ` · ${observation.rulesEvaluated.length} rules evaluated` : ""}</p>
+      </div>
+      {observation?.frameCoverage ? <p className="rounded-md bg-amber-50 px-3 py-2 text-amber-900">Main-page findings retained. Embedded-frame results could not be verified.</p> : audit.status !== "completed" ? <p className="rounded-md bg-amber-50 px-3 py-2 text-amber-900">{audit.failedRuleCount === null ? accessibilityAuditUnavailableSummary(observation?.limitations) : `Coverage is limited${audit.reviewRuleCount ? `: ${audit.reviewRuleCount} ${audit.reviewRuleCount === 1 ? "check needs" : "checks need"} manual review` : ""}.`}</p> : null}
       {audit.failedRuleCount === 0 && !observation?.frameCoverage ? <p>No failures detected in the evaluated checks.</p> : null}
       {audit.failedRuleCount !== null && audit.failedRuleCount > 0 && !observation?.violations.length ? <p>Detailed examples are unavailable.</p> : null}
     </div>
-    <div className="mt-4 divide-y divide-zinc-200 border-t border-zinc-200">
-      {observation?.violations.map(rule => <RuleEvidence key={rule.ruleId} rule={rule} />)}
-    </div>
-    {observation?.reviewItems.length ? <div className="mt-4"><p className="text-xs font-semibold text-zinc-800">Manual checks</p>
-      <div className="mt-2 divide-y divide-zinc-200 border-t border-zinc-200">{observation.reviewItems.map(rule => <RuleEvidence key={rule.ruleId} rule={rule} review />)}</div>
+    {observation?.violations.length ? <div className="mt-3 divide-y divide-zinc-200 border-t border-zinc-200">
+      {observation.violations.map(rule => <RuleEvidence key={rule.ruleId} rule={rule} />)}
+    </div> : null}
+    {observation?.reviewItems.length ? <div className="mt-3 rounded-md border border-zinc-200">
+      <p className="border-b border-zinc-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-zinc-800">Manual checks</p>
+      <div className="divide-y divide-zinc-200 px-1">{observation.reviewItems.map(rule => <RuleEvidence key={rule.ruleId} rule={rule} review />)}</div>
     </div> : null}
   </details>;
 }

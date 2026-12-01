@@ -30,9 +30,9 @@ export function GdprEprivacyReview({ children, ...props }: ReviewProps & { child
       {evidence.rights.length ? <div><dt className="font-semibold text-zinc-800">Rights and contact wording</dt><dd>{evidence.rights.join(" · ")}</dd></div> : null}
     </dl>
     {!evidence.sources.length && !evidence.topicCount ? <p>Capture details are available below.</p> : null}
-    <details className="border-t border-zinc-200 pt-3" data-gdpr-eprivacy-review-details>
-      <summary className="cursor-pointer font-medium text-zinc-600">Evidence &amp; assessment details</summary>
-      {children}
+    <details className="rounded-md border border-zinc-200" data-gdpr-eprivacy-review-details>
+      <summary className="cursor-pointer rounded-md px-3 py-2 font-medium text-zinc-800 hover:bg-slate-50">Evidence &amp; assessment details</summary>
+      <div className="px-3 pb-2">{children}</div>
     </details>
   </div>;
 }

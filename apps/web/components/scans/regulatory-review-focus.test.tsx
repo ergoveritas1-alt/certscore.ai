@@ -5,6 +5,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { PrivacyAuditEvidence } from "@certscore/api-contracts";
 import { CaliforniaPrivacyWorkpaper, RegulatoryReviewFocus } from "./regulatory-review-focus";
 import { ReportPdfAccessProvider, ShadowReportShareMenu } from "./report-lab/shadow-report-actions";
+import { EvidenceDirectory } from "./report-lab/shadow-scan-report";
+import { SHADOW_REPORT } from "./report-lab/shadow-report-data";
+import { californiaPrivacyEvidence } from "../../lib/scans/california-privacy-evidence";
 
 test("review selector is compact and exposes both focus choices", () => {
   const markup = renderToStaticMarkup(<RegulatoryReviewFocus focus="ccpa_cpra" />);
@@ -30,11 +33,10 @@ test("only the inactive posture has a compact score, including a verified zero",
 });
 
 test("California evidence is scoped to CCPA and remains compact when unavailable", () => {
-  assert.equal(renderToStaticMarkup(<CaliforniaPrivacyWorkpaper focus="gdpr_eprivacy" />), "");
-  const html = renderToStaticMarkup(<CaliforniaPrivacyWorkpaper focus="ccpa_cpra" />);
-  assert.match(html, /California privacy review/);
-  assert.match(html, /Evidence unavailable/);
-  assert.match(html, /does not establish that these items are absent/);
+  assert.doesNotMatch(renderToStaticMarkup(<EvidenceDirectory report={{ ...SHADOW_REPORT, reviewFocus: "gdpr_eprivacy" }} />), /id="california-privacy-evidence"/);
+  const html = renderToStaticMarkup(<CaliforniaPrivacyWorkpaper privacy={californiaPrivacyEvidence(null)} />);
+  assert.match(html, /View California assessment/);
+  assert.match(html, /No verified privacy-choice or notice evidence was retained/);
   assert.doesNotMatch(html, /<details[^>]+open=|0 retained choices/);
 });
 
@@ -49,20 +51,24 @@ test("retained California choices and notices remain accessible only in CCPA foc
     notices: [{ kind: "california_notice", url: "https://example.test/privacy", evidenceRef: "notice:1",
       directlyLinkedFromScannedPage: true, coverage: "partial", passages: [{ topic: "privacy_rights", excerpt: "You can request deletion." }] }],
   };
-  assert.equal(renderToStaticMarkup(<CaliforniaPrivacyWorkpaper focus="gdpr_eprivacy" evidence={evidence} />), "");
-  const html = renderToStaticMarkup(<CaliforniaPrivacyWorkpaper focus="ccpa_cpra" evidence={evidence} />);
-  assert.match(html, /1 choice · 1 notice/);
-  assert.match(html, /href="https:\/\/example.test\/choices"/);
+  const report = { ...SHADOW_REPORT, fullSite: undefined, scan: { ...SHADOW_REPORT.scan, id: evidence.scanId }, privacyAuditEvidence: evidence };
+  const gdpr = renderToStaticMarkup(<EvidenceDirectory report={{ ...report, reviewFocus: "gdpr_eprivacy" }} />);
+  assert.doesNotMatch(gdpr, /data-california-notice-evidence|data-california-verified-controls|id="california-privacy-evidence"/);
+  const html = renderToStaticMarkup(<EvidenceDirectory report={{ ...report, reviewFocus: "ccpa_cpra" }} />);
+  const consent = html.slice(html.indexOf('id="consent-review-evidence"'), html.indexOf('class="group/tracking'));
+  const policy = html.slice(html.indexOf('class="group/policy'), html.indexOf('id="california-privacy-evidence"'));
+  assert.match(consent, /Verified privacy controls/);
+  assert.match(consent, /href="https:\/\/example.test\/choices"/);
+  assert.match(policy, /1 notice retained/);
+  assert.match(policy, /href="https:\/\/example.test\/privacy"/);
+  assert.match(policy, /Privacy rights/);
+  assert.doesNotMatch(policy, /Your privacy choices/);
+  assert.doesNotMatch(html, /<h3>California privacy review<\/h3>/);
+  assert.equal((html.match(/View California assessment/g) ?? []).length, 1);
   assert.match(html, /You can request deletion/);
-  assert.match(html, /Choices found/);
-  assert.match(html, /Disclosures captured/);
-  assert.match(html, /Privacy rights/);
-  assert.match(html, /View retained passages/);
+  assert.match(html, /Retained notice passages/);
   assert.match(html, /Evidence scope/);
-  assert.doesNotMatch(html, /Opt-out functionality and notice completeness were not tested/);
   assert.match(html, /Evidence provenance/);
-  assert.doesNotMatch(html, /<details[^>]+open=/);
-  assert.doesNotMatch(renderToStaticMarkup(<CaliforniaPrivacyWorkpaper focus="ccpa_cpra" evidence={evidence} />), /Effectiveness has not been verified/);
 });
 
 test("California evidence distinguishes identified links from verified visitor-facing choices", () => {
@@ -75,10 +81,10 @@ test("California evidence distinguishes identified links from verified visitor-f
       destinationUrl: "https://example.test/cookie-settings", placement: "header_link",
       evidenceRef: "policy-surface:cookies", verification: "visibility_unverified" }],
   };
-  const html = renderToStaticMarkup(<CaliforniaPrivacyWorkpaper focus="ccpa_cpra" evidence={evidence} />);
-  assert.match(html, /0 choices · 0 notices/);
+  const report = { ...SHADOW_REPORT, scan: { ...SHADOW_REPORT.scan, id: evidence.scanId }, privacyAuditEvidence: evidence, reviewFocus: "ccpa_cpra" as const };
+  const html = renderToStaticMarkup(<EvidenceDirectory report={report} />);
   assert.match(html, /Link identified: “Cookie Settings” · visibility not verified/);
-  assert.doesNotMatch(html, /Observed: “Cookie Settings”/);
+  assert.doesNotMatch(html, /data-california-verified-controls/);
 });
 
 test("advanced PDF downloads start with GDPR/ePrivacy while sharing preserves focus without legacy tracking exports", () => {
@@ -96,8 +102,8 @@ test("privacy workpaper rejects evidence bound to another report", () => {
     capturedAt: "2026-09-25T12:00:00.000Z", sourceHash: "a".repeat(64), verificationStatus: "verified",
     scoreEffect: "none", passagePolicy: "california_notice_passages.v1", negativeControlCoverage: "not_verified",
     collectionPointNoticeAssessment: "not_assessed", truncated: false, controls: [], notices: [] } as const;
-  const html = renderToStaticMarkup(<CaliforniaPrivacyWorkpaper focus="ccpa_cpra" scanId="current" evidence={{ ...evidence, controls: [], notices: [] }} />);
-  assert.match(html, /Evidence unavailable/);
+  const html = renderToStaticMarkup(<CaliforniaPrivacyWorkpaper scanId="current" privacy={californiaPrivacyEvidence(evidence, "current")} />);
+  assert.match(html, /No verified privacy-choice or notice evidence was retained/);
   assert.doesNotMatch(html, /Source SHA-256/);
 });
 
@@ -117,18 +123,17 @@ test("California coverage has one linked summary and one complete evidence revie
   assert.match(summary,/href="#california-privacy-evidence"/);
   assert.equal((summary.match(/>California coverage</g)??[]).length,1);
   assert.match(summary,/<details[^>]+group\/signal/);
-  assert.match(summary,/View California privacy review/);
+  assert.match(summary,/View California assessment/);
   assert.doesNotMatch(summary,/Rights clause assessment|Sale\/sharing clause assessment|Collection-notice matching/);
-  const detail=renderToStaticMarkup(<CaliforniaPrivacyWorkpaper focus="ccpa_cpra" scanId={assessment.scanId} assessment={assessment}
+  const detail=renderToStaticMarkup(<CaliforniaPrivacyWorkpaper privacy={californiaPrivacyEvidence(null)} scanId={assessment.scanId} assessment={assessment}
     coverage={assessment.reviewCoverage} rightsAssessment={assessment.rightsAssessment} saleSharingAssessment={assessment.saleSharingAssessment}
     collectionNoticeAssessment={assessment.collectionNoticeAssessment} gpcAvailable/>);
   assert.equal((detail.match(/id="california-privacy-evidence"/g)??[]).length,1);
-  for(const label of ["California privacy review","Assessment coverage","Rights clause assessment","Sale/sharing clause assessment","Collection-notice matching","Choice and request inspection","Sale/sharing choice inspection","Request routes on the scanned page"])assert.ok(detail.includes(label),label);
+  for(const label of ["View California assessment","Assessment coverage","Rights clause assessment","Sale/sharing clause assessment","Collection-notice matching","Choice and request inspection","Sale/sharing choice inspection","Request routes on the scanned page"])assert.ok(detail.includes(label),label);
   assert.match(detail,/href="#gpc-evidence"/);
-  const initial=detail.split("data-california-review-details")[0]!;
+  const initial=detail.split("</summary>")[0]!;
   assert.doesNotMatch(initial,/Rights wording found/);
   assert.doesNotMatch(initial,/Business applicability|unassessed|not determined|incomplete|Rights clause assessment|Assessment coverage|Source SHA-256/i);
-  assert.match(detail,/Evidence &amp; assessment details/);
   assert.doesNotMatch(detail,/<details[^>]+open=/);
   assert.doesNotMatch(detail,/California review coverage|California coverage:|score deduction|point deduction/i);
   const top=renderToStaticMarkup(<SitePriorityReview findings={[]} pending={false} sitewideAvailable scannedPages={1} reviewFocus="ccpa_cpra" californiaAssessment={assessment}/>);
@@ -165,7 +170,7 @@ test("California snapshot leads with observed, not observed or unknown without e
     assert.match(html,new RegExp(`data-opt-out-status="${state ?? "unknown"}"`));
     assert.match(html,/inline-flex h-\[22px\]/,"Uses the shared compact status badge");
     assert.equal((html.match(/<summary/g)??[]).length,state === "observed" ? 2 : 1);
-    assert.ok(html.indexOf("data-california-opt-out-presence") < html.indexOf("View California privacy review"));
+    assert.ok(html.indexOf("data-california-opt-out-presence") < html.indexOf("View California assessment"));
     assert.doesNotMatch(html,/effectiveness|unverified|deduction|<details[^>]* open=/i);
     if (!state) assert.doesNotMatch(html,/link not observed|link observed/);
   }
