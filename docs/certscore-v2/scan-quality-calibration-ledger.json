@@ -3466,10 +3466,123 @@
       "lastOutcome": "completed",
       "state": "cooldown",
       "url": "https://www.goodsync.com/"
+    },
+    "https://www.adinaeden.com/": {
+      "consecutiveNoGoCount": 0,
+      "cooldownUntil": "2026-12-29T15:54:06.909Z",
+      "lastContactAt": "2026-12-01T15:54:06.909Z",
+      "lastContactSource": "calibration",
+      "lastNoGoReasons": [],
+      "lastOutcome": "completed",
+      "state": "cooldown",
+      "url": "https://www.adinaeden.com/"
+    },
+    "https://www.mtsu.edu/": {
+      "consecutiveNoGoCount": 0,
+      "cooldownUntil": "2026-12-29T15:54:17.924Z",
+      "lastContactAt": "2026-12-01T15:54:17.924Z",
+      "lastContactSource": "calibration",
+      "lastNoGoReasons": [],
+      "lastOutcome": "completed",
+      "state": "cooldown",
+      "url": "https://www.mtsu.edu/"
+    },
+    "https://strapi.io/": {
+      "consecutiveNoGoCount": 1,
+      "cooldownUntil": "2026-12-29T15:54:18.615Z",
+      "lastContactAt": "2026-12-01T15:54:18.615Z",
+      "lastContactSource": "calibration",
+      "lastNoGoReasons": [
+        "access_denied_or_forbidden_page",
+        "scan_no_go_corroborated"
+      ],
+      "lastOutcome": "no_go",
+      "state": "blocked",
+      "url": "https://strapi.io/"
+    },
+    "https://kotlinlang.org/": {
+      "consecutiveNoGoCount": 0,
+      "cooldownUntil": "2026-12-29T15:54:30.064Z",
+      "lastContactAt": "2026-12-01T15:54:30.064Z",
+      "lastContactSource": "calibration",
+      "lastNoGoReasons": [],
+      "lastOutcome": "completed",
+      "state": "cooldown",
+      "url": "https://kotlinlang.org/"
+    },
+    "https://nordlayer.com/": {
+      "consecutiveNoGoCount": 0,
+      "cooldownUntil": "2026-12-29T15:54:41.300Z",
+      "lastContactAt": "2026-12-01T15:54:41.300Z",
+      "lastContactSource": "calibration",
+      "lastNoGoReasons": [],
+      "lastOutcome": "completed",
+      "state": "cooldown",
+      "url": "https://nordlayer.com/"
+    },
+    "https://www.fcpeuro.com/": {
+      "consecutiveNoGoCount": 0,
+      "cooldownUntil": "2026-12-29T15:54:48.626Z",
+      "lastContactAt": "2026-12-01T15:54:48.626Z",
+      "lastContactSource": "calibration",
+      "lastNoGoReasons": [],
+      "lastOutcome": "completed",
+      "state": "cooldown",
+      "url": "https://www.fcpeuro.com/"
+    },
+    "https://www.oxfamamerica.org/": {
+      "consecutiveNoGoCount": 0,
+      "cooldownUntil": "2026-12-29T15:55:02.205Z",
+      "lastContactAt": "2026-12-01T15:55:02.205Z",
+      "lastContactSource": "calibration",
+      "lastNoGoReasons": [],
+      "lastOutcome": "completed",
+      "state": "cooldown",
+      "url": "https://www.oxfamamerica.org/"
+    },
+    "https://ground.news/": {
+      "consecutiveNoGoCount": 0,
+      "cooldownUntil": "2026-12-29T15:55:14.169Z",
+      "lastContactAt": "2026-12-01T15:55:14.169Z",
+      "lastContactSource": "calibration",
+      "lastNoGoReasons": [],
+      "lastOutcome": "completed",
+      "state": "cooldown",
+      "url": "https://ground.news/"
+    },
+    "https://smartasset.com/": {
+      "consecutiveNoGoCount": 0,
+      "cooldownUntil": "2026-12-29T15:55:21.051Z",
+      "lastContactAt": "2026-12-01T15:55:21.051Z",
+      "lastContactSource": "calibration",
+      "lastNoGoReasons": [],
+      "lastOutcome": "completed",
+      "state": "cooldown",
+      "url": "https://smartasset.com/"
+    },
+    "https://www.farmers.com/": {
+      "consecutiveNoGoCount": 0,
+      "cooldownUntil": "2026-12-29T15:56:09.083Z",
+      "lastContactAt": "2026-12-01T15:56:09.083Z",
+      "lastContactSource": "calibration",
+      "lastNoGoReasons": [],
+      "lastOutcome": "failed",
+      "state": "cooldown",
+      "url": "https://www.farmers.com/"
+    },
+    "https://www.wcs.org/": {
+      "consecutiveNoGoCount": 0,
+      "cooldownUntil": "2026-12-29T15:56:31.888Z",
+      "lastContactAt": "2026-12-01T15:56:31.888Z",
+      "lastContactSource": "calibration",
+      "lastNoGoReasons": [],
+      "lastOutcome": "completed",
+      "state": "cooldown",
+      "url": "https://www.wcs.org/"
     }
   },
   "ledgerVersion": "certscore.scan_quality_calibration_ledger.1",
-  "updatedAt": "2026-12-01T15:41:02.717Z",
+  "updatedAt": "2026-12-01T15:56:47.161Z",
   "contactOnlyUrls": [
     "https://adikteev.com/",
     "https://iobit.com/",
@@ -3684,6 +3797,17 @@
     "https://yy.com",
     "https://zooplus.de/",
     "https://zype.com/",
-    "https://www.goodsync.com/"
+    "https://www.goodsync.com/",
+    "https://www.adinaeden.com/",
+    "https://www.mtsu.edu/",
+    "https://strapi.io/",
+    "https://kotlinlang.org/",
+    "https://nordlayer.com/",
+    "https://www.fcpeuro.com/",
+    "https://www.oxfamamerica.org/",
+    "https://ground.news/",
+    "https://smartasset.com/",
+    "https://www.farmers.com/",
+    "https://www.wcs.org/"
   ]
 }
