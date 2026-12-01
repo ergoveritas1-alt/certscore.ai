@@ -3622,8 +3622,8 @@
     },
     "https://www.adweek.com/": {
       "consecutiveNoGoCount": 0,
-      "cooldownUntil": "2026-12-29T20:08:39.514Z",
-      "lastContactAt": "2026-12-01T20:08:39.514Z",
+      "cooldownUntil": "2026-12-29T20:31:18.110Z",
+      "lastContactAt": "2026-12-01T20:31:18.110Z",
       "lastContactSource": "calibration",
       "lastNoGoReasons": [],
       "lastOutcome": "completed",
@@ -3662,8 +3662,8 @@
     },
     "https://www.mic.com/": {
       "consecutiveNoGoCount": 0,
-      "cooldownUntil": "2026-12-29T20:06:54.785Z",
-      "lastContactAt": "2026-12-01T20:06:54.785Z",
+      "cooldownUntil": "2026-12-29T20:31:04.120Z",
+      "lastContactAt": "2026-12-01T20:31:04.120Z",
       "lastContactSource": "calibration",
       "lastNoGoReasons": [],
       "lastOutcome": "completed",
@@ -3682,8 +3682,8 @@
     },
     "https://www.netzwelt.de/": {
       "consecutiveNoGoCount": 0,
-      "cooldownUntil": "2026-12-29T20:07:04.622Z",
-      "lastContactAt": "2026-12-01T20:07:04.622Z",
+      "cooldownUntil": "2026-12-29T20:30:56.296Z",
+      "lastContactAt": "2026-12-01T20:30:56.296Z",
       "lastContactSource": "calibration",
       "lastNoGoReasons": [],
       "lastOutcome": "completed",
@@ -3712,8 +3712,8 @@
     },
     "https://www.outsideonline.com/": {
       "consecutiveNoGoCount": 0,
-      "cooldownUntil": "2026-12-29T20:05:59.117Z",
-      "lastContactAt": "2026-12-01T20:05:59.117Z",
+      "cooldownUntil": "2026-12-29T20:31:33.186Z",
+      "lastContactAt": "2026-12-01T20:31:33.186Z",
       "lastContactSource": "calibration",
       "lastNoGoReasons": [],
       "lastOutcome": "completed",
@@ -3742,7 +3742,7 @@
     }
   },
   "ledgerVersion": "certscore.scan_quality_calibration_ledger.1",
-  "updatedAt": "2026-12-01T20:09:11.685Z",
+  "updatedAt": "2026-12-01T20:31:46.707Z",
   "contactOnlyUrls": [
     "https://10tv.com/",
     "https://aacsb.edu/",
