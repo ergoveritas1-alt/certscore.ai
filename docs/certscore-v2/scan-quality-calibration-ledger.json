@@ -3456,10 +3456,20 @@
       "lastOutcome": "no_go",
       "state": "do_not_calibrate",
       "url": "https://sncf-connect.com/"
+    },
+    "https://www.goodsync.com/": {
+      "consecutiveNoGoCount": 0,
+      "cooldownUntil": "2026-12-29T15:40:54.220Z",
+      "lastContactAt": "2026-12-01T15:40:54.220Z",
+      "lastContactSource": "calibration",
+      "lastNoGoReasons": [],
+      "lastOutcome": "completed",
+      "state": "cooldown",
+      "url": "https://www.goodsync.com/"
     }
   },
   "ledgerVersion": "certscore.scan_quality_calibration_ledger.1",
-  "updatedAt": "2026-11-26T02:40:47.811Z",
+  "updatedAt": "2026-12-01T15:41:02.717Z",
   "contactOnlyUrls": [
     "https://adikteev.com/",
     "https://iobit.com/",
@@ -3673,6 +3683,7 @@
     "https://you.com/",
     "https://yy.com",
     "https://zooplus.de/",
-    "https://zype.com/"
+    "https://zype.com/",
+    "https://www.goodsync.com/"
   ]
 }
