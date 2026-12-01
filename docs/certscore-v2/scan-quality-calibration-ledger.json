@@ -3542,8 +3542,8 @@
     },
     "https://ground.news/": {
       "consecutiveNoGoCount": 0,
-      "cooldownUntil": "2026-12-29T20:06:35.324Z",
-      "lastContactAt": "2026-12-01T20:06:35.324Z",
+      "cooldownUntil": "2026-12-29T20:37:45.703Z",
+      "lastContactAt": "2026-12-01T20:37:45.703Z",
       "lastContactSource": "calibration",
       "lastNoGoReasons": [],
       "lastOutcome": "completed",
@@ -3582,8 +3582,8 @@
     },
     "https://iqm.com/": {
       "consecutiveNoGoCount": 0,
-      "cooldownUntil": "2026-12-29T20:04:41.784Z",
-      "lastContactAt": "2026-12-01T20:04:41.784Z",
+      "cooldownUntil": "2026-12-29T20:37:09.076Z",
+      "lastContactAt": "2026-12-01T20:37:09.076Z",
       "lastContactSource": "calibration",
       "lastNoGoReasons": [],
       "lastOutcome": "completed",
@@ -3612,8 +3612,8 @@
     },
     "https://slate.com/": {
       "consecutiveNoGoCount": 0,
-      "cooldownUntil": "2026-12-29T20:05:46.599Z",
-      "lastContactAt": "2026-12-01T20:05:46.599Z",
+      "cooldownUntil": "2026-12-29T20:37:34.008Z",
+      "lastContactAt": "2026-12-01T20:37:34.008Z",
       "lastContactSource": "calibration",
       "lastNoGoReasons": [],
       "lastOutcome": "completed",
@@ -3672,8 +3672,8 @@
     },
     "https://www.nbcbayarea.com/": {
       "consecutiveNoGoCount": 0,
-      "cooldownUntil": "2026-12-29T20:06:11.692Z",
-      "lastContactAt": "2026-12-01T20:06:11.692Z",
+      "cooldownUntil": "2026-12-29T20:37:21.627Z",
+      "lastContactAt": "2026-12-01T20:37:21.627Z",
       "lastContactSource": "calibration",
       "lastNoGoReasons": [],
       "lastOutcome": "completed",
@@ -3702,8 +3702,8 @@
     },
     "https://www.ole.com.ar/": {
       "consecutiveNoGoCount": 0,
-      "cooldownUntil": "2026-12-29T20:05:22.634Z",
-      "lastContactAt": "2026-12-01T20:05:22.634Z",
+      "cooldownUntil": "2026-12-29T20:37:57.840Z",
+      "lastContactAt": "2026-12-01T20:37:57.840Z",
       "lastContactSource": "calibration",
       "lastNoGoReasons": [],
       "lastOutcome": "completed",
@@ -3732,8 +3732,8 @@
     },
     "https://www.toptenreviews.com/": {
       "consecutiveNoGoCount": 0,
-      "cooldownUntil": "2026-12-29T20:09:04.307Z",
-      "lastContactAt": "2026-12-01T20:09:04.307Z",
+      "cooldownUntil": "2026-12-29T20:36:58.390Z",
+      "lastContactAt": "2026-12-01T20:36:58.390Z",
       "lastContactSource": "calibration",
       "lastNoGoReasons": [],
       "lastOutcome": "completed",
@@ -3742,7 +3742,7 @@
     }
   },
   "ledgerVersion": "certscore.scan_quality_calibration_ledger.1",
-  "updatedAt": "2026-12-01T20:31:46.707Z",
+  "updatedAt": "2026-12-01T20:38:26.094Z",
   "contactOnlyUrls": [
     "https://10tv.com/",
     "https://aacsb.edu/",
