@@ -3602,8 +3602,8 @@
     },
     "https://seon.io/": {
       "consecutiveNoGoCount": 0,
-      "cooldownUntil": "2026-12-29T19:32:37.640Z",
-      "lastContactAt": "2026-12-01T19:32:37.640Z",
+      "cooldownUntil": "2026-12-29T19:45:01.734Z",
+      "lastContactAt": "2026-12-01T19:45:01.734Z",
       "lastContactSource": "calibration",
       "lastNoGoReasons": [],
       "lastOutcome": "completed",
@@ -3742,7 +3742,7 @@
     }
   },
   "ledgerVersion": "certscore.scan_quality_calibration_ledger.1",
-  "updatedAt": "2026-12-01T19:32:51.322Z",
+  "updatedAt": "2026-12-01T19:45:25.128Z",
   "contactOnlyUrls": [
     "https://10tv.com/",
     "https://aacsb.edu/",
