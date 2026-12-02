@@ -3,6 +3,7 @@ import test from "node:test";
 import React from "react";
 import {renderToStaticMarkup} from "react-dom/server";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import { FullSiteReportContinuity, useFullSiteReportContinuity } from "./full-site-report-continuity";
 import { aggregateFullSite } from "@website-signal-risk-scanner/shared/full-site-crawl";
 import { buildNetworkInventoryOverview } from "../../lib/scans/network-inventory-overview";
@@ -45,13 +46,13 @@ test("switching posture previews the score shown in the destination overview", (
     configurationHash: "fixture", startedAt: "2026-11-25T08:00:00Z", completedAt: "2026-11-25T08:03:00Z",
     homepageDurationMs: null, stopReason: null, discoveryExhausted: true, discovered: 29, peakWorkers: 4, pauseMs: null,
   }, []);
-  function SavedPreview({ siteScore, californiaSiteScore }: { siteScore: number | null; californiaSiteScore?: number }) {
+  function SavedPreview({ siteScore, californiaSiteScore, additionalAcceptForms }: { siteScore: number | null; californiaSiteScore?: number; additionalAcceptForms?: number }) {
     const cache = useFullSiteReportContinuity()!;
     if (siteScore !== null) cache.preview = {
       version: "full-site-report-preview.v1",
       summary: { ...summary, resources: undefined, counts: { ...summary.counts, completed: 28, partial: 1 } },
       score: { value: siteScore, scoredPages: 29, limitedPages: 1, assessedNonEssentialStorage: 6, priorityReview: [],
-        version: "full-site-distinct-findings.v12", scope: "Site",
+        version: "full-site-distinct-findings.v12", scope: "Site", additionalAcceptForms,
         californiaSiteScore: californiaSiteScore === undefined ? undefined : {
           score: californiaSiteScore, scope: "full_site", policyVersion: report.californiaScore.policyVersion,
         } },
@@ -62,12 +63,12 @@ test("switching posture previews the score shown in the destination overview", (
     };
     return null;
   }
-  function render(focus: "ccpa_cpra" | "gdpr_eprivacy", siteScore: number | null, californiaSiteScore?: number) {
+  function render(focus: "ccpa_cpra" | "gdpr_eprivacy", siteScore: number | null, californiaSiteScore?: number, additionalAcceptForms?: number) {
     const router = { back() {}, forward() {}, refresh() {}, push() {}, replace() {}, prefetch() {} };
-    return renderToStaticMarkup(<AppRouterContext.Provider value={router}><FullSiteReportContinuity scanId={report.scan.id} cacheScope="test">
-      <SavedPreview siteScore={siteScore} californiaSiteScore={californiaSiteScore} />
+    return renderToStaticMarkup(<AppRouterContext.Provider value={router}><PathnameContext.Provider value="/app/scans/fixture"><FullSiteReportContinuity scanId={report.scan.id} cacheScope="test">
+      <SavedPreview siteScore={siteScore} californiaSiteScore={californiaSiteScore} additionalAcceptForms={additionalAcceptForms} />
       <ShadowScanReport header={<header />} variant="timeline" report={report} reviewFocus={focus} />
-    </FullSiteReportContinuity></AppRouterContext.Provider>);
+    </FullSiteReportContinuity></PathnameContext.Provider></AppRouterContext.Provider>);
   }
   for (const siteScore of [6, 0]) {
     const eu = render("gdpr_eprivacy", siteScore);
@@ -94,6 +95,9 @@ test("switching posture previews the score shown in the destination overview", (
     assert.doesNotMatch(comparison, /title="(?:67|83)\/100"/);
   }
   assert.doesNotMatch(render("ccpa_cpra", 6), /Full crawl · 29 scored pages/);
+  const retainedForms = render("ccpa_cpra", 6, 70, 4);
+  assert.match(retainedForms, /id="report-forms"/);
+  assert.match(retainedForms, /Loading form inventory/);
   const loading = render("ccpa_cpra", null);
   assert.match(loading, /aria-label="Review focus"/);
   assert.doesNotMatch(loading, /data-posture-preview-score/);

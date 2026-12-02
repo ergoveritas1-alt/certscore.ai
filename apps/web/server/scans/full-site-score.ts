@@ -24,7 +24,7 @@ import { z } from "zod";
 import { readCaliforniaPrivacyReviewFromConsent, siteIntegrityProjectionSchema, cookieEventSchema, networkEventSchema, iframeEventSchema, runtimeEvidenceEventSchema, scanModuleRunSchema, collectionSurfaceObservationSchema } from "@certscore/contracts";
 import { resolveCanonicalVendor } from "@certscore/vendor-resolver";
 import { query, readFullSiteArtifact, type FullSiteCrawlRow } from "@website-signal-risk-scanner/db";
-import type { CrawlPage, CrawlObservation } from "@website-signal-risk-scanner/shared";
+import { crawlDisplayUrl, type CrawlPage, type CrawlObservation } from "@website-signal-risk-scanner/shared";
 import { buildNormalizedConcerns } from "../../lib/scans/normalized-concerns";
 import { buildUnifiedFindingDisplayPackets, type UnifiedFindingCandidate } from "../../lib/scans/unified-findings";
 import { isPromotionGradePreconsentRequestRow } from "../../lib/scans/preconsent-public-evidence";
@@ -194,6 +194,58 @@ export function isFullSiteScoringCaptureComplete(page: {
     !observation.failureKind && (observation.httpStatus === null || observation.httpStatus < 400);
 }
 
+async function readFullSiteScoringPackets(crawl: FullSiteCrawlRow, additionalPages: CrawlPage[]) {
+  const eligible = (page: CrawlPage) => Boolean(page.observation && isFullSiteScoringCaptureComplete(page) &&
+    page.observation.parentScanId === crawl.scan_id && page.observation.pageJobId === page.id &&
+    page.observation.configurationHash === crawl.configuration_hash && page.observation.runtimeGraph);
+  const attemptIds = additionalPages.filter(eligible).map(page => page.observation!.attemptId);
+  const { rows: attempts } = attemptIds.length ? await query<{
+    id: string; page_id: string; artifact_json: { bucket: string; evidenceKey: string; sourceHash: string };
+  }>("select id,page_id,artifact_json from full_site_attempts where id=any($1::uuid[]) and status='completed'", [attemptIds]) : { rows: [] };
+  const attemptsById = new Map(attempts.map(attempt => [attempt.id, attempt]));
+  return orderedEvidencePrefetch(additionalPages, async page => {
+    if (!eligible(page)) {
+      if (page.status === "completed") throw new Error("Completed page evidence is malformed or unbound");
+      return null;
+    }
+    const observation = page.observation!;
+    const attempt = attemptsById.get(observation.attemptId);
+    const artifact = attempt?.artifact_json;
+    if (attempt?.page_id !== page.id || !artifact || artifact.bucket !== crawl.bucket ||
+      artifact.evidenceKey !== `${crawl.artifact_prefix}/${page.id}/${observation.attemptId}/evidence.json` || artifact.sourceHash !== observation.sourceHash)
+      throw new Error("Retained page evidence is unavailable or unbound");
+    const evidence = await readFullSiteArtifact({ bucket: artifact.bucket, key: artifact.evidenceKey, region: crawl.region,
+      sha256: observation.sourceHash, sizeBytes: observation.runtimeGraph!.sourceSizeBytes, maxBytes: 64 * 1024 * 1024 });
+    if (!evidence || typeof evidence !== "object" || Array.isArray(evidence)) throw new Error("Malformed retained page evidence");
+    return evidence as Record<string, unknown>;
+  });
+}
+
+export async function loadAdditionalAcceptFormRows(crawl: FullSiteCrawlRow, pages: CrawlPage[], score: FullSiteScore | null) {
+  const expected = score?.additionalAcceptForms ?? 0;
+  const rows: ReturnType<typeof projectVerifiedPostAcceptForms>["rows"] = [];
+  if (!expected) return { rows, incomplete: false };
+  const additionalPages = pages.filter(page => page.source !== "homepage" && isFullSiteScoringCaptureComplete(page) &&
+    page.observation?.executionProfile !== "homepage_baseline");
+  const timelinePages = new Set(score?.choiceTimelines?.filter(timeline => timeline.accept).map(timeline => timeline.pageId));
+  const candidatePages = additionalPages.filter(page => timelinePages.has(page.id));
+  const remainingPages = additionalPages.filter(page => !timelinePages.has(page.id));
+  // The saved timeline is a read-order hint. Older records may omit some choice paths.
+  const packets = await readFullSiteScoringPackets(crawl, [...candidatePages, ...remainingPages]);
+  for await (const { item: page, result: packet } of packets) {
+    if (!packet.ok || !packet.value) continue;
+    const observation = page.observation!;
+    const choice = projectFullSiteChoiceEvidence(packet.value.pagePrivacy, observation, crawl.region);
+    if (!choice || !("postAcceptEvidenceProjection" in choice) || !pageChoiceCounts(choice).verifiedAcceptClicks ||
+        !projectFullSiteScoringEvidence(packet.value, page.id, observation.sourceHash, observation.finalUrl ?? observation.requestedUrl, choice)) continue;
+    rows.push(...projectVerifiedPostAcceptForms(choice.postAcceptEvidenceProjection).rows.map(row => ({
+      ...row, id: `${page.id}:${row.id}`, form: { ...row.form, pageUrl: crawlDisplayUrl(row.form.pageUrl) },
+    })));
+    if (rows.length >= expected) break;
+  }
+  return { rows, incomplete: rows.length !== expected };
+}
+
 export async function loadFullSiteScore(crawl: FullSiteCrawlRow, pages: CrawlPage[], options: { onIncompleteEvidence?: () => void } = {}): Promise<FullSiteScore | null> {
   if (!canAssessRetainedCrawl(crawl)) return null;
   const { rows: [snapshot] } = await query<Record<string, unknown>>(
@@ -298,30 +350,8 @@ export async function loadFullSiteScore(crawl: FullSiteCrawlRow, pages: CrawlPag
     let evidenceReadFailed = false;
     let pageScoreReadFailed = false;
     const additionalPages = pages.filter(p => p.source !== "homepage" && !["excluded", "cancelled"].includes(p.status) && p.observation?.executionProfile !== "homepage_baseline");
-    const eligible = (page: CrawlPage) => Boolean(page.observation && isFullSiteScoringCaptureComplete(page) &&
-      page.observation.parentScanId === crawl.scan_id && page.observation.pageJobId === page.id &&
-      page.observation.configurationHash === crawl.configuration_hash && page.observation.runtimeGraph);
-    const attemptIds = additionalPages.filter(eligible).map(page => page.observation!.attemptId);
-    const { rows: attempts } = attemptIds.length ? await query<{
-      id: string; page_id: string; artifact_json: { bucket: string; evidenceKey: string; sourceHash: string };
-    }>("select id,page_id,artifact_json from full_site_attempts where id=any($1::uuid[]) and status='completed'", [attemptIds]) : { rows: [] };
-    const attemptsById = new Map(attempts.map(attempt => [attempt.id, attempt]));
-    for await (const { item: page, result: packet } of orderedEvidencePrefetch(additionalPages, async page => {
-      if (!eligible(page)) {
-        if (page.status === "completed") throw new Error("Completed page evidence is malformed or unbound");
-        return null;
-      }
-      const observation = page.observation!;
-      const attempt = attemptsById.get(observation.attemptId);
-      const artifact = attempt?.artifact_json;
-      if (attempt?.page_id !== page.id || !artifact || artifact.bucket !== crawl.bucket ||
-        artifact.evidenceKey !== `${crawl.artifact_prefix}/${page.id}/${observation.attemptId}/evidence.json` || artifact.sourceHash !== observation.sourceHash)
-        throw new Error("Retained page evidence is unavailable or unbound");
-      const evidence = await readFullSiteArtifact({ bucket: artifact.bucket, key: artifact.evidenceKey, region: crawl.region,
-        sha256: observation.sourceHash, sizeBytes: observation.runtimeGraph!.sourceSizeBytes, maxBytes: 64 * 1024 * 1024 });
-      if (!evidence || typeof evidence !== "object" || Array.isArray(evidence)) throw new Error("Malformed retained page evidence");
-      return evidence as Record<string, unknown>;
-    })) {
+    const evidence = await readFullSiteScoringPackets(crawl, additionalPages);
+    for await (const { item: page, result: packet } of evidence) {
       if (!packet.ok) { evidenceReadFailed = true; limitedPages++; continue; }
       if (!packet.value) { limitedPages++; continue; }
       const observation = page.observation!;

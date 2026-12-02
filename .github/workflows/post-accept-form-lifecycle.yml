@@ -27,5 +27,6 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - run: node scripts/release-node.mjs scripts/bootstrap-release.ts
       - run: pnpm --filter @certscore/scan-core exec playwright install --with-deps chromium
       - run: pnpm test:post-accept-forms

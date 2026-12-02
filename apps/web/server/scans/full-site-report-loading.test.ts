@@ -13,7 +13,7 @@ test("report publishes canonical overview before policy reads, including on a co
       const fixtures: Record<string,string> = {
         "server-only":"",
         "@website-signal-risk-scanner/db":`export async function loadFullSiteCrawl(){throw new Error('Duplicate crawl read');} export async function loadFullSitePages(){return [];} export async function query(){return {rows:[]};}`,
-        "./full-site-score":`export async function loadFullSiteScore(){return {value:92,assessedStorageRecords:[],limitedPages:4};}`,
+        "./full-site-score":`export async function loadAdditionalAcceptFormRows(){return {rows:[],incomplete:false};} export async function loadFullSiteScore(){return {value:92,assessedStorageRecords:[],limitedPages:4};}`,
         "./full-site-reviewed-policies":`export async function loadFullSiteReviewedPolicies(){throw new Error('Slow details unavailable');}`,
         "./full-site-relationship-counts":`export async function loadFullSiteRelationshipCounts(){throw new Error('Graph details must follow overview');}`,
       };

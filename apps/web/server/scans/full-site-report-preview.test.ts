@@ -30,7 +30,7 @@ const input = () => ({
 
 test("prepared first view preserves report facts, skips supporting reads, survives cold modules and rejects changed sources", async () => {
   const directory = await mkdtemp(resolve("apps/web/.report-preview-test-"));
-  const fixture = { ...input(), source: "source-a", reads: 0, policies: 0, graphs: 0, incomplete: false, cache: new Map<string, unknown>() };
+  const fixture = { ...input(), acceptForms: [] as unknown[], source: "source-a", reads: 0, policies: 0, graphs: 0, incomplete: false, cache: new Map<string, unknown>() };
   const globals = globalThis as typeof globalThis & { reportPreviewFixture?: typeof fixture };
   globals.reportPreviewFixture = fixture;
   try {
@@ -42,7 +42,7 @@ test("prepared first view preserves report facts, skips supporting reads, surviv
           "@website-signal-risk-scanner/db": `export async function loadFullSiteCrawl(){return globalThis.reportPreviewFixture.crawl;}
             export async function loadFullSitePages(){globalThis.reportPreviewFixture.reads++;await new Promise(r=>setTimeout(r,5));return globalThis.reportPreviewFixture.pages;}
             export async function query(){return {rows:[]};}`,
-          "./full-site-score": `export async function loadFullSiteScore(c,p,options){if(globalThis.reportPreviewFixture.incomplete)options?.onIncompleteEvidence?.();return globalThis.reportPreviewFixture.score;}`,
+          "./full-site-score": `export async function loadFullSiteScore(c,p,options){if(globalThis.reportPreviewFixture.incomplete)options?.onIncompleteEvidence?.();return globalThis.reportPreviewFixture.score;} export async function loadAdditionalAcceptFormRows(){ return {rows:globalThis.reportPreviewFixture.acceptForms,incomplete:false}; }`,
           "./full-site-reviewed-policies": `export async function loadFullSiteReviewedPolicies(){globalThis.reportPreviewFixture.policies++;return [];}`,
           "./full-site-relationship-counts": `export async function loadFullSiteRelationshipCounts(){globalThis.reportPreviewFixture.graphs++;return new Map();}`,
           "./full-site-report-cache": `export function isDefaultFullSiteReport(){return false;} export async function fullSiteReportSourceKey(){return globalThis.reportPreviewFixture.source;}
@@ -76,6 +76,17 @@ test("prepared first view preserves report facts, skips supporting reads, surviv
     assert.equal(preview.forms.limited, Boolean(full.collectionSurfaces.limitedPages || full.collectionSurfaces.pagesWithoutInventory));
     assert.deepEqual(preview.score.priorityReview, full.score.priorityReview);
     assert.ok(JSON.stringify(preview).length < JSON.stringify(full).length / 10, "bulk evidence is not transferred in the first view");
+    fixture.acceptForms = Array.from({ length: 4 }, (_, index) => ({
+      id: `page:after_accept:form_${index}`,
+      capturePhase: "after_accept_click",
+      form: { formRef: `form_${index}`, pageUrl: "https://example.com/crawled", fields: [{ label: "Email" }] },
+    }));
+    let supporting: typeof full.collectionSurfaces | undefined;
+    const withForms = await module.loadFullSiteReport(scanId, new URLSearchParams("kind=all"), false, {
+      onSupporting: (value: { collectionSurfaces: typeof full.collectionSurfaces }) => { supporting = value.collectionSurfaces; },
+    });
+    assert.deepEqual(supporting?.rows, fixture.acceptForms);
+    assert.deepEqual(withForms.collectionSurfaces.rows, fixture.acceptForms);
     fixture.source = "source-b";
     fixture.incomplete = true;
     assert.equal((await module.loadFullSiteReportPreview(scanId)).cacheable, false);

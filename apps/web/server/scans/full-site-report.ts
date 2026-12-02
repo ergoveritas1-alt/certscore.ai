@@ -12,7 +12,7 @@ import { matchesInventoryPurpose } from "../../lib/scans/inventory-search";
 import { identifyCrawlService, describeCrawlService } from "../../lib/scans/full-site-resource-context";
 import { loadFullSiteReviewedPolicies } from "./full-site-reviewed-policies";
 import { loadFullSiteRelationshipCounts } from "./full-site-relationship-counts";
-import { loadFullSiteScore } from "./full-site-score";
+import { loadAdditionalAcceptFormRows, loadFullSiteScore } from "./full-site-score";
 import { summarizeAdditionalPageNoticeCoverage, type AdditionalPageNoticeCoverage } from "./full-site-california-notice-coverage";
 import { fullSiteReportSourceKey, isDefaultFullSiteReport, readFullSiteReportCache, writeFullSiteReportCache } from "./full-site-report-cache";
 import type { CollectionSurfaceTableRow } from "../../components/scans/collection-surfaces-table";
@@ -44,7 +44,7 @@ export type FullSiteReportOverview = {
 };
 
 export type FullSiteReportSupporting = {
-  collectionSurfaces: { pagesWithoutInventory: number; limitedPages: number; rows: CollectionSurfaceTableRow[] };
+  collectionSurfaces: { pagesWithoutInventory: number; limitedPages: number; rows: CollectionSurfaceTableRow[]; afterAcceptLimited?: boolean };
   services: Array<{ key: string; name: string; resourceCount: number }>;
 };
 type ReportOptions = { crawl?: FullSiteCrawlRow | null; onOverview?: (overview: FullSiteReportOverview) => void; onSupporting?: (supporting: FullSiteReportSupporting) => void; onIncompleteDetails?: () => void };
@@ -235,7 +235,11 @@ async function buildFullSiteReport(
           ...pages.filter((p) => row.pageIds.includes(p.id)).map((p) => p.url),
         ].some((v) => v?.toLowerCase().includes(q))),
   );
-  const reviewedPolicies = await loadFullSiteReviewedPolicies(scanId, options.onIncompleteDetails);
+  const [reviewedPolicies, additionalForms] = await Promise.all([
+    loadFullSiteReviewedPolicies(scanId, options.onIncompleteDetails),
+    loadAdditionalAcceptFormRows(crawl, pages, score).catch(() => ({ rows: [], incomplete: true })),
+  ]);
+  if (additionalForms.incomplete) options.onIncompleteDetails?.();
   const policiesLoadedAt = performance.now();
   if (reviewedPolicies.some(policy => !policy.complete)) options.onIncompleteDetails?.();
   const serviceContexts = new Map<string, ReturnType<typeof describeCrawlService>>();
@@ -447,7 +451,8 @@ async function buildFullSiteReport(
   const collectionSurfaces = {
     pagesWithoutInventory: pages.filter(page => !["excluded", "cancelled", "queued", "active"].includes(page.status) && (!page.observation?.collectionSurfaces || page.observation.configurationHash !== state.configurationHash)).length,
     limitedPages: inventoriedPages.filter(page => page.observation?.collectionSurfaces?.inventory.coverage.status !== "complete" && page.observation?.collectionSurfaces).length,
-    rows: inventoriedPages.flatMap(page => {
+    afterAcceptLimited: score?.additionalAcceptFormsLimited || additionalForms.incomplete,
+    rows: [...inventoriedPages.flatMap(page => {
       const retained = page.observation?.collectionSurfaces;
       if (!retained || page.observation?.configurationHash !== state.configurationHash) return [];
       return retained.inventory.forms.map(form => {
@@ -461,7 +466,7 @@ async function buildFullSiteReport(
             : { status: snapshot?.status === "withheld" ? "withheld" as const : "unavailable" as const, ...(snapshot?.reason ? { reason: snapshot.reason } : {}) },
         };
       });
-    }),
+    }), ...additionalForms.rows],
   };
   const serviceGroups = new Map<string, { key: string; name: string; context: ReturnType<typeof describeCrawlService>; pageIds: string[]; purposes: string[]; resources: Array<{context: ReturnType<typeof describeCrawlService>; key: string; name: string; kind: string; pageIds: string[]; occurrence: (typeof resources)[number]["occurrence"]; purposes: string[]; relationships: string[]; eventCount: number; inventoryEvidence: string}> }>();
   for (const row of resources) {

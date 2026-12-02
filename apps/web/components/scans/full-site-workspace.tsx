@@ -551,12 +551,18 @@ export function FullSiteWorkspace({
     pagesCsvHref={`/api/scans/${encodeURIComponent(scanId)}/full-site/coverage.csv`}
   />;
   const reportStatus = running ? progressLabel : !state ? "Loading report…" : retainedAssessment ? "Starting page completed · Crawl limited" : crawlLimited ? "Crawl limited" : state?.status === "cancelled" ? "Cancelled" : state?.status === "stopped" ? "Unsuccessful" : state?.status === "completed" ? "Completed" : state?.status.replaceAll("_", " ") ?? "Loading";
-  const formCount = data?.collectionSurfaces?.rows.length ?? preview?.forms.count;
-  const formsLimited = data ? Boolean(data.collectionSurfaces.limitedPages || data.collectionSurfaces.pagesWithoutInventory) : preview?.forms.limited ?? true;
+  const collectionSurfaces = data?.collectionSurfaces ?? partialSupporting?.collectionSurfaces;
+  const crawlFormCount = collectionSurfaces?.rows.length ??
+    (preview ? preview.forms.count + (overview?.score?.additionalAcceptForms ?? 0) : undefined);
+  const formCount = crawlFormCount == null ? undefined : crawlFormCount + afterAcceptForms.length;
+  const formsLimited = collectionSurfaces
+    ? Boolean(collectionSurfaces.limitedPages || collectionSurfaces.pagesWithoutInventory)
+    : preview?.forms.limited ?? true;
+  const siteAfterAcceptLimited = afterAcceptFormsLimited || collectionSurfaces?.afterAcceptLimited || overview?.score?.additionalAcceptFormsLimited;
   const preliminary = initialPending && valuesUpdating && !overview?.score && !scannedPages && preliminarySiteInventoryMetrics(preConsentPreview);
   const inventorySummary = <FullSiteChoiceSummary focus={reviewFocus} inventory={inventoryOverview} preliminary={preliminary || undefined} coverage={overview?.score?.choiceCoverage}
-    activity={overview?.score?.choiceActivity} forms={formCount == null ? undefined : formCount + afterAcceptForms.length + (overview?.score?.additionalAcceptForms ?? 0)}
-    formsLimited={formsLimited || afterAcceptFormsLimited || overview?.score?.additionalAcceptFormsLimited || Boolean(overview?.score?.choiceCoverage && overview.score.additionalAcceptForms == null)}
+    activity={overview?.score?.choiceActivity} forms={formCount}
+    formsLimited={formsLimited || siteAfterAcceptLimited || Boolean(overview?.score?.choiceCoverage && overview.score.additionalAcceptForms == null)}
     optOut={homepageOptOut && { ...homepageOptOut, evidence: undefined, caption: homepageOptOut.count == null ? undefined : "Starting page" }} />;
   const homePriorities = homepageFindings.map(finding => ({ ...finding, pages: homepageUrl ? [{ id: scanId, url: homepageUrl, homepage: true }] : [] }));
   const cachedPriorities = overview?.score?.priorityReview;
@@ -789,9 +795,14 @@ export function FullSiteWorkspace({
             </div>
             </div>
           </section>
-          {tab === "resources" ? <CollectionSurfacesTable afterAcceptLimited={afterAcceptFormsLimited} rows={[...(data?.collectionSurfaces?.rows ?? partialSupporting?.collectionSurfaces.rows ?? []), ...afterAcceptForms]} loading={!data && !partialSupporting} scanning={valuesUpdating} pagesWithoutInventory={data?.collectionSurfaces?.pagesWithoutInventory ?? partialSupporting?.collectionSurfaces.pagesWithoutInventory} limitedPages={data?.collectionSurfaces?.limitedPages ?? partialSupporting?.collectionSurfaces.limitedPages} /> : null}
-          {tab === "resources" ? formDestinationEvidence : null}
           </>}
+          {tab === "resources" && (collectionSurfaces || formCount) ? <CollectionSurfacesTable
+            rows={[...(collectionSurfaces?.rows ?? []), ...afterAcceptForms]}
+            loading={!collectionSurfaces} scanning={valuesUpdating}
+            pagesWithoutInventory={collectionSurfaces?.pagesWithoutInventory} limitedPages={collectionSurfaces?.limitedPages}
+            afterAcceptLimited={siteAfterAcceptLimited} showWhenEmpty={collectionSurfaces?.afterAcceptLimited}
+          /> : null}
+          {tab === "resources" && collectionSurfaces ? formDestinationEvidence : null}
           {tab === "resources" ? <SitewideEvidenceContext.Provider value={overview?.score?.evidencePages ? { pages: overview.score.evidencePages, limitedPages: overview.score.limitedPages } : null}><SiteIntegritySiteContext.Provider value={overview?.score?.siteIntegrity ?? null}>{evidenceDirectory}</SiteIntegritySiteContext.Provider></SitewideEvidenceContext.Provider> : null}
           {detailPage ? (
             <section
