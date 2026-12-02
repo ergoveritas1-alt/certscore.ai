@@ -90,10 +90,14 @@ runtime_base_build_args=()
 case "${use_runtime_base}" in
   1|true|TRUE|yes|YES)
     if [[ "$runtime_base_action" != "built-and-pushed" ]]; then
+      base_image_id="imageTag=${runtime_base_tag}"
+      if [[ "$runtime_base_image_uri" == "${repository_uri}@sha256:"* ]]; then
+        base_image_id="imageDigest=${runtime_base_image_uri##*@}"
+      fi
       if ! aws ecr describe-images \
         --region "$region" \
         --repository-name "$repository_name" \
-        --image-ids "imageTag=${runtime_base_tag}" >/dev/null 2>&1; then
+        --image-ids "$base_image_id" >/dev/null 2>&1; then
         cat >&2 <<EOF
 Runtime base image not found: ${runtime_base_image_uri}
 

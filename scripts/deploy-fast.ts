@@ -69,6 +69,9 @@ type RunJson = {
 
 const SCANNER_REGIONS = ["eu-central-1", "eu-west-1", "us-west-1"] as const;
 const SCANNER_BUILD_REGION = "eu-central-1" as const;
+// Keep routine scanner releases on the verified Chromium 151 base. Update the
+// pin when a replacement passes the regional browser-startup checks.
+const SCANNER_RUNTIME_BASE_DIGEST = "sha256:3594118a432c1b0beb0dfed9d65038c9bfec47410a4d0506b96fa92012919177";
 const SCANNER_MEMORY_SIZE = 3008;
 const SCANNER_FUNCTION_NAME = "certscore-v2-dag-local-lambda";
 const SCANNER_WEB_BOT_AUTH_SECRET_ID = "consentcheck/web-bot-auth-private-key-pem";
@@ -696,7 +699,7 @@ async function hasScannerRuntimeBase(region: string) {
     "aws", "ecr", "describe-images",
     "--region", region,
     "--repository-name", "certscore-v2-dag-local-lambda",
-    "--image-ids", "imageTag=runtime-base"
+    "--image-ids", `imageDigest=${SCANNER_RUNTIME_BASE_DIGEST}`
   ], { quiet: true, reject: false });
   return result.exitCode === 0;
 }
@@ -750,6 +753,9 @@ async function prepareScannerArtifact(input: { pushRuntimeBase: boolean; ref: st
           BUILD_IMAGE_TAG: input.ref,
           CERTSCORE_V2_DAG_LAMBDA_IMAGE_TAG: input.ref,
           CERTSCORE_V2_DAG_LAMBDA_PUSH_RUNTIME_BASE: input.pushRuntimeBase ? "true" : "false",
+          CERTSCORE_V2_DAG_LAMBDA_RUNTIME_BASE_IMAGE_URI: input.pushRuntimeBase
+            ? sourceRuntimeBaseUri
+            : `${sourceRuntimeBaseUri.split(":")[0]}@${SCANNER_RUNTIME_BASE_DIGEST}`,
           CERTSCORE_V2_DAG_LAMBDA_SKIP_ECR_LOGIN: "true",
           CERTSCORE_V2_DAG_LAMBDA_USE_RUNTIME_BASE: "true",
           CERTSCORE_V2_DAG_LAMBDA_SKIP_BUILD_CACHE_PUSH: "true",
