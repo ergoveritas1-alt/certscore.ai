@@ -203,7 +203,7 @@ export class RuntimeEvidenceGraphBuilder {
     const at = this.time(event.timestamp);
     if (method === "Page.frameNavigated") {
       const frame = record(event.frame);
-      if (this.identity?.wideCoverage && session === "main" && !frame.parentId && typeof frame.id === "string")
+      if (this.identity?.scanScoped && session === "main" && !frame.parentId && typeof frame.id === "string")
         this.identityMainFrame = frame.id;
       if (frame.id) this.frame(session, string(frame.id), string(frame.loaderId), string(frame.url), string(frame.parentId));
       return;
@@ -258,7 +258,7 @@ export class RuntimeEvidenceGraphBuilder {
       const request = record(event.request);
       const url = string(request.url);
       const frameId = string(event.frameId) || undefined;
-      if (this.identity?.wideCoverage && session === "main" && event.type === "Document")
+      if (this.identity?.scanScoped && session === "main" && event.type === "Document")
         this.identityMainFrame ??= frameId;
       const identityMain = this.identity?.wideCoverage && session === "main" && frameId !== undefined && frameId === this.identityMainFrame;
       const frame = frameId ? this.frame(session, frameId, string(event.loaderId) || undefined, string(event.documentURL)) : undefined;
