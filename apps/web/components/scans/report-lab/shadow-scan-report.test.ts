@@ -293,7 +293,7 @@ test("GPC appears as a quiet snapshot signal and a dedicated evidence-index comp
   const consentPlatformIndex = snapshotSource.indexOf(">Consent platform<");
   const consentControlsIndex = snapshotSource.indexOf(">Consent controls<");
   const transportSecurityIndex = snapshotSource.indexOf(">Transport security<");
-  const runtimeIndex = evidenceDirectorySource.indexOf('title={EVIDENCE_SECTION_TITLES.runtime}');
+  const trackingIndex = evidenceDirectorySource.indexOf('title={EVIDENCE_SECTION_TITLES.tracking}');
   const gpcCardIndex = evidenceDirectorySource.indexOf("<GpcEvidenceIndexCard");
   const transportIndex = evidenceDirectorySource.indexOf('title={EVIDENCE_SECTION_TITLES.transport}');
 
@@ -317,8 +317,9 @@ test("GPC appears as a quiet snapshot signal and a dedicated evidence-index comp
   assert.doesNotMatch(gpcEvidenceCardSource, /CMP GPC signal:|Visible acknowledgment:/);
   assert.doesNotMatch(gpcEvidenceCardSource, /California policy ·/);
   assert.doesNotMatch(gpcEvidenceCardSource, /<GpcStatusBadge/);
-  assert.ok(runtimeIndex >= 0);
-  assert.ok(runtimeIndex < gpcCardIndex);
+  assert.doesNotMatch(evidenceDirectorySource, /title=\{EVIDENCE_SECTION_TITLES\.runtime\}/);
+  assert.ok(trackingIndex >= 0);
+  assert.ok(trackingIndex < gpcCardIndex);
   assert.ok(transportIndex < gpcCardIndex);
   assert.match(gpcEvidenceCardSource, /title=\{EVIDENCE_SECTION_TITLES\.gpc\}/);
   assert.doesNotMatch(gpcEvidenceCardSource, /Comparison with GPC disabled/);
