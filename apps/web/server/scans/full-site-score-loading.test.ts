@@ -5,6 +5,10 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { createRequire } from "node:module";
 import { createHash } from "node:crypto";
+import { afterRejectClickProjection } from "../../lib/scans/test-fixtures/after-reject-scoring";
+import { buildPostRefusalRuntimeProjection } from "../../lib/scans/post-refusal-runtime-projection";
+import { GDPR_POST_REJECT_FINDING_ID } from "../../lib/scans/post-reject-finding-copy";
+import type { FullSiteScore } from "./full-site-score";
 
 test("completed crawls persist permanent page limitations but never persist failed evidence reads", async () => {
   const directory = await mkdtemp(resolve("apps/web/.site-score-loading-"));
@@ -21,8 +25,10 @@ test("completed crawls persist permanent page limitations but never persist fail
               if (sql.includes('full_site_attempts')) return {rows:[{id:'attempt',page_id:'child',artifact_json:{bucket:'bucket',evidenceKey:'prefix/child/attempt/evidence.json',sourceHash:'a'.repeat(64)}}]};
               return {rows:[{report_projection_payload_sha256:globalThis.snapshotHash}]};
             }
-            export async function readFullSiteArtifact(){ throw new Error('Temporary S3 failure'); }
+            export async function readFullSiteArtifact(){ if(globalThis.retainedRejectRuntimePacket) return globalThis.retainedRejectRuntimePacket; throw new Error('Temporary S3 failure'); }
           `,
+          "./full-site-choice-evidence": `export const projectFullSiteChoiceEvidence=()=>globalThis.retainedRejectChoice;
+            export const pageChoiceCounts=()=>({gpcDelivered:0,visibleGpcAcknowledgments:0,verifiedAcceptClicks:0,verifiedRejectClicks:1});`,
           "./scan-report-projection-contract": "export const readPersistedScanReportProjection=()=>({runtimeArtifacts:{}});",
           "./persisted-canonical-report-projection": "export const getPersistedCanonicalReportProjection=()=>({checklistRows:[],globalUnifiedFindings:[],ownerUnifiedFindings:[]});",
           "./canonical-overall-score": "export const deriveCanonicalOverallScoreForReport=()=>100; export const deriveCanonicalOverallScoreExplanationForReport=()=>({score:100,deductions:[]});",
@@ -30,7 +36,8 @@ test("completed crawls persist permanent page limitations but never persist fail
         builder.onResolve({filter:/.*/}, args => args.path in fixtures ? {path:args.path,namespace:"fixture"} : undefined);
         builder.onLoad({filter:/.*/,namespace:"fixture"}, args => ({contents:fixtures[args.path]!,loader:"js"}));
       } }] });
-    const globals = globalThis as typeof globalThis & {scoreWrites: Array<{sourceHash:string;score:unknown}>;snapshotHash:string};
+    const globals = globalThis as typeof globalThis & {scoreWrites: Array<{sourceHash:string;score:FullSiteScore}>;snapshotHash:string;
+      retainedRejectRuntimePacket?: Record<string, unknown>; retainedRejectChoice?: Record<string, unknown>};
     globals.scoreWrites = []; globals.snapshotHash = "b".repeat(64);
     const require = createRequire(import.meta.url);
     const {loadFullSiteScore} = require(output);
@@ -122,5 +129,34 @@ test("completed crawls persist permanent page limitations but never persist fail
     assert.equal(globals.scoreWrites.length,1,"temporary read failure must remain retryable, not durably cached");
     await loadFullSiteScore(crawl,[home,missing],options);
     assert.equal(incomplete,2,"both fresh and shared in-memory reads tell callers not to persist incomplete evidence");
+
+    globals.snapshotHash = "e".repeat(64);
+    globals.retainedRejectRuntimePacket = {
+      cookieEvents: [], networkEvents: [], iframeEvents: [], runtimeTimeline: [], collectionSurfaceObservations: [],
+      moduleRun: { moduleName: "preConsentRuntimeScanner", status: "completed", startedAt: "2026-09-06T00:00:00Z", evidenceRefs: [], errors: [] },
+    };
+    globals.retainedRejectChoice = buildPostRefusalRuntimeProjection(afterRejectClickProjection());
+    const pagePrivacy = "crawl_page_privacy.v1";
+    const relatedPages = [home, missing];
+    const fresh = await loadFullSiteScore({ ...crawl, policy_json: { pagePrivacy } }, relatedPages);
+    assert.deepEqual(fresh.priorityReview.map((row: { id: string }) => row.id), [GDPR_POST_REJECT_FINDING_ID]);
+    assert.equal(globals.scoreWrites.length, 2);
+    const saved = globals.scoreWrites.at(-1)!;
+    const historicalWithoutCard = {
+      ...crawl, policy_json: { pagePrivacy, fullSiteScore: { ...saved, score: { ...saved.score, priorityReview: [] } } },
+    };
+    delete require.cache[output];
+    const coldLoader = require(output).loadFullSiteScore;
+    const packet = globals.retainedRejectRuntimePacket;
+    delete globals.retainedRejectRuntimePacket;
+    const unavailable = await coldLoader(historicalWithoutCard, relatedPages, options);
+    assert.deepEqual(unavailable.priorityReview, []);
+    assert.equal(unavailable.value, fresh.value);
+    globals.retainedRejectRuntimePacket = packet;
+    const replay = await coldLoader(historicalWithoutCard, relatedPages, options);
+    assert.deepEqual(replay, fresh);
+    assert.equal(globals.scoreWrites.length, 2, "restoring a finding from an old score does not rewrite it");
+    delete globals.retainedRejectRuntimePacket;
+    delete globals.retainedRejectChoice;
   } finally { await rm(directory,{recursive:true,force:true}); }
 });

@@ -552,3 +552,13 @@ and existing finding/scoring policies. Apply the same eligibility to the canonic
 report checklist/presentation, Accept/Reject result cards and customer API action
 summaries/coverage notices. Historical records must not infer observed controls
 from a worker invocation, click status, or result text.
+
+### GDPR/ePrivacy findings on discovered crawl pages (December 2, 2026)
+
+A discovered crawl page may show a positive post-Reject finding from its
+source-bound, completed Reject action and canonical non-essential presence
+assessment. Bind the finding to the original crawl attempt and retained
+packet. Report refusal confirmation for that observation and group affected
+pages in the full-site findings with links to the retained page reports.
+The general prerequisite above governs the first-layer control assessment
+and the After Accept and After Reject sections.

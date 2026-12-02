@@ -3,7 +3,7 @@ import type { FullSiteReportResponse } from "../../server/scans/full-site-report
 
 // Keep the key stable so a refreshed report replaces the old payload without
 // consuming a second report-sized entry in session storage.
-const CACHE_KEY = "certscore:full-site-report:v6";
+const CACHE_KEY = "certscore:full-site-report:v7";
 // A completed site report can exceed the previous 1.5M-character cutoff.
 // Storage quota errors remain caught below; this only allows a larger report
 // to survive a refresh in browsers with sufficient session storage.

@@ -1,3 +1,8 @@
+import { postRefusalReportProjectionSchema } from "@certscore/contracts";
+import { retainedRejectClickCapture } from "./retained-reject-click-capture";
+import { isRejectPresencePolicy } from "./after-reject-scoring-contract";
+import { afterRejectScoringNarrative, readAfterRejectScoringAssessment } from "./after-reject-scoring-policy";
+import { GDPR_POST_REJECT_FINDING_ID } from "./post-reject-finding-copy";
 import { projectCaliforniaRegulatoryPriorities } from "./california-regulatory-priorities";
 import { projectAccessibilityPriorities } from "./accessibility-priority";
 import { groupAccessibilityPriorityEntries } from "./accessibility-priority-group";
@@ -76,4 +81,61 @@ export function buildSitePriorityReview(rows: GdprEprivacyCoverageChecklistItem[
   });
   priorities.push(...projectCaliforniaRegulatoryPriorities(unified).filter(finding => !priorities.some(existing => existing.id === finding.id)).map(finding => ({ ...finding, rank: 1, pages: pages.filter(page => page.homepage).map(({ id, url, homepage }) => ({ id, url, homepage })) })));
   return groupAccessibilityPriorityEntries(priorities.sort(comparePriorityReviewFindings)).map((finding, index) => ({ ...finding, rank: index + 1 }));
+}
+
+/** A positive finding from the selected crawl page's verified action packet.
+ * This projection never supplies a first-layer control inventory. */
+export function projectCrawlPostRejectPriority(
+  rows: GdprEprivacyCoverageChecklistItem[], projection: unknown, page: SitePriorityFinding["pages"][number],
+): SitePriorityFinding | null {
+  const row = rows.find(item => item.id === "post_reject_tracking_reduction");
+  if (!row || !["gap_observed", "review_signal"].includes(row.assessmentStatus)) return null;
+  const assessment = readAfterRejectScoringAssessment(row.criticalEvidence.retainedEvidence.afterRejectScoringAssessment);
+  if (!assessment || !isRejectPresencePolicy(assessment.policyVersion) || assessment.deductionPoints <= 0 ||
+      !(assessment.cookieRefs?.length || assessment.requestIds.length)) return null;
+  const parsed = postRefusalReportProjectionSchema.safeParse(projection);
+  const proof = parsed.data?.actionControlProof;
+  if (proof?.action !== "reject" || !proof.visible) return null;
+  const capture = retainedRejectClickCapture(assessment, parsed.data);
+  if (!capture?.execution?.clickCompleted || !capture.execution.observationCompleted) return null;
+  const narrative = afterRejectScoringNarrative(assessment), confirmed = capture.execution.consentConfirmed;
+  const summary = narrative?.description ?? "Classified non-essential activity was observed after the Reject click.";
+  return {
+    id: GDPR_POST_REJECT_FINDING_ID, rank: 1,
+    title: "Non-essential activity after Reject", status: "Partial concern",
+    summary: `${summary} ${confirmed ? "The refusal was confirmed." : "The refusal was unconfirmed."}`,
+    pages: [page],
+    evidence: row.evidenceRefs,
+    evidenceJson: { findingId: GDPR_POST_REJECT_FINDING_ID, retainedEvidence: { afterRejectScoringAssessment: assessment } },
+    correctionSteps: ["Review the retained activity and how the Reject choice governs the affected cookies and services."],
+  };
+}
+
+export function mergeCrawlPostRejectPriorities(
+  findings: SitePriorityFinding[], additional: readonly SitePriorityFinding[],
+): SitePriorityFinding[] {
+  if (additional.length === 0) return findings;
+  const existing = findings.find(finding => finding.id === GDPR_POST_REJECT_FINDING_ID);
+  const shown = new Set(existing?.observations?.flatMap(observation => observation.pages.map(page => page.id)));
+  const newFindings = additional.filter(finding => finding.pages.some(page => !shown.has(page.id)));
+  if (!newFindings.length) return findings;
+  const candidates = [...(existing ? [existing] : []), ...newFindings];
+  const pages = [...new Map(candidates.flatMap(finding => finding.pages.map(page => [page.id, page] as const))).values()];
+  const updatedPages = new Set(newFindings.flatMap(finding => finding.pages.map(page => page.id)));
+  const existingObservations = existing?.observations ?? (existing ? [existing] : []);
+  const observations = [
+    ...existingObservations.map(observation => ({
+      id: observation.id, title: observation.title, summary: observation.summary,
+      pages: observation.pages.filter(page => !updatedPages.has(page.id)),
+    })).filter(observation => observation.pages.length > 0),
+    ...newFindings.map(({ id, title, summary, pages }) => ({ id, title, summary, pages })),
+  ];
+  const first = candidates[0]!;
+  const grouped = { ...first, pages, observations, evidence: [...new Set(candidates.flatMap(finding => finding.evidence))],
+    summary: pages.length > 1
+      ? `Classified non-essential activity was observed after Reject on ${pages.length} pages. The page observations show the retained activity and refusal confirmation.`
+      : first.summary,
+    evidenceJson: { findingId: first.id, pages },
+  };
+  return [...findings.filter(finding => finding.id !== GDPR_POST_REJECT_FINDING_ID), grouped];
 }

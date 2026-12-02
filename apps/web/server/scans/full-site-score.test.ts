@@ -1,6 +1,12 @@
 import { buildEmbedScoringEvidence } from "../../lib/scans/embed-scoring-evidence";
 import { projectSitewideEvidencePage, sitewideEvidencePageSchema } from "../../lib/scans/sitewide-evidence-index";
-import { buildSitePriorityReview } from "../../lib/scans/full-site-priority-review";
+import { buildSitePriorityReview, mergeCrawlPostRejectPriorities, projectCrawlPostRejectPriority } from "../../lib/scans/full-site-priority-review";
+import { buildPostRefusalRuntimeProjection } from "../../lib/scans/post-refusal-runtime-projection";
+import { afterRejectClickProjection, afterRejectProjection } from "../../lib/scans/test-fixtures/after-reject-scoring";
+import { GDPR_POST_REJECT_FINDING_ID } from "../../lib/scans/post-reject-finding-copy";
+import { selectRegulatoryReview } from "../../lib/scans/regulatory-review-catalog";
+import { buildUnifiedFindingDisplayPackets } from "../../lib/scans/unified-findings";
+import { californiaPriorityGpcFixture, QUALIFIED_URL } from "../../lib/scans/test-fixtures/california-priority-gpc";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createRequire } from "node:module";
@@ -297,4 +303,47 @@ test("site Reject scoring counts distinct proven entities across pages and prese
   assert.equal(deduction([1]),15);
   assert.equal(deduction([2,2]),20);
   assert.equal(deduction([2,3,4,5,6,7,8,9]),30);
+});
+
+test("source-bound crawl Reject findings group by page and stay scoped to GDPR", () => {
+  const project = (pageId: string, projection: ReturnType<typeof afterRejectProjection>) => {
+    const url = `https://example.test/${pageId}`;
+    const runtime = buildPostRefusalRuntimeProjection(projection);
+    const rows = projectFullSiteScoringEvidence(runtimePacket, pageId, "a".repeat(64), url, runtime)!;
+    return { rows, finding: projectCrawlPostRejectPriority(rows, projection, { id: pageId, url, homepage: false }) };
+  };
+  const confirmed = afterRejectProjection("advertising");
+  confirmed.interactionDiagnostics = {
+    navigation: { outcome: "completed", documentCommitted: true, finalUrlAuthorized: true },
+    click: { outcome: "completed", reResolvedBeforeDispatch: false, confirmationCheckedAfterError: false },
+  };
+  const first = project("first", confirmed);
+  assert.equal(first.finding?.id, GDPR_POST_REJECT_FINDING_ID);
+  assert.match(first.finding!.summary, /refusal was confirmed/);
+  const second = project("second", afterRejectClickProjection());
+  assert.match(second.finding!.summary, /refusal was unconfirmed/);
+  assert.equal(projectCrawlPostRejectPriority(first.rows, { ...confirmed, packetSha256: "d".repeat(64) }, first.finding!.pages[0]!), null);
+  assert.equal(projectCrawlPostRejectPriority(first.rows, undefined, first.finding!.pages[0]!), null);
+
+  const existing = { ...first.finding!, id: "california_collection_review" };
+  const findings = mergeCrawlPostRejectPriorities([existing], [first.finding!, second.finding!]);
+  const gdpr = selectRegulatoryReview(findings, "gdpr_eprivacy").topIssues;
+  assert.deepEqual(gdpr.map(row => row.id), [GDPR_POST_REJECT_FINDING_ID]);
+  assert.deepEqual(gdpr[0]!.pages.map(page => page.id), ["first", "second"]);
+  assert.equal(gdpr[0]!.observations?.length, 2);
+  assert.deepEqual(selectRegulatoryReview(findings, "ccpa_cpra").topIssues, [existing]);
+  assert.deepEqual(mergeCrawlPostRejectPriorities(findings, [first.finding!, second.finding!]), findings);
+  const oldGroup = { ...gdpr[0]!, observations: undefined };
+  assert.deepEqual(mergeCrawlPostRejectPriorities([oldGroup], [first.finding!, second.finding!]), gdpr);
+});
+
+test("crawl finding projection keeps verified GPC collection scoped to California", () => {
+  const gpcResponseAssessment = californiaPriorityGpcFixture([QUALIFIED_URL], "crawl-page-gpc");
+  const packets = buildUnifiedFindingDisplayPackets({ runtimeArtifacts: { gpcResponseAssessment },
+    reviewFindingCandidates: [], validationFindings: [], validationFindingLookup: new Map() });
+  const page = { id: "crawl-page", url: "https://example.test/", homepage: true, findingIds: [] };
+  const priorities = buildSitePriorityReview([], [page], [], packets);
+  assert.equal(selectRegulatoryReview(priorities, "gdpr_eprivacy").topIssues.some(finding => finding.id === "gpc_response"), false);
+  const california = selectRegulatoryReview(priorities, "ccpa_cpra").topIssues;
+  assert.deepEqual(california.find(finding => finding.id === "gpc_response")?.pages, [{ id: page.id, url: page.url, homepage: true }]);
 });

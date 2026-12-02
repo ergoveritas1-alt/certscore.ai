@@ -38,7 +38,8 @@ import { getPersistedCanonicalReportProjection } from "./persisted-canonical-rep
 import type { ScanDetailResponse } from "./get-scan-by-id";
 
 import { FULL_SITE_SCORING_POLICY_VERSION, SCORING_RULE_BY_ID } from "../../lib/scans/scoring-policy";
-import { buildSitePriorityReview, sitePriorityFindingSchema, type SitePriorityFinding } from "../../lib/scans/full-site-priority-review";
+import { buildSitePriorityReview, mergeCrawlPostRejectPriorities, projectCrawlPostRejectPriority, sitePriorityFindingSchema, type SitePriorityFinding } from "../../lib/scans/full-site-priority-review";
+import { GDPR_POST_REJECT_FINDING_ID } from "../../lib/scans/post-reject-finding-copy";
 import { buildChecklistConcernTopFindings } from "../../lib/scans/checklist-concern-top-findings";
 import { groupStoredReportScorePriorities } from "../../lib/scans/accessibility-priority-group";
 import { projectExecutiveFindingsFromUnifiedPackets } from "../../lib/scans/executive-findings-projection";
@@ -246,6 +247,45 @@ export async function loadAdditionalAcceptFormRows(crawl: FullSiteCrawlRow, page
   return { rows, incomplete: rows.length !== expected };
 }
 
+async function displaySavedCrawlPostRejectPriorities(
+  crawl: FullSiteCrawlRow, pages: CrawlPage[], score: FullSiteScore, sourceKey: string, onIncompleteEvidence?: () => void,
+) {
+  const shown = new Set(score.priorityReview.find(finding => finding.id === GDPR_POST_REJECT_FINDING_ID)
+    ?.observations?.flatMap(observation => observation.pages.map(page => page.id)));
+  const expected = new Set(score.sources.filter(source => source.findingIds.includes("post_reject_tracking_reduction") && !shown.has(source.pageId)).map(source => source.pageId));
+  const candidates = pages.filter(page => page.source !== "homepage" && expected.has(page.id));
+  if (!candidates.length) return score;
+
+  const cacheKey = `${sourceKey}:crawl-reject-display.v1`;
+  const existing = cache.get(cacheKey);
+  const entry = existing && existing.expiresAt > Date.now() ? existing : {
+    expiresAt: Date.now() + 10 * 60_000, complete: true, result: Promise.resolve(score) as Promise<FullSiteScore | null>,
+  };
+  if (entry !== existing) {
+    entry.result = (async () => {
+      const priorities: SitePriorityFinding[] = [];
+      for await (const { item: page, result: packet } of await readFullSiteScoringPackets(crawl, candidates)) {
+        if (!packet.ok || !packet.value) { entry.complete = false; continue; }
+        const observation = page.observation!;
+        const choice: Record<string, unknown> | null = projectFullSiteChoiceEvidence(packet.value.pagePrivacy, observation, crawl.region);
+        const url = page.finalUrl ?? page.url;
+        const rows = projectFullSiteScoringEvidence(packet.value, page.id, observation.sourceHash, url, choice ?? {});
+        const finding = rows && projectCrawlPostRejectPriority(rows, choice?.postRefusalEvidenceProjection, { id: page.id, url, homepage: false });
+        if (finding) priorities.push(finding);
+      }
+      return { ...score, priorityReview: mergeCrawlPostRejectPriorities(score.priorityReview, priorities) };
+    })().catch(() => { entry.complete = false; return score; });
+    cache.set(cacheKey, entry);
+    if (cache.size > 32) cache.delete(cache.keys().next().value!);
+  }
+  const result = await entry.result;
+  if (!entry.complete) {
+    if (cache.get(cacheKey) === entry) cache.delete(cacheKey);
+    onIncompleteEvidence?.();
+  }
+  return result ?? score;
+}
+
 export async function loadFullSiteScore(crawl: FullSiteCrawlRow, pages: CrawlPage[], options: { onIncompleteEvidence?: () => void } = {}): Promise<FullSiteScore | null> {
   if (!canAssessRetainedCrawl(crawl)) return null;
   const { rows: [snapshot] } = await query<Record<string, unknown>>(
@@ -287,7 +327,9 @@ export async function loadFullSiteScore(crawl: FullSiteCrawlRow, pages: CrawlPag
         const activity = retainedSiteScore.choiceActivity;
         const hasChoiceSummary = retainedSiteScore.additionalAcceptForms !== undefined && activity && (!activity.gpc.measuredPages || activity.gpc.breakdown) &&
           [activity.accept, activity.reject].every(action => !action.measuredPages || action.breakdown);
-        if (retainedSiteScore.pageScores && (!pagePrivacy || hasChoiceSummary) && (retainedSiteScore.californiaSiteScore !== undefined || assessment?.scanId !== crawl.scan_id || crawl.status !== "completed")) return retainedSiteScore;
+        if (retainedSiteScore.pageScores && (!pagePrivacy || hasChoiceSummary) && (retainedSiteScore.californiaSiteScore !== undefined || assessment?.scanId !== crawl.scan_id || crawl.status !== "completed")) {
+          return pagePrivacy ? displaySavedCrawlPostRejectPriorities(crawl, pages, retainedSiteScore, saved.data.fullSiteScore.sourceHash, options.onIncompleteEvidence) : retainedSiteScore;
+        }
         retainedSiteScoreKey = saved.data.fullSiteScore.sourceHash;
       }
     }
@@ -308,6 +350,7 @@ export async function loadFullSiteScore(crawl: FullSiteCrawlRow, pages: CrawlPag
       sourceHash: String(snapshot.report_projection_payload_sha256), homepage: true,
     }, canonical.checklistRows)];
     const additionalFindings: typeof canonical.globalUnifiedFindings = [];
+    const crawlPostRejectPriorities: SitePriorityFinding[] = [];
     const choicePriorityPages: { page: Pick<CrawlPage,"id"|"url">; findings: typeof canonical.globalUnifiedFindings }[] = [];
     const choicePages: NonNullable<Parameters<typeof deriveCaliforniaFullSiteScore>[2]>[number][] = [];
     const choiceCoverage = pageChoiceCounts(home.runtimeArtifacts ?? {});
@@ -395,6 +438,10 @@ export async function loadFullSiteScore(crawl: FullSiteCrawlRow, pages: CrawlPag
           }
         }
         if (!pageRows) { evidenceReadFailed = true; limitedPages++; continue; }
+        const postReject = choice && "postRefusalEvidenceProjection" in choice && projectCrawlPostRejectPriority(
+          pageRows, choice.postRefusalEvidenceProjection, { id: page.id, url: page.finalUrl ?? page.url, homepage: false },
+        );
+        if (postReject) crawlPostRejectPriorities.push(postReject);
         if (!runtimeCoverage.success || runtimeCoverage.data.moduleRun.status !== "completed") { evidenceReadFailed = true; limitedPages++; }
         else if (pagePrivacy && !choice) limitedPages++;
         if (page.status === "completed") {
@@ -461,7 +508,8 @@ export async function loadFullSiteScore(crawl: FullSiteCrawlRow, pages: CrawlPag
     // Failed/partial scan pages are permanent coverage limitations, not failed reads.
     // Persist their honest limited result; retryable/unverifiable evidence reads must not
     // become a durable cache entry that prevents a later verified assessment.
-    const result = { ...(retainedSiteScore ?? computedSiteScore), pageScores, californiaSiteScore: retainedSiteScore?.californiaSiteScore ?? californiaSiteScore, ...(pagePrivacy && !evidenceReadFailed ? { choiceActivity, additionalAcceptForms, additionalAcceptFormsLimited } : {}) };
+    const displayScore = retainedSiteScore ?? computedSiteScore;
+    const result = { ...displayScore, priorityReview: mergeCrawlPostRejectPriorities(displayScore.priorityReview, crawlPostRejectPriorities), pageScores, californiaSiteScore: retainedSiteScore?.californiaSiteScore ?? californiaSiteScore, ...(pagePrivacy && !evidenceReadFailed ? { choiceActivity, additionalAcceptForms, additionalAcceptFormsLimited } : {}) };
     entry.complete = !evidenceReadFailed && !pageScoreReadFailed;
     if (entry.complete) await query("update full_site_crawls set policy_json=jsonb_set(policy_json,'{fullSiteScore}',$2::jsonb) where scan_id=$1 and status='completed'", [crawl.scan_id, JSON.stringify({sourceHash: retainedSiteScoreKey, score: result})]);
     return result;

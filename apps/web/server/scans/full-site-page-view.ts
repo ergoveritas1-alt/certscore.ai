@@ -20,7 +20,8 @@ import { addAdditionalChoiceActivity, addSiteGpcActivity, sitePageTimeline, type
 import { projectAdditionalPageSiteIntegrity } from "./site-integrity-projection";
 import { projectAdditionalPageAccessibilityAudit } from "./accessibility-audit-projection";
 import { projectExecutiveFindingsFromUnifiedPackets } from "../../lib/scans/executive-findings-projection";
-import { buildSitePriorityReview } from "../../lib/scans/full-site-priority-review";
+import { buildSitePriorityReview, projectCrawlPostRejectPriority } from "../../lib/scans/full-site-priority-review";
+import { GDPR_POST_REJECT_FINDING_ID } from "../../lib/scans/post-reject-finding-copy";
 import { buildConsentTrackingOverview, buildCrawlPageGpcTile } from "../../lib/scans/consent-tracking-overview";
 import { readChoicePathExecution } from "../../lib/scans/choice-path-execution";
 import { projectVerifiedActionResourceInventory } from "../../lib/scans/action-resource-inventory";
@@ -58,6 +59,8 @@ export async function projectCrawlPageView(evidence: Record<string, unknown>, vi
   const { raw, assessment, packets, california, score } = projection;
   const executive = projectExecutiveFindingsFromUnifiedPackets(packets.filter(f => f.unifiedFindingId === "acceptance_signal_contradicts_action")).topFindings;
   const findings = buildSitePriorityReview(rows, [{id: pageId, url, homepage: true, findingIds: [...rows.map(row => row.id), ...executive.map(f => f.id)]}], executive, packets);
+  const postReject = projectCrawlPostRejectPriority(rows, choice?.postRefusalEvidenceProjection, { id: pageId, url, homepage: false });
+  if (postReject && !findings.some(finding => finding.id === GDPR_POST_REJECT_FINDING_ID)) findings.push(postReject);
   const timeline = sitePageTimeline(pageId, url, choice, timelineInput.safeParse(evidence).data, packets, visit.attemptId);
   const activity: z.infer<typeof siteChoiceActivitySchema> = {accept:{measuredPages:0, partialPages:0, flaggedItems:0}, reject:{measuredPages:0, partialPages:0, flaggedItems:0}, gpc:{measuredPages:0,partialPages:0,classifiedRequests:0}};
   if (choice) {

@@ -1,6 +1,8 @@
 import { formatReportSecondsRange } from "./report-time";
 import {isRejectPresencePolicy} from "./after-reject-scoring-contract";
 import { afterRejectScoringNarrative, readAfterRejectScoringAssessment } from "./after-reject-scoring-policy";
+export const GDPR_POST_REJECT_FINDING_ID = "regulatory_gap__gdpr_eprivacy__post_reject_tracking_reduction";
+
 type ActivityDetails = {
   version: 1;
   activityCount: number;

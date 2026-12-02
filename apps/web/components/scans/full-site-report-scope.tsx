@@ -19,6 +19,10 @@ export function useCrawlReportPage() {
   return useContext(Scope)?.selected;
 }
 
+export function useCrawlReportScanId() {
+  return useContext(Scope)?.scanId;
+}
+
 function ScorePair({ scores }: { scores?: Scores }) {
   return <span className="inline-flex shrink-0 items-center gap-2">
     {(["eu", "ca"] as const).map(key => {
