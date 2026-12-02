@@ -16,6 +16,7 @@ export function buildApiV2PostureScores(input: {
   californiaScore?: CaliforniaRegulatoryScore | null;
 }): ApiV2PostureScores {
   const california = input.californiaScore;
+  const policyDate = california?.policyDateAssessment?.result;
   return apiV2PostureScoresSchema.parse({
     contractVersion: "certscore.posture-scores.v1",
     gdprEprivacy: {
@@ -32,6 +33,9 @@ export function buildApiV2PostureScores(input: {
       policyVersion: california?.policyVersion ?? CALIFORNIA_REGULATORY_SCORE_VERSION,
       coverage: california?.coverage ?? "unavailable",
       scope: "starting_page",
+      ...(policyDate ? {privacyPolicyRevision: {
+        status: policyDate.status, ...("revisionDate" in policyDate ? {revisionDate:policyDate.revisionDate} : {}),
+      }} : {}),
       ...(california?.reviewCoverage ? {coverageSummary:{postureBasis:california.reviewCoverage.postureBasis,
         evidenceFamilies:california.reviewCoverage.families.filter(row=>row.status !== "unknown").length,
         totalFamilies:6,scoreReady:california.reviewCoverage.scoreReady,

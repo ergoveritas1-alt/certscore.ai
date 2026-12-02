@@ -256,6 +256,7 @@ export function buildPulseV1OpenApiDocument() {
             },
             gpcResponse: {
               type: ["object", "null"],
+              properties: { californiaStatusDisplay: {type:"string",enum:["displayed","undetermined"]} },
               additionalProperties: true,
               description: "Jurisdiction-neutral GPC result with Sec-GPC: 1 enablement proof, baseline-versus-GPC deltas, and separately identified California scoring policy when available."
             },

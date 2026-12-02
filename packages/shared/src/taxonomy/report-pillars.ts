@@ -2,7 +2,7 @@ import { PRIVACY_CHOICE_PRESENCE_SIGNAL, PRIVACY_CHOICE_PRESENCE_TITLE } from "@
 import { GDPR_NARROW_KINDS, GDPR_NARROW_RULES, gdprNarrowFindingId, GDPR_NARROW_SIGNAL } from "@certscore/contracts";
 import { FORM_DESTINATION_FINDING_ID, FORM_DESTINATION_SIGNAL } from "@certscore/contracts";
 import { CALIFORNIA_TRANSPORT_FINDING_ID, CALIFORNIA_TRANSPORT_SIGNAL, CALIFORNIA_TRANSPORT_TITLE } from "@certscore/contracts";
-import { CALIFORNIA_PRIVACY_REVIEW_IDS, CALIFORNIA_PRIVACY_REVIEW_SIGNAL, californiaPrivacyReviewCopy } from "@certscore/contracts";
+import { CALIFORNIA_POLICY_DATE_FINDING, CALIFORNIA_PRIVACY_REVIEW_IDS, CALIFORNIA_PRIVACY_REVIEW_SIGNAL, californiaPrivacyReviewCopy } from "@certscore/contracts";
 import { CMS_SECURITY_FINDING_ID, CMS_SECURITY_SIGNAL } from "@certscore/contracts";
 import { SITE_INTEGRITY_FINDING_ID, SITE_INTEGRITY_SIGNAL, SITE_INTEGRITY_COPY } from "@certscore/contracts";
 import { GPC_REQUEST_FINDINGS, type GpcRequestFindingId } from "@certscore/contracts";
@@ -2403,7 +2403,7 @@ export const REPORT_UNIFIED_FINDINGS = [
     owner: GDPR_NARROW_RULES[kind].consent ? "consent_interface_control_availability" : "data_handling_disclosures",
     signalMappings: [{ source: "runtime_artifact_signal", key: `${GDPR_NARROW_SIGNAL}.${kind}` }] })),
   ...CALIFORNIA_PRIVACY_REVIEW_IDS.map(id => defineReportUnifiedFinding({id, label: californiaPrivacyReviewCopy(id).title,
-    owner: "consent_interface_control_availability", signalMappings: [{source: "runtime_artifact_signal", key: `${CALIFORNIA_PRIVACY_REVIEW_SIGNAL}.${id}`}] })),
+    owner: id === CALIFORNIA_POLICY_DATE_FINDING ? "notice_scope_entity_identity" : "consent_interface_control_availability", signalMappings: [{source: "runtime_artifact_signal", key: `${CALIFORNIA_PRIVACY_REVIEW_SIGNAL}.${id}`}] })),
   defineReportUnifiedFinding({ id: FORM_DESTINATION_FINDING_ID, label: "Form-data destination review", owner: "collection_surface_entry_points_and_handling_context", signalMappings: [{ source: "runtime_artifact_signal", key: FORM_DESTINATION_SIGNAL }] }),
   defineReportUnifiedFinding({ id: CALIFORNIA_TRANSPORT_FINDING_ID, label: CALIFORNIA_TRANSPORT_TITLE,
     owner: "collection_surface_entry_points_and_handling_context", signalMappings: [{ source: "runtime_artifact_signal", key: CALIFORNIA_TRANSPORT_SIGNAL }] }),

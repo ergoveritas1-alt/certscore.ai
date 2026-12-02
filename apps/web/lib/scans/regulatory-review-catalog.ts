@@ -1,4 +1,4 @@
-import { CALIFORNIA_CHOICE_FRICTION_FINDING, CALIFORNIA_COLLECTION_NOTICE_FINDING, CALIFORNIA_SENSITIVE_TRANSMISSION_FINDING } from "@certscore/contracts";
+import { CALIFORNIA_POLICY_DATE_FINDING, CALIFORNIA_CHOICE_FRICTION_FINDING, CALIFORNIA_COLLECTION_NOTICE_FINDING, CALIFORNIA_SENSITIVE_TRANSMISSION_FINDING } from "@certscore/contracts";
 import { isContextualReviewFinding } from "./assessment-finding-context";
 import { selectCaliforniaPriorityFindings } from "./california-priority-selection";
 import type { ReportReviewFocus } from "@certscore/api-contracts";
@@ -100,6 +100,9 @@ export const REGULATORY_REVIEW_TOPICS: RegulatoryReviewTopic[] = [
   { id: "california-post-reject", title: "Advertising collection after Reject", findingIds: ["california_post_reject_collection"], contexts: { ccpa_cpra: {
     why: "The observed collection followed a recorded cookie choice. Review the recipient’s activity and whether the control communicated a California sale or sharing choice.",
     rule: "CCPA §1798.120; regulation §7026", ruleUrl: "https://cppa.ca.gov/regulations/pdf/ccpa_statute_eff_20260101.pdf#page=50", cases: [], priority: 99 } } },
+  { id: "california-policy-date", title: "Privacy policy revision date", findingIds: [CALIFORNIA_POLICY_DATE_FINDING], contexts: { ccpa_cpra: {
+    why: "Covered businesses must display the policy’s last update date and update the required disclosures at least every 12 months.",
+    rule: "CCPA §1798.130(a)(5) and regulation §7011(e)(4)", ruleUrl: "https://cppa.ca.gov/regulations/pdf/ccpa_statute_eff_20260101.pdf#page=24", cases: [], priority: 35 } } },
   { id: "california-collection-notice", title: "Notice at collection unavailable or incomplete", findingIds: [CALIFORNIA_COLLECTION_NOTICE_FINDING], contexts: { ccpa_cpra: {
     why: "People should be able to find the applicable information before they share personal information. Retention periods or criteria help them understand how long it will be kept.",
     rule: "CCPA §1798.100(a); regulation §7012", ruleUrl: "https://cppa.ca.gov/regulations/pdf/ccpa_statute_eff_20260101.pdf#page=25", cases: [], priority: 95 } } },

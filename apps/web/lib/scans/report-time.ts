@@ -3,6 +3,11 @@ const seconds = new Intl.NumberFormat("en-US", {
   useGrouping: false,
 });
 
+/** Display the overall scan duration independently of evidence timestamps. */
+export function formatScanDurationSeconds(milliseconds: number) {
+  return `${(milliseconds / 1_000).toFixed(1)} s`;
+}
+
 function secondsNumber(milliseconds: number) {
   return seconds.format(Math.abs(milliseconds) < 0.5 ? 0 : milliseconds / 1_000);
 }

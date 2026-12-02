@@ -1,5 +1,5 @@
 import { embeddedCookieDisclosureSchema } from "../../../lib/scans/embedded-cookie-disclosure";
-import { formatReportSeconds } from "../../../lib/scans/report-time";
+import { formatReportSeconds, formatScanDurationSeconds } from "../../../lib/scans/report-time";
 import { projectActionResourceInventory } from "../../../lib/scans/action-resource-inventory";
 import { CHECKLIST_GROUPS, projectReportPriorityFindings, reportPriorityEvidenceRow } from "../../../lib/scans/report-priority-projection";
 import { projectCaliforniaChoicePresence, projectCaliforniaPolicyChoiceMethods, projectCaliforniaFrictionlessGpcException, projectCaliforniaOptOutPresence } from "../../../lib/scans/california-choice-presence";
@@ -145,7 +145,7 @@ export function getConsentControlSummaryLabel(
 
 function formatDuration(milliseconds: number | null | undefined) {
   return typeof milliseconds === "number" && Number.isFinite(milliseconds)
-    ? formatReportSeconds(milliseconds) : "Duration unavailable";
+    ? formatScanDurationSeconds(milliseconds) : "Duration unavailable";
 }
 
 function durationFromTimestamps(scan: ScanDetailResponse["scan"]) {

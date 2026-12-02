@@ -43,7 +43,7 @@ export function projectCaliforniaReviewCoverage(bundle: CanonicalEvidenceBundle,
       try {url = new URL(document.finalUrl ?? document.requestedUrl);} catch {return [];}
       url.search="";url.hash="";url.username="";url.password="";
       if (!/^https?:$/.test(url.protocol) || url.toString().length > 800) return [];
-      const located = locateCaliforniaReviewTopics(text,{californiaNotice:bundle.policySurfaceObservations?.some(surface=>surface.observationId === document.observationId && surface.surfaceType === "california_notice")});
+      const located = locateCaliforniaReviewTopics(text,{legacyRequestMethods: !bundle.policySurfaceInspection?.californiaPolicyDate, californiaNotice:bundle.policySurfaceObservations?.some(surface=>surface.observationId === document.observationId && surface.surfaceType === "california_notice")});
       return [{evidenceRef:`policy-text:${document.observationId}`,url:url.toString(),sha256:document.artifactSha256!,
         complete:document.extractionStatus === "complete" && document.documentTextCoverage.status === "complete" &&
           document.documentTextCoverage.sourceTextChars === text.length && document.documentTextCoverage.retainedTextChars === text.length,

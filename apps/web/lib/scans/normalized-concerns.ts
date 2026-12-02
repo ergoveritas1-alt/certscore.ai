@@ -21,7 +21,7 @@ import { readOutdatedTransferDisclosureAssessment } from "./outdated-transfer-di
 import { readAccessibilityAudit, readPreferenceAccessibilityAudit, accessibilityExamples } from "./accessibility-audit-evidence";
 import { describeAccessibilityEvidence, getAccessibilityFindingIdForRuleCode } from "./accessibility-evidence";
 import { formDestinationProjectionSchema, formDestinationCopy, qualifiesFormDestinationReview, FORM_DESTINATION_FINDING_ID, FORM_DESTINATION_SIGNAL } from "@certscore/contracts";
-import { cmsSecurityProjectionSchema, cmsSecurityCopy, CMS_SECURITY_FINDING_ID, CMS_SECURITY_SIGNAL, readCaliforniaPrivacyReviewFromConsent, californiaPrivacyReviewFindingIds, californiaPrivacyReviewCopy, CALIFORNIA_PRIVACY_REVIEW_SIGNAL } from "@certscore/contracts";
+import { cmsSecurityProjectionSchema, cmsSecurityCopy, CALIFORNIA_POLICY_DATE_FINDING, CMS_SECURITY_FINDING_ID, CMS_SECURITY_SIGNAL, readCaliforniaPrivacyReviewFromConsent, californiaPrivacyReviewFindingIds, californiaPrivacyReviewCopy, CALIFORNIA_PRIVACY_REVIEW_SIGNAL } from "@certscore/contracts";
 import { projectConsentControlBehavior } from "./consent-control-behavior";
 import { siteIntegrityProjectionSchema, SITE_INTEGRITY_FINDING_ID, SITE_INTEGRITY_SIGNAL, SITE_INTEGRITY_COPY, SITE_INTEGRITY_POLICY_VERSION, LEGACY_SITE_INTEGRITY_POLICY_VERSION, SITE_INTEGRITY_SEVERITY } from "@certscore/contracts";
 import { CALIFORNIA_TRANSPORT_FINDING_ID, CALIFORNIA_TRANSPORT_SIGNAL, CALIFORNIA_TRANSPORT_SUMMARY,
@@ -4696,6 +4696,8 @@ function buildCaliforniaPrivacyReviewConcerns(runtimeArtifacts: Record<string, u
   if (!projection) return [];
   return californiaPrivacyReviewFindingIds(projection).map(id => {
     const copy = californiaPrivacyReviewCopy(id, projection);
+    const policyUrl = id === CALIFORNIA_POLICY_DATE_FINDING && projection.contractVersion === "certscore.california-privacy-review.v10"
+      ? projection.policyDateAssessment?.document?.url : undefined;
     const registration = id === CALIFORNIA_AGENT_REGISTRATION_ID && projection.contractVersion === "certscore.california-privacy-review.v10"
       ? projection.agentRegistrationAssessment : undefined;
     return buildConcernFromSharedInput({categoryId: "privacy", originType: "runtime_artifact", originKey: `${CALIFORNIA_PRIVACY_REVIEW_SIGNAL}.${id}`,
@@ -4703,9 +4705,9 @@ function buildCaliforniaPrivacyReviewConcerns(runtimeArtifacts: Record<string, u
       californiaRuntimeGpcAssessment:runtimeArtifacts?.gpcResponseAssessment ?? runtimeArtifacts?.gpc_response_assessment,
       title: copy.title, description: copy.description, observedValue: copy.description, severity: id==="california_privacy_choice_not_observed" && projection.contractVersion==="certscore.california-privacy-review.v10" &&
         projection.disclosureChoiceAssessment?.policyVersion===CALIFORNIA_COMBINED_OPT_OUT_POLICY && projection.disclosureChoiceAssessment.optOutRisk?.status==="gpc_contradiction" ? "high"
-        : [BROAD_OPT_OUT_FINDING_ID,POLICY_CHOICE_METHOD_FINDING_ID,FRICTIONLESS_GPC_FINDING_ID,OPT_OUT_SIGNAL_FINDING_ID,OPT_OUT_ABSENCE_FINDING_ID].includes(id) ? "low" : "medium",
+        : [CALIFORNIA_POLICY_DATE_FINDING,BROAD_OPT_OUT_FINDING_ID,POLICY_CHOICE_METHOD_FINDING_ID,FRICTIONLESS_GPC_FINDING_ID,OPT_OUT_SIGNAL_FINDING_ID,OPT_OUT_ABSENCE_FINDING_ID].includes(id) ? "low" : "medium",
       sourceType: "signal", signalSource: "runtime_artifact_signal", signalKey: `${CALIFORNIA_PRIVACY_REVIEW_SIGNAL}.${id}`, signalLabel: copy.title,
-      evidence: [projection.documentUrl], rawEvidence: registration
+      evidence: [policyUrl ?? projection.documentUrl], rawEvidence: registration
         ? {agentRegistrationProjection: {assessment: registration, documentUrl: projection.documentUrl}, unifiedFindingId: id, pageUrl: projection.documentUrl}
         : {consentControlAssessment: assessment, californiaPrivacyReview: projection, gpcResponseAssessment:runtimeArtifacts?.gpcResponseAssessment ?? runtimeArtifacts?.gpc_response_assessment, unifiedFindingId: id, pageUrl: projection.documentUrl}});
   });

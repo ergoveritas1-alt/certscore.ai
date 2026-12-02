@@ -79,9 +79,32 @@ export function californiaCoverageFamilyLabel(row:CaliforniaReviewCoverage["fami
   return followUp?`${assessment} · ${followUp}`:assessment;
 }
 
+function findPrivacyRequestInstruction(sentences: string[]) {
+  const privacyAction = /\b(?:privacy (?:rights?|requests?)|(?:data subject|data protection|ccpa|gdpr|cpra) (?:rights?|requests?)|rights? (?:under|provided by) (?:the )?(?:ccpa|cpra|gdpr)|(?:access(?: to)?|correct(?:ion of)?|delete|deletion of|copy of|erase|portability of) (?:my |your |our |the )?(?:personal (?:data|information)|information (?:we|you) (?:hold|collect)))\b/i;
+  const channel = /https?:\/\/|[\w.+-]{1,64}@[\w.-]{1,253}\.[a-z]{2,63}|\b(?:online form|request form|web form|privacy portal|toll.free number)\b|\b(?:call|phone|telephone)\b.{0,24}\d/i;
+  const instruction = /\b(?:use|submit|exercise|make|send|request|contact|email|e-mail|write|visit|call|via|through|complete)\b/i;
+  const commerceOnly = /\b(?:cancel|manage|renew|upgrade|downgrade|refund|request access to)\b.{0,35}\b(?:subscription|membership|paid plan|invoice)\b|\b(?:billing (?:requests?|inquiries|questions|support)|subscription (?:cancellation|requests?|support))\b/i;
+  const refersToRights = /\bexercise (?:your|my|these|those) rights\b/i;
+  const privacyDestination = /\b(?:privacy|dsar|dpo|dataprotection)@|\b(?:privacy|data subject) request (?:form|portal)\b/i;
+  for (const [index, sentence] of sentences.entries()) {
+    for (const clause of sentence.split(/;|\s+(?:but|whereas)\s+|,\s*(?=(?:and\s+)?(?:for|to)\s+)/i)) {
+      // A department named in an address is not an instruction to exercise a right.
+      const wording = clause.replace(/https?:\/\/\S+|[\w.+-]{1,64}@[\w.-]{1,253}\.[a-z]{2,63}/gi, " ");
+      const referencedRights = privacyDestination.test(clause) || privacyAction.test(sentences[index - 1] ?? "");
+      const intent = privacyAction.exec(wording) ?? (referencedRights ? refersToRights.exec(wording) : null);
+      if (!intent || !instruction.test(wording) || !channel.test(clause) || commerceOnly.test(wording) ||
+          /\b(?:do not|cannot|can't|will not|not for|not accept|unable to)\b/i.test(wording)) continue;
+      const start = Math.max(0, clause.toLowerCase().indexOf(intent[0].toLowerCase()) - 160);
+      const excerpt = clause.slice(start, start + 480).trim();
+      if (channel.test(excerpt) && excerpt.toLowerCase().includes(intent[0].toLowerCase())) return {topic: "request_method" as const, excerpt};
+    }
+  }
+  return null;
+}
+
 /** Positive passage location only. Absence never establishes a missing disclosure.
  * Keep California rights separate from generic Canadian/EU access language. */
-export function locateCaliforniaReviewTopics(text: string, options: {californiaNotice?:boolean} = {}) {
+export function locateCaliforniaReviewTopics(text: string, options: {californiaNotice?:boolean; legacyRequestMethods?:boolean} = {}) {
   const bounded = text.slice(0, 160_000).replace(/\s+/g, " ").trim();
   const allUsRights = /we provide (?:these|the following) rights to all residents of the U\.S\./i.test(bounded);
   const sentences = bounded.split(/(?<=[.!?])\s+(?=[A-Z])/u);
@@ -97,6 +120,10 @@ export function locateCaliforniaReviewTopics(text: string, options: {californiaN
   ] as const;
   const topics: Array<{topic:typeof CALIFORNIA_REVIEW_TOPICS[number];excerpt:string}> = rules.flatMap(([topic, pattern]) => {
     const rightsTopic = ["right_to_know", "right_to_delete", "right_to_correct", "non_discrimination"].includes(topic);
+    if (topic === "request_method" && !options.legacyRequestMethods) {
+      const method = findPrivacyRequestInstruction(sentences);
+      return method ? [method] : [];
+    }
     const sentence = sentences.find(sentence => {
       if (!pattern.test(sentence) || /\b(?:do not have|does not provide|do not provide|have no|waive your|not entitled to|cannot exercise)\b/i.test(sentence)) return false;
       const offset = bounded.indexOf(sentence);

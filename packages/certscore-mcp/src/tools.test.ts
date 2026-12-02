@@ -1355,7 +1355,12 @@ test("scan bundle surfaces the typed GPC response and keeps California scoring s
       domain: "example.com",
       status: "completed",
       score: 42,
+      postureScores: {contractVersion:"certscore.posture-scores.v1",
+        gdprEprivacy:{posture:"gdpr_eprivacy",score:42,policyVersion:null,coverage:"scored",scope:"starting_page"},
+        ccpaCpra:{posture:"ccpa_cpra",score:83,policyVersion:"california-regulatory-posture.v31-policy-date",coverage:"bounded",scope:"starting_page",
+          privacyPolicyRevision:{status:"current",revisionDate:"2026-11-30"}}},
       gpcResponse: {
+        californiaStatusDisplay: "undetermined",
         status: "no_observable_response",
         findingTitle: "No observable GPC response",
         summary: "No observable baseline delta was retained under the equivalent passive GPC condition.",
@@ -1387,6 +1392,8 @@ test("scan bundle surfaces the typed GPC response and keeps California scoring s
   } as any);
 
   const text = scanBundleText(bundle);
+  assert.equal(bundle.gpcResponse?.californiaStatusDisplay, "undetermined");
+  assert.match(text, /California privacy policy revision date 2026-11-30/);
   assert.equal(bundle.gpcResponse?.status, "no_observable_response");
   assert.match(text, /GPC response: No observable GPC response; status=no_observable_response/);
   assert.match(text, /Sec-GPC: 1 proof retained on 2 request\(s\)/);

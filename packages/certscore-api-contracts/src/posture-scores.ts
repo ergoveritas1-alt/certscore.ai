@@ -15,6 +15,12 @@ export const apiV2PostureScoresSchema = z.object({
     policyVersion: z.string().min(1),
     coverage: z.enum(["bounded", "limited", "unavailable"]),
     scope: z.literal("starting_page"),
+    privacyPolicyRevision: z.discriminatedUnion("status", [
+      z.object({status:z.literal("current"), revisionDate:z.string().date()}).strict(),
+      z.object({status:z.literal("older_than_12_months"), revisionDate:z.string().date()}).strict(),
+      z.object({status:z.literal("missing")}).strict(),
+      z.object({status:z.literal("undetermined")}).strict(),
+    ]).optional(),
     coverageSummary: z.object({
       postureBasis:z.literal("assuming_ccpa_applies"), evidenceFamilies:z.number().int().min(0).max(6), totalFamilies:z.literal(6), scoreReady:z.boolean(),
       families:z.array(z.object({id:z.string(),status:z.enum(["observed","assessed_gap","review","unknown","not_triggered_in_scope"]),

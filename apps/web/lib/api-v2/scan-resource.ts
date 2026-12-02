@@ -1,3 +1,4 @@
+import { hasBoundGpcStatusDisplay } from "@certscore/api-contracts";
 import { hasSuspendedGpcScoreEffect } from "../scans/gpc-customer-policy";
 import { projectScanFormsSummary, projectScanScoreExplanation } from "./scan-report-summary";
 import { isAccessibilityAuditLimited } from "@certscore/contracts";
@@ -1010,7 +1011,8 @@ export function deriveApiV2GpcResponse(scanRecord: ScanDetailResponse): ApiV2Sca
   if (assessment.contractVersion === "certscore.gpc-response-assessment.v3" && assessment.observation.scanId && assessment.observation.scanId !== scanRecord.scan.id) return null;
   return {
     contractVersion: assessment.contractVersion,
-    ...(assessment.contractVersion === "certscore.gpc-response-assessment.v3" ? { observation: assessment.observation } : {}),
+    ...(assessment.contractVersion === "certscore.gpc-response-assessment.v3" ? { observation: assessment.observation,
+      californiaStatusDisplay: hasBoundGpcStatusDisplay(assessment) ? "displayed" : "undetermined" } : {}),
     ...(projection.activityComparison?.scanId === scanRecord.scan.id ? { activityComparison: projection.activityComparison } : {}),
     ...(projection.cmpStateComparison?.scanId === scanRecord.scan.id ? { cmpStateComparison: projection.cmpStateComparison } : {}),
     ...(projection.guidance ? {guidance: projection.guidance} : {}),

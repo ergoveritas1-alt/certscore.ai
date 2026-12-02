@@ -223,6 +223,7 @@ export function buildPulseChatGptOpenApiDocument() {
             },
             gpcResponse: {
               type: ["object", "null"],
+              properties: { californiaStatusDisplay: {type:"string",enum:["displayed","undetermined"]} },
               additionalProperties: true,
               description: "Jurisdiction-neutral GPC result with retained enablement proof and baseline-versus-GPC deltas when available."
             },

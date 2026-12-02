@@ -6,6 +6,13 @@ this registry directly. Change the registry rather than copying policy numbers
 into report components or documentation.
 
 The California scorecard also reads `apps/web/lib/scans/california-regulatory-score.ts`.
+New captures marked `california.policy-revision-date.v1` use
+`california-regulatory-posture.v31-policy-date`. One California review finding
+carries two points when the complete, verified governing English privacy policy
+has no identifiable revision date or displays one more than 12 calendar months
+before the scan. Ambiguous, future, effective-only and incomplete evidence is
+unscored. The EU posture has no revision-date deduction.
+
 `california-regulatory-posture.v30-collection-notice-and-choice-friction` adds
 deductions for a verified notice-at-collection gap and an explicit account
 requirement on an observed California privacy-choice destination. A shared
@@ -321,6 +328,16 @@ GDPR/ePrivacy v22, overall v13 and full-site v12 through the canonical persisted
 assessment, normalized concern, concern-policy and unified checklist flow.
 Historical scores retain their original policy. See
 [the canonical policy](certscore-v2/reject-nonessential-presence-policy.md).
+
+## California GPC processing-status display
+
+California regulation § 7025(c)(6) requires an applicable business to display
+whether it processed the opt-out preference signal. The review check reports a
+bound visible processing message or an undetermined result. The proposed
+two-point California effect requires verified business applicability, complete
+inspection of relevant visitor-facing status surfaces, and no existing scored
+GPC contradiction for the same defect. Current capture supports positive
+display evidence. Incomplete or undetermined results carry zero points.
 
 ## Verified GPP propagation — October 21, 2026
 

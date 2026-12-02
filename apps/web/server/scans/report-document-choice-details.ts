@@ -1,3 +1,4 @@
+import { describeCaliforniaGpcStatusDisplay } from "@certscore/api-contracts";
 import { formatReportSeconds } from "../../lib/scans/report-time";
 import {apiV2ChoiceConfirmationSummarySchema,apiV2ChoicePathExecutionSchema,apiV2GpcResponseSchema} from '../../../../packages/certscore-api-contracts/src/scan-observation-results';
 import type {CanonicalReportExport} from './report-export';
@@ -27,10 +28,12 @@ export function readDocumentGpc(report:CanonicalReportExport){
 }
 export function documentGpcDetails(report:CanonicalReportExport):string[][]{
  const g=readDocumentGpc(report);if(!g)return [['Bound GPC detail','Unavailable']];
+ const display = describeCaliforniaGpcStatusDisplay(g.californiaStatusDisplay);
+ const displayRows = display ? [["California GPC status display", display]] : [];
  const o=g.observation;
  if(g.contractVersion!=='certscore.gpc-response-assessment.v3'||!o||o.status==='unavailable'||o.scanId!==report.scan.id||
-   o.sourceSha256!==g.comparison.gpcArtifact?.sha256||!o.sessionSha256||!o.documentUrlSha256||!o.positiveEvidence?.representativeDocument)return [['Bound GPC detail','Unavailable']];
- const rows=[['GPC response assessment',words(g.status)],['Page-request GPC header',o.delivery.httpHeaderRetained?'Retained':'Not retained'],
+   o.sourceSha256!==g.comparison.gpcArtifact?.sha256||!o.sessionSha256||!o.documentUrlSha256||!o.positiveEvidence?.representativeDocument)return [...displayRows,['Bound GPC detail','Unavailable']];
+ const rows=[...displayRows,['GPC response assessment',words(g.status)],['Page-request GPC header',o.delivery.httpHeaderRetained?'Retained':'Not retained'],
   ['Main-document navigator GPC',o.delivery.mainNavigatorReadbackRetained?'Retained':'Not retained'],
   ['CMP receipt',words(o.registration.cmpGpcSignal)],['CMP semantic observation',words(o.semanticProbe)],
   ['Full-visit classified requests',String(o.requests.classifiedCount)],

@@ -1,3 +1,4 @@
+import { CALIFORNIA_POLICY_DATE_FINDING, californiaPolicyDateAssessmentSchema, classifyRevisionDay, policyDateSummary } from "./california-policy-date";
 import {deriveOptOutExecutionAssessment,optOutExecutionAssessmentSchema} from './sale-sharing-opt-out';
 import { californiaAgentRegistrationProjectionSchema, californiaAgentRegistrationSchema, CALIFORNIA_AGENT_REGISTRATION_ID } from "./california-agent-registration";
 export * from "./california-agent-registration";
@@ -222,7 +223,7 @@ export const CALIFORNIA_OPT_OUT_ACTIVITY_ID = "california_sale_sharing_opt_out_a
 export const CALIFORNIA_NOTICE_DESTINATION_ID = "california_notice_at_collection_destination_error";
 export const CALIFORNIA_RIGHTS_DESTINATION_ID = "california_rights_information_destination_error";
 export const OPT_OUT_ABSENCE_FINDING_ID="california_opt_out_not_observed_in_scope";
-export const CALIFORNIA_PRIVACY_REVIEW_IDS = [CALIFORNIA_COLLECTION_NOTICE_FINDING, CALIFORNIA_CHOICE_FRICTION_FINDING, CALIFORNIA_SENSITIVE_TRANSMISSION_FINDING, CALIFORNIA_AGENT_REGISTRATION_ID,BROAD_OPT_OUT_FINDING_ID,OPT_OUT_ABSENCE_FINDING_ID,OPT_OUT_SIGNAL_FINDING_ID,FRICTIONLESS_GPC_FINDING_ID,POLICY_CHOICE_METHOD_FINDING_ID, CALIFORNIA_CHOICE_ABSENCE_ID, CALIFORNIA_CHOICE_DESTINATION_ID, CALIFORNIA_OPT_OUT_ACTIVITY_ID, CALIFORNIA_NOTICE_DESTINATION_ID, CALIFORNIA_RIGHTS_DESTINATION_ID, CALIFORNIA_RIGHTS_DISCLOSURE_ID] as const;
+export const CALIFORNIA_PRIVACY_REVIEW_IDS = [CALIFORNIA_POLICY_DATE_FINDING, CALIFORNIA_COLLECTION_NOTICE_FINDING, CALIFORNIA_CHOICE_FRICTION_FINDING, CALIFORNIA_SENSITIVE_TRANSMISSION_FINDING, CALIFORNIA_AGENT_REGISTRATION_ID,BROAD_OPT_OUT_FINDING_ID,OPT_OUT_ABSENCE_FINDING_ID,OPT_OUT_SIGNAL_FINDING_ID,FRICTIONLESS_GPC_FINDING_ID,POLICY_CHOICE_METHOD_FINDING_ID, CALIFORNIA_CHOICE_ABSENCE_ID, CALIFORNIA_CHOICE_DESTINATION_ID, CALIFORNIA_OPT_OUT_ACTIVITY_ID, CALIFORNIA_NOTICE_DESTINATION_ID, CALIFORNIA_RIGHTS_DESTINATION_ID, CALIFORNIA_RIGHTS_DISCLOSURE_ID] as const;
 export const CALIFORNIA_PRIVACY_REVIEW_SIGNAL = "privacy.california_privacy_review";
 
 const choiceSchema = z.object({
@@ -346,6 +347,7 @@ const californiaPrivacyReviewV10=californiaPrivacyReviewV9.extend({
   rightsReviewScorePolicy: z.literal(CALIFORNIA_RIGHTS_REVIEW_SCORE_VERSION).optional(),
   observedScoreBasis:californiaObservedScoreBasisSchema.optional(),
   agentRegistrationAssessment:californiaAgentRegistrationSchema.optional(),
+  policyDateAssessment: californiaPolicyDateAssessmentSchema.optional(),
   additionalReview: californiaAdditionalReviewSchema.optional(),
   disclosureChoiceAssessment:californiaDisclosureChoiceAssessmentSchema.optional(),
   frictionlessGpcException:frictionlessGpcExceptionSchema.optional(),
@@ -356,6 +358,15 @@ const californiaPrivacyReviewV10=californiaPrivacyReviewV9.extend({
 }).strict();
 type CaliforniaPrivacyReviewShape = z.infer<typeof californiaPrivacyReviewV1> | z.infer<typeof californiaPrivacyReviewV2> | z.infer<typeof californiaPrivacyReviewV3> | z.infer<typeof californiaPrivacyReviewV4> | z.infer<typeof californiaPrivacyReviewV5> | z.infer<typeof californiaPrivacyReviewV6> | z.infer<typeof californiaPrivacyReviewV7> | z.infer<typeof californiaPrivacyReviewV8> | z.infer<typeof californiaPrivacyReviewV9> | z.infer<typeof californiaPrivacyReviewV10>;
 const californiaPrivacyReviewValidatedSchema: z.ZodType<CaliforniaPrivacyReviewShape> = z.discriminatedUnion("contractVersion",[californiaPrivacyReviewV1,californiaPrivacyReviewV2,californiaPrivacyReviewV3,californiaPrivacyReviewV4,californiaPrivacyReviewV5,californiaPrivacyReviewV6,californiaPrivacyReviewV7,californiaPrivacyReviewV8,californiaPrivacyReviewV9,californiaPrivacyReviewV10]).superRefine((row, ctx) => {
+  if (row.contractVersion === "certscore.california-privacy-review.v10" && row.policyDateAssessment) {
+    const { document, result } = row.policyDateAssessment;
+    if ((document && !row.reviewCoverage.sourceDocuments.some(source => source.complete && source.evidenceRef === document.evidenceRef &&
+        source.sha256 === document.sha256 && source.url === document.url)) ||
+        (result.status !== "undetermined" && !row.reviewCoverage.captureCoverage.policyTextComplete) ||
+        ("revisionDate" in result && classifyRevisionDay(result.revisionDate, row.capturedAt) !== result.status)) {
+      ctx.addIssue({ code: "custom", message: "Revision date must bind complete policy evidence and the original scan date." });
+    }
+  }
   if (row.contractVersion === "certscore.california-privacy-review.v10" && row.additionalReview) {
     const proof = row.additionalReview;
     const friction = proof.choiceFriction;
@@ -551,6 +562,7 @@ export function californiaPrivacyReviewFindingIds(value: unknown): string[] {
   const observedNamedPage=(signal?.version==="sale_sharing_opt_out_signal.v4"||(signal?.version==="sale_sharing_opt_out_signal.v5"||(signal?.version==="sale_sharing_opt_out_signal.v6"||signal?.version==="sale_sharing_opt_out_signal.v7")))&&signal.basis==="visible_dom_opt_out_label"&&
     signal.sourceDocumentUrl===result.data.documentUrl&&signal.scope==="observed_page";
   return [
+    ...(result.data.contractVersion === "certscore.california-privacy-review.v10" && ["missing", "older_than_12_months"].includes(result.data.policyDateAssessment?.result.status ?? "") ? [CALIFORNIA_POLICY_DATE_FINDING] : []),
     ...(result.data.contractVersion === "certscore.california-privacy-review.v10" && result.data.additionalReview?.notice ? [CALIFORNIA_COLLECTION_NOTICE_FINDING] : []),
     ...(result.data.contractVersion === "certscore.california-privacy-review.v10" && result.data.additionalReview?.choiceFriction ? [CALIFORNIA_CHOICE_FRICTION_FINDING] : []),
     ...(result.data.contractVersion === "certscore.california-privacy-review.v10" && result.data.additionalReview?.sensitiveTransmission ? [CALIFORNIA_SENSITIVE_TRANSMISSION_FINDING] : []),
@@ -572,6 +584,15 @@ export function californiaPrivacyReviewFindingIds(value: unknown): string[] {
 }
 
 export function californiaPrivacyReviewCopy(id: string, assessment?: CaliforniaPrivacyReview) {
+  if (id === CALIFORNIA_POLICY_DATE_FINDING) {
+    const result = assessment?.contractVersion === "certscore.california-privacy-review.v10" ? assessment.policyDateAssessment?.result : undefined;
+    return {
+      title: result?.status === "missing" ? "Privacy policy revision date not found"
+        : result?.status === "older_than_12_months" ? "Displayed privacy policy revision date exceeds 12 months" : "Privacy policy revision date",
+      description: result ? policyDateSummary(result) : "Review the date displayed on the governing privacy policy.",
+      action: "Review the applicable California disclosures and publish the date of their actual revision.",
+    };
+  }
   if (id === CALIFORNIA_COLLECTION_NOTICE_FINDING) return {
     title: "Notice at collection unavailable or incomplete",
     description: assessment?.contractVersion === "certscore.california-privacy-review.v10" &&

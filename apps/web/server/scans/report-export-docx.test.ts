@@ -258,6 +258,18 @@ test("Word and PDF show request-bound evidence under the selected posture", asyn
   const source = priorityReportFixture();
   const pixel = "https://www.facebook.com/tr/?id=publisher&ev=PageView&fbp=visitor-fixture";
   const gpc = californiaPriorityGpcFixture([pixel, pixel + "&dpo=LDU&dpoco=0&dpost=0"], source.scan.id);
+  const { hasBoundGpcStatusDisplay } = await import("@certscore/api-contracts");
+  assert.equal(hasBoundGpcStatusDisplay(gpc), false);
+  const observation = gpc.observation;
+  observation.acknowledgment.observed = true;
+  observation.cmpStatusReadback = {source:"visible_onetrust_gpc_notification", observedAtMs:observation.requests.documentCommittedAtMs!};
+  assert.equal(hasBoundGpcStatusDisplay(gpc), true);
+  const unbound = structuredClone(gpc);
+  unbound.observation.documentUrlSha256 = null;
+  assert.equal(hasBoundGpcStatusDisplay(unbound), false);
+  unbound.observation.documentUrlSha256 = observation.documentUrlSha256;
+  unbound.observation.cmpStatusReadback!.source = "hubspot_applied_gpc";
+  assert.equal(hasBoundGpcStatusDisplay(unbound), false);
   source.projection.unifiedFindings = buildUnifiedFindingDisplayPackets({
     reviewFindingCandidates: [], validationFindings: [], validationFindingLookup: new Map(),
     runtimeArtifacts: { gpcResponseAssessment: gpc },
@@ -272,6 +284,10 @@ test("Word and PDF show request-bound evidence under the selected posture", asyn
   scan.runtimeArtifacts = { ...scan.runtimeArtifacts, postRefusalEvidenceProjection: afterRejectProjection("advertising") };
   for (const focus of ["gdpr_eprivacy", "ccpa_cpra"] as const) {
     const report = buildCanonicalReportExport(scan, undefined, focus)!;
+    assert.equal(report.gpcResponse?.californiaStatusDisplay, "displayed");
+    report.californiaScore.policyDateAssessment = {
+      version:"california.policy-revision-date.v1", result:{status:"undetermined"},
+    };
     const detail = report.appendix.requestDetails ?? [];
     const eu = focus === "gdpr_eprivacy";
     if (eu) assert.deepEqual(detail.map(row => row.kind), ["reject_ad", "same_site_measurement"]);
@@ -290,6 +306,8 @@ test("Word and PDF show request-bound evidence under the selected posture", asyn
       assert(content.includes(eu ? "Same-site measurement" : "Limited Data Use"));
       assert(!content.includes(eu ? "Meta pixel request" : "Ad requests post reject"));
       assert(!content.includes("visitor-fixture"));
+      assert.equal(content.includes("A visitor-facing GPC processing message was"), !eu);
+      assert.equal(content.includes("The policy revision date could not be determined"), !eu);
     }
   }
 });

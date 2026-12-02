@@ -1,4 +1,4 @@
-import { CALIFORNIA_CHOICE_FRICTION_FINDING, CALIFORNIA_COLLECTION_NOTICE_FINDING, CALIFORNIA_SENSITIVE_TRANSMISSION_FINDING } from "@certscore/contracts";
+import { CALIFORNIA_POLICY_DATE_FINDING, CALIFORNIA_CHOICE_FRICTION_FINDING, CALIFORNIA_COLLECTION_NOTICE_FINDING, CALIFORNIA_SENSITIVE_TRANSMISSION_FINDING } from "@certscore/contracts";
 import type { ReportReviewFocus } from "@certscore/api-contracts";
 import { regulatoryChecklistFindingIds } from "./regulatory-review-catalog";
 
@@ -38,6 +38,9 @@ export const FINDING_APPLICABILITY_REGISTRY: readonly ApplicabilityEntry[] = [
   california("california-collection-notice", ["california_notice_at_collection_destination_error"],
     "A covered business collecting personal information must provide the applicable notice at or before collection (§7012).",
     ["Identify where collection occurs: form, account flow or page load.", "Check the notice available there for categories, purposes, sale/sharing and retention; a footer policy may not suffice."]),
+  california("california-policy-date", [CALIFORNIA_POLICY_DATE_FINDING],
+    "Covered businesses must publish the last policy update date and update the required disclosures at least annually.",
+    ["Confirm whether the CCPA applies to the business.", "Check the published policy against its revision history."], "CCPA §1798.130(a)(5) and regulation §7011(e)(4)"),
   california("california-rights", ["california_rights_disclosure_not_observed"],
     "The privacy policy of a covered business must describe applicable consumer rights and how to exercise them (§7011).",
     ["Check whether the operator is a for-profit business doing business in California that collects California residents’ personal information and decides how and why it is used.",

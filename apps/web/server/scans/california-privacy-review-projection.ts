@@ -1,3 +1,4 @@
+import { CALIFORNIA_POLICY_DATE_VERSION, inspectCaliforniaPolicyDate, type CaliforniaPolicyDateAssessment } from "@certscore/contracts";
 import { projectCaliforniaAdditionalReview } from "./california-additional-review-projection";
 import {deriveOptOutExecutionAssessment} from '@certscore/contracts';
 import {deriveCombinedOptOutRisk} from "../../lib/scans/california-combined-opt-out-policy";
@@ -167,6 +168,19 @@ export function projectCaliforniaPrivacyReview(bundle: CanonicalEvidenceBundle, 
     return [{ evidenceRef: document.evidenceRef,
       textSha256: createHash("sha256").update(text).digest("hex"), text, url: document.url,language:surface.documentLanguage }];
   });
+  let policyDateAssessment: CaliforniaPolicyDateAssessment | undefined;
+  if (transferPolicy && bundle.policySurfaceInspection?.californiaPolicyDate === CALIFORNIA_POLICY_DATE_VERSION) {
+    policyDateAssessment = {version: CALIFORNIA_POLICY_DATE_VERSION, result: {status: "undetermined"}};
+    const primary = bundle.policySurfaceObservations.filter(surface => surface.surfaceType === "privacy_policy" &&
+      surface.governingPolicySelection?.state === "primary");
+    const policy = primary.length === 1 && disclosureInspection
+      ? positiveDocuments.find(doc => doc.evidenceRef === `policy-text:${primary[0]!.observationId}`) : undefined;
+    if (policy) {
+      policyDateAssessment = {version: CALIFORNIA_POLICY_DATE_VERSION,
+        document: {evidenceRef:policy.evidenceRef, url:policy.url, sha256:policy.textSha256},
+        result:inspectCaliforniaPolicyDate(policy.text,bundle.completedAt)};
+    }
+  }
   const rightsAssessment = clausePolicy && (disclosureInspection || transferPolicy) && positiveDocuments.length
     ? assessCaliforniaRightsClauses(positiveDocuments, source!.sha256!, {
         completeCoverage: Boolean(disclosureInspection), positivePassageLanguage,
@@ -275,6 +289,7 @@ export function projectCaliforniaPrivacyReview(bundle: CanonicalEvidenceBundle, 
     scanId: bundle.scanId, documentUrl: documentUrl, capturedAt: bundle.completedAt,
     sourceHash: source!.sha256, verificationStatus: "verified", scoreEffect: "none", applicability: "not_determined",
     ...(transferPolicy ? {rightsReviewScorePolicy: bundle.policySurfaceInspection?.rightsReviewScorePolicy, observedScoreBasis:projectCaliforniaObservedScoreBasis(bundle,source,documentUrl)} : {}),
+    ...(policyDateAssessment ? {policyDateAssessment} : {}),
     ...(policyChoiceMethods ? {policyChoiceMethods} : {}),
     ...(presenceLinks.length ? {choicePresence:{version:"privacy_choice_presence.v2",effectiveness:"not_verified",links:presenceLinks}} : {}),
     inspection, choiceSurface, controls, controlsTruncated: workpaper.truncated, failedNoticeLinks,

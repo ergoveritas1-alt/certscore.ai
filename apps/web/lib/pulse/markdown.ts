@@ -1,6 +1,6 @@
 import { describeGpcCmpStateComparison, describeGpcGuidance } from "@certscore/api-contracts";
 import { PULSE_PURPOSE_STATEMENT, PULSE_STANDARD_DISCLAIMER } from "./constants";
-import { apiV2PostureScoresSchema, apiV2GpcResponseSchema, scanFormsSummarySchema, scanScoreExplanationSchema, describeGpcActivityComparison } from "@certscore/api-contracts";
+import { describeCaliforniaGpcStatusDisplay, apiV2PostureScoresSchema, apiV2GpcResponseSchema, scanFormsSummarySchema, scanScoreExplanationSchema, describeGpcActivityComparison } from "@certscore/api-contracts";
 import { getRegulatoryLensAnchor } from "../scans/regulatory-lens-anchor";
 
 type PulseMarkdownInput = Record<string, any>;
@@ -136,6 +136,9 @@ function compactConsentLaneResults(pulse: PulseMarkdownInput) {
   const gpc = pulse.gpcResponse;
   if (gpc && typeof gpc === "object") {
     const activity = apiV2GpcResponseSchema.safeParse(gpc);
+    const display = activity.success && activity.data.observation?.scanId === pulse.scanId
+      ? describeCaliforniaGpcStatusDisplay(activity.data.californiaStatusDisplay) : undefined;
+    if (display) results.push(`- ${display}`);
     if (activity.success && activity.data.activityComparison) results.push(`- ${describeGpcActivityComparison(activity.data.activityComparison)}`);
     if (activity.success && activity.data.cmpStateComparison && activity.data.cmpStateComparison.scanId === pulse.scanId) results.push(`- ${describeGpcCmpStateComparison(activity.data.cmpStateComparison)}`);
     if (activity.success && activity.data.observation?.scanId === pulse.scanId && activity.data.guidance) results.push(...describeGpcGuidance(activity.data.guidance).map(text => `- ${line(text)}`));
@@ -286,6 +289,10 @@ export function renderPulseMarkdown(pulse: PulseMarkdownInput, options: { gptAct
     ...(posture.success ? [
       `| EU posture score | ${scoreDisplay(posture.data.gdprEprivacy.score)} |`,
       `| California posture score | ${scoreDisplay(posture.data.ccpaCpra.score)} |`,
+      ...(posture.data.ccpaCpra.privacyPolicyRevision ? [
+        `| California privacy policy revision | ${"revisionDate" in posture.data.ccpaCpra.privacyPolicyRevision
+          ? posture.data.ccpaCpra.privacyPolicyRevision.revisionDate : formatLabel(posture.data.ccpaCpra.privacyPolicyRevision.status)} |`,
+      ] : []),
     ] : [`| Score | ${scoreDisplay(pulse.summary?.score)} |`]),
     `| Risk level | ${formatLabel(pulse.summary?.riskLevel)} |`,
     `| Issues to review | ${executiveIssueCount} |`,

@@ -1,4 +1,4 @@
-import { describeGpcCmpStateComparison, describeGpcGuidance } from "@certscore/api-contracts";
+import { describeCaliforniaGpcStatusDisplay, describeGpcCmpStateComparison, describeGpcGuidance } from "@certscore/api-contracts";
 import { pulseResponseSchema, privacyAuditEvidenceSchema, privacyAuditSummarySchema, apiV2GpcResponseSchema, apiV2ChoicePathExecutionSchema, scanFormsSummarySchema, scanScoreExplanationSchema, apiAccessibilityAuditSummarySchema, describeGpcActivityComparison } from "@certscore/api-contracts";
 
 import { bundleReviewNavigation } from "./review-navigation.js";
@@ -15,7 +15,11 @@ import { getCertScoreErrorContext, CertScoreError, type FindingList, type JobSta
 
 function canonicalGpcProductGuidance(value: unknown, scanId: unknown): string[] {
   const p = apiV2GpcResponseSchema.safeParse(value);
-  return p.success && typeof scanId === "string" && p.data.observation?.scanId === scanId ? [...(p.data.cmpStateComparison ? [describeGpcCmpStateComparison(p.data.cmpStateComparison)] : []), ...(p.data.guidance ? describeGpcGuidance(p.data.guidance) : [])] : [];
+  if (!p.success || typeof scanId !== "string" || p.data.observation?.scanId !== scanId) return [];
+  const display = describeCaliforniaGpcStatusDisplay(p.data.californiaStatusDisplay);
+  return [...(display ? [display] : []),
+    ...(p.data.cmpStateComparison ? [describeGpcCmpStateComparison(p.data.cmpStateComparison)] : []),
+    ...(p.data.guidance ? describeGpcGuidance(p.data.guidance) : [])];
 }
 
 function canonicalGpcActivitySummary(value: unknown): string | null {
@@ -1566,6 +1570,11 @@ export function scanBundleText(bundle: Record<string, any>, options: { toolProfi
   if (bundle.postureScores) {
     const eu = bundle.postureScores.gdprEprivacy;
     const ca = bundle.postureScores.ccpaCpra;
+    const revision = ca?.privacyPolicyRevision;
+    if (revision) {
+      if ("revisionDate" in revision) append(`California privacy policy revision date ${revision.revisionDate} · ${revision.status === "current" ? "within 12 months" : "older than 12 months"}.`);
+      else append(revision.status === "missing" ? "No revision date was identified on the verified privacy policy." : "The privacy policy revision date could not be determined.");
+    }
     const scoreText = (value: number | null | undefined) => value === null || value === undefined ? "unavailable" : `${value}/100`;
     append(`Starting-page posture scores: GDPR/ePrivacy-weighted=${scoreText(eu?.score)}; CCPA/CPRA=${scoreText(ca?.score)} (${ca?.coverage ?? "unavailable"} coverage). Scores are bounded risk signals, not compliance grades.`);
   }

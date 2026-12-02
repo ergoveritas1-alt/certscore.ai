@@ -4,7 +4,7 @@ import { hasTerminalReportPublicationFailure, reportPublicationResultState, term
 import { projectScanPostureScores } from "../api-v2/posture-scores";
 import { hasSuspendedGpcScoreEffect } from "../scans/gpc-customer-policy";
 import { projectScanFormsSummary, projectScanScoreExplanation } from "../api-v2/scan-report-summary";
-import { CALIFORNIA_CHOICE_FRICTION_FINDING, CALIFORNIA_COLLECTION_NOTICE_FINDING,
+import { CALIFORNIA_POLICY_DATE_FINDING, CALIFORNIA_CHOICE_FRICTION_FINDING, CALIFORNIA_COLLECTION_NOTICE_FINDING,
   CALIFORNIA_SENSITIVE_TRANSMISSION_FINDING, isAccessibilityAuditLimited } from "@certscore/contracts";
 import { CALIFORNIA_POST_REJECT_FINDING } from "../scans/california-post-reject-policy";
 import { projectCaliforniaRegulatoryPriorities } from "../scans/california-regulatory-priorities";
@@ -454,7 +454,7 @@ function buildPulseReportSurface(input: {
   });
   const checklistFindings = buildChecklistConcernTopFindings(gdprEprivacyChecklist);
   const canonicalHighPriorityFindings = selectCanonicalHighPriorityFindings(checklistFindings);
-  const californiaPackets = unifiedFindingPackets.filter(packet => [CALIFORNIA_CHOICE_FRICTION_FINDING,
+  const californiaPackets = unifiedFindingPackets.filter(packet => [CALIFORNIA_POLICY_DATE_FINDING, CALIFORNIA_CHOICE_FRICTION_FINDING,
     CALIFORNIA_COLLECTION_NOTICE_FINDING, CALIFORNIA_SENSITIVE_TRANSMISSION_FINDING,
     CALIFORNIA_POST_REJECT_FINDING].some(id => id === packet.unifiedFindingId));
   const californiaFindings = projectCaliforniaRegulatoryPriorities(californiaPackets).map((row): CertScoreFinding => ({

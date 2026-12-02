@@ -174,6 +174,7 @@ const apiV2GpcResponseObjectSchema = z.object({
   cmpStateComparison: gpcCmpStateComparisonSchema.optional(),
   guidance: gpcGuidanceSchema.optional(),
   observation: gpcBoundedObservationSchema.optional(),
+  californiaStatusDisplay: z.enum(["displayed", "undetermined"]).optional(),
   contractVersion: z.enum(["certscore.gpc-response-assessment.v1", "certscore.gpc-response-assessment.v2", "certscore.gpc-response-assessment.v3"]).optional(),
   status: z.enum(["responsive", "no_observable_response", "indeterminate"]),
   findingTitle: z.enum(["GPC response", "No observable GPC response"]),
@@ -221,8 +222,35 @@ const apiV2GpcResponseObjectSchema = z.object({
 
 // Keep the public type named: embedding this schema in API, Pulse and MCP
 // otherwise exceeds TypeScript's declaration-serialization limit.
+/** Only sources that retain a current-visitor processing message. Other
+ * receipts (including cookie-category notices) cannot establish this display. */
+export function hasBoundGpcStatusDisplay(response: Pick<ApiV2GpcResponse, "observation" | "comparison">) {
+  const observation = response.observation;
+  const status = observation?.cmpStatusReadback;
+  return Boolean(observation && status && observation.status !== "unavailable" &&
+    observation.positiveEvidence?.representativeDocument && observation.sourceSha256 &&
+    observation.sourceSha256 === response.comparison.gpcArtifact?.sha256 &&
+    observation.scanId && observation.sessionSha256 && observation.documentUrlSha256 &&
+    observation.delivery.httpHeaderRetained && observation.delivery.mainNavigatorReadbackRetained &&
+    observation.acknowledgment.observed && observation.requests.documentCommittedAtMs !== null &&
+    observation.requests.throughMs !== null && status.observedAtMs >= observation.requests.documentCommittedAtMs &&
+    status.observedAtMs <= observation.requests.throughMs &&
+    (status.source === "visible_cmp_live_status" || status.source === "visible_onetrust_gpc_notification" ||
+      status.source === "visible_cookiebot_gpc_notification"));
+}
+
+export function describeCaliforniaGpcStatusDisplay(status: ApiV2GpcResponse["californiaStatusDisplay"]) {
+  switch (status) {
+    case "displayed": return "A visitor-facing GPC processing message was observed.";
+    case "undetermined": return "Whether the site displays its GPC processing status could not be determined.";
+  }
+}
+
 export interface ApiV2GpcResponse extends z.infer<typeof apiV2GpcResponseObjectSchema> {}
 export const apiV2GpcResponseSchema: z.ZodType<ApiV2GpcResponse> = apiV2GpcResponseObjectSchema.superRefine((response, context) => {
+  if (response.californiaStatusDisplay === "displayed" && !hasBoundGpcStatusDisplay(response)) {
+    context.addIssue({ code: "custom", message: "A displayed processing status requires bound visible evidence." });
+  }
   if (response.activityComparison?.collectionComparison && !readBoundGpcCollectionComparison(response.activityComparison.collectionComparison, response))
     context.addIssue({ code: "custom", message: "Collection comparison requires bound source pair and agreeing GPC evidence." });
   if (response.cmpStateComparison && !readBoundGpcCmpStateComparison(response.cmpStateComparison, response))

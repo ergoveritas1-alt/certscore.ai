@@ -1,5 +1,9 @@
 # @certscore/sdk
 
+## 0.2.30
+
+- Expose California privacy-policy revision evidence and GPC status-display observations on retained reports.
+
 ## 0.2.29
 
 - Add typed PDF and DOCX downloads and five-minute download links for completed reports with advanced workspace access.

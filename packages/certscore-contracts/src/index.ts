@@ -40,6 +40,8 @@ import { CALIFORNIA_RIGHTS_REVIEW_SCORE_VERSION, privacyChoiceInspectionSchema, 
 import { definitiveTransportCertificateErrorSchema, transportPersonalDataCategorySchema } from "./california-transport-security";
 export * from "./california-privacy-review";
 export * from "./california-additional-review";
+import { CALIFORNIA_POLICY_DATE_VERSION } from "./california-policy-date";
+export * from "./california-policy-date";
 import { CALIFORNIA_ADDITIONAL_REVIEW_VERSION, californiaChoiceBarrierObservationSchema } from "./california-additional-review";
 export * from "./california-restriction-shadow";
 export * from "./california-opt-out-shadow";
@@ -2854,6 +2856,7 @@ export const policyNegativeSearchEvidenceSchema: z.ZodType<PolicyNegativeSearchE
 });
 
 export const policySurfaceInspectionOutcomeSchema = z.object({
+  californiaPolicyDate: z.literal(CALIFORNIA_POLICY_DATE_VERSION).optional(),
   californiaAdditionalReview: z.literal(CALIFORNIA_ADDITIONAL_REVIEW_VERSION).optional(),
   rightsReviewScorePolicy: z.literal(CALIFORNIA_RIGHTS_REVIEW_SCORE_VERSION).optional(),
   californiaDisclosureChoicePolicy:californiaDisclosureChoiceCapturePolicySchema.optional(),
@@ -2909,6 +2912,7 @@ export const verifiedPolicyEvidencePacketSchema = z.object({
 });
 
 export function derivePolicySurfaceInspectionOutcome(input: {
+  californiaPolicyDate?: typeof CALIFORNIA_POLICY_DATE_VERSION;
   californiaAdditionalReview?: typeof CALIFORNIA_ADDITIONAL_REVIEW_VERSION;
   modulesRun?: z.infer<typeof scanModuleRunSchema>[];
   normalizedUrl?: string;
@@ -2991,6 +2995,7 @@ export function derivePolicySurfaceInspectionOutcome(input: {
       : "indeterminate_limited_coverage" as const;
 
   return policySurfaceInspectionOutcomeSchema.parse({
+    californiaPolicyDate: input.californiaPolicyDate,
     californiaAdditionalReview: input.californiaAdditionalReview,
     californiaReviewPolicy: input.californiaReviewPolicy,
     rightsReviewScorePolicy: input.rightsReviewScorePolicy,

@@ -12,6 +12,12 @@ export const postureScoresOpenApi = {
       required: ["posture", "score", "policyVersion", "coverage", "scope"],
       properties: { posture: { type: "string", const: "ccpa_cpra" }, score: { type: ["integer", "null"], minimum: 0, maximum: 100 },
         policyVersion: { type: "string", minLength: 1 },
+        privacyPolicyRevision: { oneOf: [
+          {type:"object",additionalProperties:false,required:["status","revisionDate"],properties:{
+            status:{type:"string",enum:["current","older_than_12_months"]},revisionDate:{type:"string",format:"date"}}},
+          {type:"object",additionalProperties:false,required:["status"],properties:{
+            status:{type:"string",enum:["missing","undetermined"]}}},
+        ] },
         coverageSummary: {type:"object",additionalProperties:false,required:["postureBasis","evidenceFamilies","totalFamilies","scoreReady","families"],properties:{
           postureBasis:{type:"string",const:"assuming_ccpa_applies"},evidenceFamilies:{type:"integer",minimum:0,maximum:6},totalFamilies:{type:"integer",const:6},scoreReady:{type:"boolean"},
           families:{type:"array",minItems:6,maxItems:6,items:{type:"object",additionalProperties:false,required:["id","status"],properties:{id:{type:"string"},status:{type:"string",enum:["observed","assessed_gap","review","unknown","not_triggered_in_scope"]},

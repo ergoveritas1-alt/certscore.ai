@@ -14,7 +14,7 @@ import {californiaPostRejectAssessmentSchema,type CaliforniaPostRejectAssessment
 import { AFTER_REJECT_SCORING_POLICY, afterRejectScoringNarrative, readAfterRejectScoringAssessment, type AfterRejectScoringAssessment } from "./after-reject-scoring-policy";
 import { FORM_DESTINATION_FINDING_ID, formDestinationProjectionSchema, type FormDestinationProjection } from "@certscore/contracts";
 import { CMS_SECURITY_FINDING_ID, cmsSecurityProjectionSchema, type CmsSecurityProjection } from "@certscore/contracts";
-import { CALIFORNIA_COMBINED_OPT_OUT_POLICY,californiaPrivacyReviewCopy,CALIFORNIA_PRIVACY_REVIEW_IDS, readCaliforniaPrivacyReviewFromConsent, type CaliforniaPrivacyReview } from "@certscore/contracts";
+import { CALIFORNIA_POLICY_DATE_FINDING, CALIFORNIA_COMBINED_OPT_OUT_POLICY,californiaPrivacyReviewCopy,CALIFORNIA_PRIVACY_REVIEW_IDS, readCaliforniaPrivacyReviewFromConsent, type CaliforniaPrivacyReview } from "@certscore/contracts";
 import { SITE_INTEGRITY_FINDING_ID, siteIntegrityProjectionSchema, type SiteIntegrityProjection } from "@certscore/contracts";
 import { CALIFORNIA_TRANSPORT_FINDING_ID, californiaTransportProjectionSchema, type CaliforniaTransportProjection } from "@certscore/contracts";
 import { REJECT_CLICK_TRACKING_COPY } from "./consent-action-copy";
@@ -7017,13 +7017,16 @@ function createInitialUnifiedFindingPacket(
 ): UnifiedFindingPacket {
   const scoring=readAfterRejectScoringAssessment(candidate.normalizedConcern?.evidenceBundle.rawEvidence?.afterRejectScoringAssessment);
   const review=readCaliforniaPrivacyReviewFromConsent(candidate.normalizedConcern?.evidenceBundle.rawEvidence?.consentControlAssessment);
-  const combinedCopy=definition.id==="california_privacy_choice_not_observed" && review?.contractVersion==="certscore.california-privacy-review.v10" &&
-    review.disclosureChoiceAssessment?.policyVersion===CALIFORNIA_COMBINED_OPT_OUT_POLICY ? californiaPrivacyReviewCopy(definition.id,review):undefined;
+  const hasCaliforniaCopy = review?.contractVersion === "certscore.california-privacy-review.v10" && (
+    definition.id === CALIFORNIA_POLICY_DATE_FINDING ||
+    (definition.id === "california_privacy_choice_not_observed" && review.disclosureChoiceAssessment?.policyVersion === CALIFORNIA_COMBINED_OPT_OUT_POLICY)
+  );
+  const californiaCopy = hasCaliforniaCopy ? californiaPrivacyReviewCopy(definition.id, review) : undefined;
   return {
     unifiedFindingId: definition.id,
     title: definition.id === "california_collection_review" && candidate.normalizedConcern?.originKey === "privacy.california_collection_review"
       ? candidate.title
-      : combinedCopy?.title ?? (candidate.normalizedConcern?.originKey === PRIVACY_CHOICE_PRESENCE_SIGNAL
+      : californiaCopy?.title ?? (candidate.normalizedConcern?.originKey === PRIVACY_CHOICE_PRESENCE_SIGNAL
       ? readSaleSharingLinkPresence(candidate.normalizedConcern.evidenceBundle.rawEvidence?.consentControlAssessment)?.title ?? PRIVACY_CHOICE_PRESENCE_TITLE
       : definition.id === "post_refusal_non_essential_activity" || definition.id === "post_reject_click_tracking" && isRejectPresencePolicy(scoring?.policyVersion)
       ? afterRejectScoringNarrative(readAfterRejectScoringAssessment(candidate.normalizedConcern?.evidenceBundle.rawEvidence?.afterRejectScoringAssessment))?.title ?? definition.label

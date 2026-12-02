@@ -20,7 +20,7 @@ export type PdfReportTopic = typeof PDF_REPORT_TOPICS[number]["id"] | "tls";
 export function pdfDisplayTopic(topic: PdfReportTopic | null) { return topic === "tls" ? "security" : topic; }
 
 const rowTopics: Record<string, PdfReportTopic> = {
-  cookie_policy_present: "policy", privacy_policy_present: "policy", california_rights_disclosure_not_observed: "policy", post_refusal_non_essential_activity: "consent",
+  cookie_policy_present: "policy", privacy_policy_present: "policy", california_policy_revision_date_review: "policy", california_rights_disclosure_not_observed: "policy", post_refusal_non_essential_activity: "consent",
   consent_surface_observed: "consent", cmp_framework_signal_observed: "consent", reject_all_path_availability: "consent",
   accept_consent_control: "consent", options_settings_preferences_control: "consent", consent_choice_quality: "consent",
   post_reject_tracking_reduction: "consent", preference_withdrawal_control: "consent", gpc_response: "consent",

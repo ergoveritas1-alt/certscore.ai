@@ -1,4 +1,4 @@
-import { formatReportSeconds, formatRetainedReportTiming } from "../../lib/scans/report-time";
+import { formatReportSeconds, formatScanDurationSeconds, formatRetainedReportTiming } from "../../lib/scans/report-time";
 import { reportBrandDisplayName } from "../../lib/scans/report-brand-display-name";
 import {documentGpcDetails,readDocumentGpc} from './report-document-choice-details';
 import { describeGpcCmpStateComparison, describeGpcGuidance, readBoundGpcCmpStateComparison } from "@certscore/contracts";
@@ -24,6 +24,7 @@ import { normalizeReportHeaderTheme, REPORT_HEADER_PALETTES, type ReportHeaderTh
 import { fitPdfText, pdfTextWidth, wrapPdfText } from "./report-pdf-fonts";
 import { gpcReaderSummary } from "../../lib/scans/gpc-reader-summary";
 import {hasNoQualifiedGpcActivity} from "../../lib/scans/gpc-response-projection";
+import { policyDateSummary } from "@certscore/contracts";
 import { describeGpcObservedFacts } from "../../lib/scans/gpc-observed-facts";
 import { accessibilitySelectorHint, describeGpcActivityComparison,californiaCoverageFamilyLabel } from "@certscore/contracts";
 import { projectConsentControlReport, consentControlReportLabels } from "../../lib/scans/consent-control-report";
@@ -221,7 +222,7 @@ function formatTiming(value: unknown) {
 
 function formatDuration(value: unknown) {
   return typeof value === "number" && Number.isFinite(value)
-    ? formatReportSeconds(value)
+    ? formatScanDurationSeconds(value)
     : "Not available";
 }
 
@@ -307,6 +308,8 @@ function reportLines(report: CanonicalReportExport, image: PdfImage | null, appU
   lines.push(...wrappedLines(`${report.reviewFocusLabel} focus. ${report.reviewScope}`, { size: 9, gapAfter: 5 }));
   lines.push(
     ...(report.reviewFocus === "ccpa_cpra" ? wrappedLines(`California starting-page score: ${report.californiaScore.score === null ? "Unavailable" : `${report.californiaScore.score}/100`}.`, { size: 9, gapAfter: 5 }) : []),
+    ...(report.reviewFocus === "ccpa_cpra" && report.californiaScore.policyDateAssessment
+      ? wrappedLines(policyDateSummary(report.californiaScore.policyDateAssessment.result), {size:9,gapAfter:5}) : []),
     ...(report.reviewFocus === "ccpa_cpra" && report.californiaScore.reviewCoverage ? wrappedLines(
       `California coverage (assuming CCPA applies): ${report.californiaScore.reviewCoverage.families.map(row=>`${row.id.replaceAll("_"," ")}: ${californiaCoverageFamilyLabel(row)}`).join("; ")}.`, {size:9,gapAfter:5}) : []),
     ...(report.reviewFocus === "ccpa_cpra" && report.californiaScore.rightsAssessment ? report.californiaScore.rightsAssessment.topics.flatMap(topic=>[

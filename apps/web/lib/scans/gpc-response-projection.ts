@@ -7,6 +7,7 @@ import {deriveCaliforniaGpcResponsePolicy} from "./california-gpc-response-polic
 import { GPC_CUSTOMER_RESULTS_ENABLED, hasVerifiedCustomerGpcEvidence } from "./gpc-customer-policy";
 import { gpcResponseAssessmentSchema, type GpcResponseAssessment, type GpcActivityComparison } from "@certscore/contracts";
 import type { UnifiedFindingDisplayPacket } from "./unified-findings";
+import { describeCaliforniaGpcStatusDisplay, hasBoundGpcStatusDisplay } from "@certscore/api-contracts";
 import { describeGpcObservedFacts } from "./gpc-observed-facts";
 import { readGpcActivityComparison } from "./gpc-activity-comparison";
 
@@ -142,6 +143,10 @@ export function buildCanonicalGpcResponseProjection(
   const presentation = describeCanonicalGpcResponse(parsedAssessment.data);
   const observedFacts = describeGpcObservedFacts(parsedAssessment.data.contractVersion === "certscore.gpc-response-assessment.v3"
     ? parsedAssessment.data.observation : undefined, activityComparison);
+  if (parsedAssessment.data.contractVersion === "certscore.gpc-response-assessment.v3") {
+    const status = hasBoundGpcStatusDisplay(parsedAssessment.data) ? "displayed" : "undetermined";
+    observedFacts.push({label:"California GPC status display", value:describeCaliforniaGpcStatusDisplay(status)!});
+  }
   if (finding.details.vendorFindings?.length) {
     observedFacts.unshift({label: "Advertising activity with GPC", value: finding.details.vendorFindings.map(row =>
       `${row.entity}${row.firstMs === undefined ? "" : ` · first observed +${row.firstMs} ms from GPC visit start`}`).join("; ")});

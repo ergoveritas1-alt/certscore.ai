@@ -1,4 +1,4 @@
-import { CALIFORNIA_CHOICE_FRICTION_FINDING, CALIFORNIA_COLLECTION_NOTICE_FINDING, CALIFORNIA_SENSITIVE_TRANSMISSION_FINDING } from "@certscore/contracts";
+import { CALIFORNIA_POLICY_DATE_FINDING, CALIFORNIA_CHOICE_FRICTION_FINDING, CALIFORNIA_COLLECTION_NOTICE_FINDING, CALIFORNIA_SENSITIVE_TRANSMISSION_FINDING } from "@certscore/contracts";
 import { CALIFORNIA_POST_REJECT_FINDING, verifiedCaliforniaPostRejectFinding } from "./california-post-reject-policy";
 import { CALIFORNIA_AGENT_REGISTRATION_ID, californiaAgentRegistrationProjectionSchema } from "@certscore/contracts";
 import {describeGpcObservedFacts} from "./gpc-observed-facts";
@@ -65,6 +65,13 @@ export function projectCaliforniaRegulatoryPriorities(findings: UnifiedFindingDi
     const copy = californiaPrivacyReviewCopy(finding.unifiedFindingId, projection);
     const additional = projection.contractVersion === "certscore.california-privacy-review.v10" ? projection.additionalReview : undefined;
     const id = finding.unifiedFindingId;
+    if (id === CALIFORNIA_POLICY_DATE_FINDING && projection.contractVersion === "certscore.california-privacy-review.v10" && projection.policyDateAssessment?.document) {
+      const date = projection.policyDateAssessment;
+      result.push({id, title: copy.title, summary: copy.description, severity: "low", status: "Review",
+        evidence:[projection.policyDateAssessment.document.url, ...("revisionDate" in date.result ? [`${date.result.label}: ${date.result.revisionDate}`] : [])],
+        evidenceJson:{findingId:id, policyDateAssessment:date}, correctionSteps:[copy.action]});
+      continue;
+    }
     if (additional && (id === CALIFORNIA_COLLECTION_NOTICE_FINDING || id === CALIFORNIA_CHOICE_FRICTION_FINDING ||
         id === CALIFORNIA_SENSITIVE_TRANSMISSION_FINDING)) {
       const notice = id === CALIFORNIA_COLLECTION_NOTICE_FINDING ? additional.notice : undefined;

@@ -1,4 +1,4 @@
-import { CALIFORNIA_CHOICE_FRICTION_FINDING, CALIFORNIA_COLLECTION_NOTICE_FINDING } from "@certscore/contracts";
+import { CALIFORNIA_POLICY_DATE_FINDING, CALIFORNIA_POLICY_DATE_SCORE_VERSION, CALIFORNIA_CHOICE_FRICTION_FINDING, CALIFORNIA_COLLECTION_NOTICE_FINDING } from "@certscore/contracts";
 import { policySurfaceInspectionOutcomeSchema } from "@certscore/contracts";
 import { isCompletePrivacyPolicyAbsence } from "./privacy-policy-discovery";
 import { siteIntegrityFindingEffects, siteIntegrityDeduction, CALIFORNIA_SITE_INTEGRITY_SCORE_VERSION, SITE_INTEGRITY_SCORE_POLICY_KEY } from "./site-integrity-score-policy";
@@ -47,9 +47,14 @@ export const CALIFORNIA_SHARED_PRIVACY_NOTICE_KEY = "california.shared_privacy_n
 const LEGACY_SCORE_RULES = CALIFORNIA_SCORING_RULES_V1;
 export const CALIFORNIA_ADDITIONAL_SCORE_VERSION = "california-regulatory-posture.v30-collection-notice-and-choice-friction" as const;
 const additionalRules = [
+  { findingId: CALIFORNIA_POLICY_DATE_FINDING, policyKey: "california.policy_revision_date", label: "Privacy policy revision date needs review", points: 2 },
   { findingId: CALIFORNIA_COLLECTION_NOTICE_FINDING, policyKey: "california.collection_notice", label: "Notice at collection unavailable or incomplete", points: 10 },
   { findingId: CALIFORNIA_CHOICE_FRICTION_FINDING, policyKey: "california.choice_friction", label: "Privacy choice requires account creation", points: 8 },
 ];
+function additionalScoreVersion(id: string) {
+  return id === CALIFORNIA_POLICY_DATE_FINDING ? CALIFORNIA_POLICY_DATE_SCORE_VERSION : CALIFORNIA_ADDITIONAL_SCORE_VERSION;
+}
+
 export const CALIFORNIA_REGULATORY_SCORE_RULES = [
   ...CALIFORNIA_COMBINED_OPT_OUT_SCORING_RULES.map(rule => rule.findingId === CALIFORNIA_RIGHTS_DISCLOSURE_ID
     ? { ...rule, points: CALIFORNIA_CONDITIONAL_CORE_RIGHTS_POINTS } : rule),
@@ -71,13 +76,14 @@ function scoreVersion(version:string, assessment?:CaliforniaPrivacyReview) {
 }
 
 export type CaliforniaRegulatoryScore = {
-  policyVersion: typeof CALIFORNIA_ADDITIONAL_SCORE_VERSION | typeof CALIFORNIA_MIXED_CONTENT_SCORE_VERSION | typeof CALIFORNIA_TRANSPORT_SCORE_VERSION | typeof CALIFORNIA_RIGHTS_REVIEW_SCORE_VERSION | "california-regulatory-posture.v26-verified-event" | "california-regulatory-posture.v25-presence" | typeof PER_VISIT_SCORE_VERSION | typeof CALIFORNIA_SITE_INTEGRITY_SCORE_VERSION | typeof CALIFORNIA_AGENT_REGISTRATION_SCORE_VERSION | typeof CALIFORNIA_COMBINED_OPT_OUT_SCORE_VERSION | typeof CALIFORNIA_NINE_POINT_LINK_SCORE_VERSION | typeof CALIFORNIA_RUNTIME_LINK_SCORE_VERSION | typeof CALIFORNIA_DISCLOSURE_CHOICE_SCORE_VERSION | "california-regulatory-posture.v17-reject-scope" | "california-regulatory-posture.v16-collection-review" | "california-regulatory-posture.v15-collection-review" | typeof CALIFORNIA_REJECT_SCORE_VERSION | typeof CALIFORNIA_GPP_SCORE_VERSION | typeof CALIFORNIA_REGULATORY_SCORE_VERSION | typeof PRE_OBSERVED_SCORE_VERSION | "california-regulatory-posture.v9" | typeof PRE_TRANSFER_SCORE_VERSION | typeof LEGACY_SCORE_VERSION | typeof COVERAGE_GATED_SCORE_VERSION | typeof CAPTURE_BASED_SCORE_VERSION | typeof CLAUSE_PREDECESSOR_SCORE_VERSION | typeof CLAUSE_SCORE_VERSION | typeof REFINED_SCORE_VERSION;
+  policyVersion: typeof CALIFORNIA_POLICY_DATE_SCORE_VERSION | typeof CALIFORNIA_ADDITIONAL_SCORE_VERSION | typeof CALIFORNIA_MIXED_CONTENT_SCORE_VERSION | typeof CALIFORNIA_TRANSPORT_SCORE_VERSION | typeof CALIFORNIA_RIGHTS_REVIEW_SCORE_VERSION | "california-regulatory-posture.v26-verified-event" | "california-regulatory-posture.v25-presence" | typeof PER_VISIT_SCORE_VERSION | typeof CALIFORNIA_SITE_INTEGRITY_SCORE_VERSION | typeof CALIFORNIA_AGENT_REGISTRATION_SCORE_VERSION | typeof CALIFORNIA_COMBINED_OPT_OUT_SCORE_VERSION | typeof CALIFORNIA_NINE_POINT_LINK_SCORE_VERSION | typeof CALIFORNIA_RUNTIME_LINK_SCORE_VERSION | typeof CALIFORNIA_DISCLOSURE_CHOICE_SCORE_VERSION | "california-regulatory-posture.v17-reject-scope" | "california-regulatory-posture.v16-collection-review" | "california-regulatory-posture.v15-collection-review" | typeof CALIFORNIA_REJECT_SCORE_VERSION | typeof CALIFORNIA_GPP_SCORE_VERSION | typeof CALIFORNIA_REGULATORY_SCORE_VERSION | typeof PRE_OBSERVED_SCORE_VERSION | "california-regulatory-posture.v9" | typeof PRE_TRANSFER_SCORE_VERSION | typeof LEGACY_SCORE_VERSION | typeof COVERAGE_GATED_SCORE_VERSION | typeof CAPTURE_BASED_SCORE_VERSION | typeof CLAUSE_PREDECESSOR_SCORE_VERSION | typeof CLAUSE_SCORE_VERSION | typeof REFINED_SCORE_VERSION;
   score: number | null;
   scope: "starting_page";
   coverage: "bounded" | "limited" | "unavailable";
   assessmentSourceHash: string | null;
   potentialRiskRecipientIds?: string[];
   deductions: Array<{ findingId: string; policyKey: string; label: string; points: number }>;
+  policyDateAssessment?: import("@certscore/contracts").CaliforniaPolicyDateAssessment;
   reviewCoverage?: import("@certscore/contracts").CaliforniaReviewCoverage;
   rightsAssessment?: import("@certscore/contracts").CaliforniaRightsClauseAssessment;
   collectionNoticeAssessment?: import("@certscore/contracts").CaliforniaCollectionNoticeAssessment | import("@certscore/contracts").CaliforniaCollectionNoticeV2 | import("@certscore/contracts").CaliforniaCollectionNoticeV3 | import("@certscore/contracts").CaliforniaCollectionNoticeV4 | import("@certscore/contracts").CaliforniaCollectionNoticeV5;
@@ -118,7 +124,7 @@ export function californiaFindingScoreEffect(id: string, evidenceRef: string, as
         !californiaPrivacyReviewFindingIds(assessment).includes(id)) return [];
     return [{ appliesTo: "california_posture" as const, framework: "california" as const,
       deductionPoints: additional.points, evidenceRefs: [evidenceRef], observedActivity: [],
-      policyKey: additional.policyKey, policyVersion: CALIFORNIA_ADDITIONAL_SCORE_VERSION,
+      policyKey: additional.policyKey, policyVersion: additionalScoreVersion(id),
       reasonCode: "verified_reportable_california_finding" }];
   }
   if (id === CALIFORNIA_AGENT_REGISTRATION_RULE.findingId) {
@@ -339,14 +345,14 @@ export function deriveCaliforniaRegulatoryScore(input: {
       policyKey: CALIFORNIA_SHARED_PRIVACY_NOTICE_KEY, label: "Privacy notice unavailable", points: CALIFORNIA_SHARED_NOTICE_POINTS});
   }
   let additionalDeduction = false;
-  if (assessment.contractVersion === "certscore.california-privacy-review.v10" && assessment.additionalReview) {
+  if (assessment.contractVersion === "certscore.california-privacy-review.v10" && (assessment.additionalReview || assessment.policyDateAssessment)) {
     const assessmentIds = californiaPrivacyReviewFindingIds(assessment);
     for (const rule of additionalRules) {
       if (!assessmentIds.includes(rule.findingId)) continue;
       // A complete negative search can support both absence findings. The
       // existing missing-policy or broken-notice deduction covers that defect.
       if (rule.findingId === CALIFORNIA_COLLECTION_NOTICE_FINDING &&
-          assessment.additionalReview.notice?.issue === "no_notice_in_completed_inspection" &&
+          assessment.additionalReview?.notice?.issue === "no_notice_in_completed_inspection" &&
           deductions.some(row => row.policyKey === CALIFORNIA_SHARED_PRIVACY_NOTICE_KEY ||
             row.findingId === "california_notice_at_collection_destination_error")) continue;
       const verified = input.unifiedFindings.some(finding =>
@@ -358,7 +364,7 @@ export function deriveCaliforniaRegulatoryScore(input: {
         finding.details.projection.scanId === assessment.scanId && finding.details.projection.sourceHash === assessment.sourceHash &&
         JSON.stringify(californiaPrivacyReviewSchema.safeParse(finding.details.projection).data) === JSON.stringify(assessment) &&
         finding.scoreEffects?.some(effect => effect.appliesTo === "california_posture" && effect.framework === "california" &&
-          effect.policyVersion === CALIFORNIA_ADDITIONAL_SCORE_VERSION && effect.policyKey === rule.policyKey &&
+          effect.policyVersion === additionalScoreVersion(rule.findingId) && effect.policyKey === rule.policyKey &&
           effect.deductionPoints === rule.points && effect.evidenceRefs.length === 1 && effect.evidenceRefs[0] === assessment.sourceHash));
       if (verified) {
         deductions.push(rule);
@@ -399,9 +405,11 @@ export function deriveCaliforniaRegulatoryScore(input: {
   const hasRiskDeduction=deductions.some(row=>row.findingId===CA_POTENTIAL_RISK_FINDING);
   const usesRetainedScopePolicy=rejectScopePolicyApplied||(hasRiskDeduction&&(riskVersion===CA_POTENTIAL_RISK_POLICY || riskVersion===CA_RETAINED_SCOPE_RISK_POLICY || riskVersion===CA_IDENTIFIER_RISK_POLICY));
   const conditionalRights = deductions.some(row => usesConditionalRightsWeight(row.findingId, assessment));
-  return { policyVersion:additionalDeduction ? CALIFORNIA_ADDITIONAL_SCORE_VERSION : transport.points ? transport.policyVersion : conditionalRights ? CALIFORNIA_RIGHTS_REVIEW_SCORE_VERSION : hasRiskDeduction && riskVersion===CA_VERIFIED_COLLECTION_POLICY ? "california-regulatory-posture.v26-verified-event" : hasRiskDeduction && riskVersion===CA_PRESENCE_RISK_POLICY ? "california-regulatory-posture.v25-presence" : perVisitFull || (hasRiskDeduction && riskVersion === CA_PER_VISIT_RISK_POLICY) ? PER_VISIT_SCORE_VERSION : integrityPoints ? CALIFORNIA_SITE_INTEGRITY_SCORE_VERSION : registration ? CALIFORNIA_AGENT_REGISTRATION_SCORE_VERSION : isDisclosureChoiceScore(policyVersion) ? policyVersion : usesRetainedScopePolicy?"california-regulatory-posture.v17-reject-scope":hasRiskDeduction?(riskVersion===CA_POTENTIAL_RISK_LEGACY_POLICY?"california-regulatory-posture.v15-collection-review":"california-regulatory-posture.v16-collection-review"):rejectChoiceSupported?CALIFORNIA_REJECT_SCORE_VERSION:deductions.some(row=>row.findingId===GPP_PROPAGATION_FINDING_ID)?CALIFORNIA_GPP_SCORE_VERSION:policyVersion,
+  const assessedPolicyDate = assessment.contractVersion === "certscore.california-privacy-review.v10" && assessment.policyDateAssessment;
+  return { policyVersion:assessedPolicyDate ? CALIFORNIA_POLICY_DATE_SCORE_VERSION : additionalDeduction ? CALIFORNIA_ADDITIONAL_SCORE_VERSION : transport.points ? transport.policyVersion : conditionalRights ? CALIFORNIA_RIGHTS_REVIEW_SCORE_VERSION : hasRiskDeduction && riskVersion===CA_VERIFIED_COLLECTION_POLICY ? "california-regulatory-posture.v26-verified-event" : hasRiskDeduction && riskVersion===CA_PRESENCE_RISK_POLICY ? "california-regulatory-posture.v25-presence" : perVisitFull || (hasRiskDeduction && riskVersion === CA_PER_VISIT_RISK_POLICY) ? PER_VISIT_SCORE_VERSION : integrityPoints ? CALIFORNIA_SITE_INTEGRITY_SCORE_VERSION : registration ? CALIFORNIA_AGENT_REGISTRATION_SCORE_VERSION : isDisclosureChoiceScore(policyVersion) ? policyVersion : usesRetainedScopePolicy?"california-regulatory-posture.v17-reject-scope":hasRiskDeduction?(riskVersion===CA_POTENTIAL_RISK_LEGACY_POLICY?"california-regulatory-posture.v15-collection-review":"california-regulatory-posture.v16-collection-review"):rejectChoiceSupported?CALIFORNIA_REJECT_SCORE_VERSION:deductions.some(row=>row.findingId===GPP_PROPAGATION_FINDING_ID)?CALIFORNIA_GPP_SCORE_VERSION:policyVersion,
     score, scope: "starting_page", coverage, assessmentSourceHash: assessment.sourceHash, deductions,
     ...(potentialRiskRecipientIds.length?{potentialRiskRecipientIds}:{}),
+    ...(assessedPolicyDate ? {policyDateAssessment:assessedPolicyDate} : {}),
     ...(!legacy ? {reviewCoverage:assessment.reviewCoverage} : {}),
     ...(assessment.contractVersion === "certscore.california-privacy-review.v5" || assessment.contractVersion === "certscore.california-privacy-review.v6" || (assessment.contractVersion === "certscore.california-privacy-review.v7" || (assessment.contractVersion === "certscore.california-privacy-review.v8" || (assessment.contractVersion === "certscore.california-privacy-review.v9" || assessment.contractVersion === "certscore.california-privacy-review.v10"))) ? {rightsAssessment:assessment.rightsAssessment,collectionNoticeAssessment:assessment.collectionNoticeAssessment} : {}),
     ...(assessment.contractVersion === "certscore.california-privacy-review.v6" || (assessment.contractVersion === "certscore.california-privacy-review.v7" || (assessment.contractVersion === "certscore.california-privacy-review.v8" || (assessment.contractVersion === "certscore.california-privacy-review.v9" || assessment.contractVersion === "certscore.california-privacy-review.v10")))?{saleSharingAssessment:assessment.saleSharingAssessment}:{}) };

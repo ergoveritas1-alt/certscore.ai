@@ -253,6 +253,7 @@ export interface GpcComparisonDelta {
 }
 
 export interface GpcResponse {
+  californiaStatusDisplay?: "displayed" | "undetermined";
   cmpStateComparison?: import("./gpc-cmp-state-comparison.js").GpcCmpStateComparison;
   guidance?: import("./gpc-guidance.js").GpcGuidance;
   observation?: import("./gpc-bounded-observation.js").GpcBoundedObservation;
@@ -324,6 +325,7 @@ export interface PostureScores {
   contractVersion: "certscore.posture-scores.v1";
   gdprEprivacy: { posture: "gdpr_eprivacy"; score: number | null; policyVersion: string | null; coverage: "scored" | "unavailable"; scope: "starting_page" };
   ccpaCpra: { posture: "ccpa_cpra"; score: number | null; policyVersion: string; coverage: "bounded" | "limited" | "unavailable"; scope: "starting_page";
+    privacyPolicyRevision?: {status:"current" | "older_than_12_months"; revisionDate:string} | {status:"missing" | "undetermined"};
     coverageSummary?: {postureBasis:"assuming_ccpa_applies";evidenceFamilies:number;totalFamilies:6;scoreReady:boolean;
       families:Array<{id:string;status:"observed"|"assessed_gap"|"review"|"unknown"|"not_triggered_in_scope";assessmentState?:"completed"|"partial"|"limited";followUp?:"none"|"purpose"|"notice_association"|"recipient_roles"|"applicability"|"choice_execution"|"interpretation"|"capture"}>}; };
 }

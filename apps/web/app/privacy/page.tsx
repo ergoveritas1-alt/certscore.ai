@@ -18,6 +18,9 @@ export default function PrivacyPage() {
       <section className="mx-auto max-w-4xl px-6 py-16">
         <div className="space-y-4">
           <h1 className="text-4xl font-semibold tracking-tight text-slate-900">Privacy Policy</h1>
+          <p className="text-sm text-slate-600">
+            Last updated: <time dateTime="2026-11-30">November 30, 2026</time>
+          </p>
           <p className="text-lg text-slate-600">
             Learn how CertScore.ai handles your information when you visit the site, create an account or run a scan.
             {" "}<a className="underline underline-offset-4" href="#cookies-analytics">Cookies and analytics</a>

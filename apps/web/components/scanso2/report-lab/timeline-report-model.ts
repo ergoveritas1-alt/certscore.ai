@@ -1,5 +1,5 @@
 import { embeddedCookieDisclosureSchema } from "../../../lib/scans/embedded-cookie-disclosure";
-import { formatReportSeconds } from "../../../lib/scans/report-time";
+import { formatReportSeconds, formatScanDurationSeconds } from "../../../lib/scans/report-time";
 import { describePostRejectFinding } from "../../../lib/scans/post-reject-finding-copy";
 import { isAfterActionReportEligible, retainedConsentAssessment } from "../../../lib/scans/after-action-report-eligibility";
 import { projectVerifiedClickOnlyPath, readChoicePathExecution } from "../../../lib/scans/choice-path-execution";
@@ -164,7 +164,7 @@ export function getConsentControlSummaryLabel(
 
 function formatDuration(milliseconds: number | null | undefined) {
   return typeof milliseconds === "number" && Number.isFinite(milliseconds)
-    ? formatReportSeconds(milliseconds) : "Duration unavailable";
+    ? formatScanDurationSeconds(milliseconds) : "Duration unavailable";
 }
 
 function durationFromTimestamps(scan: ScanDetailResponse["scan"]) {

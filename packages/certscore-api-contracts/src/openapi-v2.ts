@@ -1021,6 +1021,7 @@ export function buildCertScoreApiV2OpenApiDocument() {
           additionalProperties: false,
           required: ["status", "findingTitle", "summary", "scoreEffect", "legalInterpretation", "comparison", "californiaPolicy", "evidenceUrl"],
           properties: {
+            californiaStatusDisplay: { type: "string", enum: ["displayed", "undetermined"] },
             observation: gpcBoundedObservationOpenApi,
             activityComparison: gpcActivityComparisonOpenApi,
             cmpStateComparison: gpcCmpStateComparisonOpenApi,
