@@ -15,6 +15,8 @@ import {scoreCaliforniaCollectionReview,collectionReviewScorePolicy,retainedPote
 import {retainedCaliforniaPostReject,californiaPostRejectPoints,CALIFORNIA_POST_REJECT_POLICY} from "./california-post-reject-policy";
 import {deriveGppPropagationPolicy} from "./gpp-propagation-policy";
 import {hasVerifiedCustomerGpcEvidence} from "./gpc-customer-policy";
+import {isGpcRequestFindingId} from "@certscore/contracts";
+import {deriveGpcRequestFindings} from "./gpc-request-finding-policy";
 import { readAfterRejectScoringAssessment } from "./after-reject-scoring-policy";
 import { assessConsentProminenceMateriality } from "./consent-prominence-materiality";
 import { cmpAuditRowsEqual } from "@certscore/contracts";
@@ -2796,6 +2798,12 @@ export function deriveConcernPolicy(input: {
       scoreEffects:eligible?[{appliesTo:"california_posture",framework:"california",deductionPoints:californiaPostRejectPoints(a!),
         evidenceRefs:[`post-refusal-packet:sha256:${a!.sourcePacketSha256}`],observedActivity:a!.recipientIds,
         policyKey:"california.choice_enforcement.post_reject",policyVersion:a!.policyVersion,reasonCode:"verified_post_reject_sale_sharing_collection"}]:[]};
+  }
+  if (suggestedUnifiedFindingId && isGpcRequestFindingId(suggestedUnifiedFindingId)) {
+    const findings = deriveGpcRequestFindings(input.rawEvidence?.gpcResponseAssessment);
+    const eligible = Boolean(findings?.evidence[suggestedUnifiedFindingId].length);
+    return {allowedNarrativeTier:eligible?"moderate":"weak", externalSurfacingEligibility:eligible?"eligible":"suppress",
+      negativeEvidenceFlags:[], promotionEligibility:eligible?"eligible":"blocked", regulatoryChecklistEligibility:"none", scoreEffects:[]};
   }
   if (suggestedUnifiedFindingId === "gpp_propagation_inconsistency") {
     const value=input.rawEvidence?.gpcResponseAssessment;

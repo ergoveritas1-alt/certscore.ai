@@ -3,6 +3,8 @@ import test from "node:test";
 import { gpcActivityComparisonSchema, gpcCollectionComparisonSchema, readBoundGpcCollectionComparison } from "@certscore/contracts";
 import { buildGpcActivityComparison } from "./gpc-activity-comparison";
 import { buildGpcProductionObservation } from "./gpc-production-observation";
+import { RuntimeEvidenceGraphBuilder } from "./runtime-evidence-graph";
+import { LocalGpcIdentityScan } from "./local-gpc-identity-scan";
 import { collectionPairFixture, collectionFixtureSource } from "./test-fixtures/gpc-collection-pair.cases";
 
 const input = (p = collectionPairFixture()) => {
@@ -92,4 +94,40 @@ test("optional samples cannot erase a measured compact-ledger comparison", async
   assert.ok(withSamples); assert.equal(withSamples.activity.advertisingMarketing.gpcRequests, 0);
   assert.equal(withSamples.collectionComparison, undefined);
   assert.deepEqual(withSamples, withoutSamples);
+});
+
+test("a verified Google audience request retains flag states when the busy graph drops the beacon", async () => {
+  const audience = "https://pagead2.googlesyndication.com/pagead/1p-user-list/1234567?cid=fixture&rdp=0";
+  const pair = collectionPairFixture(audience);
+  await LocalGpcIdentityScan.run(pair.gpc.scanId, async identity => {
+    for (const [scenario, bundle] of [["pre_consent", pair.baseline], ["gpc", pair.gpc]] as const) {
+      const graph = new RuntimeEvidenceGraphBuilder({
+        scanId: bundle.scanId, captureId: bundle.scanId + ":" + (scenario === "gpc" ? "gpc_observation" : "runtime_evidence"),
+        scenario, mode: "project", startedAt: bundle.startedAt, browserVersion: "fixture",
+      }, identity);
+      const loaderId = bundle.gpcImpactCapture!.document!.token;
+      graph.handle("main", "Page.frameNavigated", {frame:{id:"main", loaderId, url:bundle.url}});
+      function request(id: string, url: string) {
+        graph.handle("main", "Network.requestWillBeSent", {requestId:id, frameId:"main", loaderId,
+          documentURL:bundle.url, type:"Fetch", request:{url,method:"GET"}});
+        graph.handle("main", "Network.responseReceived", {requestId:id, hasExtraInfo:false, response:{url,status:200}});
+      }
+      for (let i = 0; i < 480; i++) request("asset-" + i, "https://fixture.test/asset/" + i);
+      request("audience", audience);
+      const retained = graph.finish();
+      assert.ok(retained.coverage.droppedNodes > 0);
+      assert.ok(!retained.nodes.some(n => n.hostname === "pagead2.googlesyndication.com"));
+      bundle.runtimeEvidenceGraphs = [retained];
+      bundle.networkEvents[1]!.googleRemarketingFlags = {rdp:"off", npa:"absent", ltd:"absent"};
+    }
+  });
+  const compare = () => buildGpcActivityComparison(input(pair))!.collectionComparison!;
+  const current = compare();
+  for (const side of [current.baseline, current.gpc])
+    assert.deepEqual(side.rows[0]?.googleRemarketingFlags, {rdp:"off", npa:"absent", ltd:"absent"});
+  delete pair.baseline.networkEvents[1]!.googleRemarketingFlags;
+  pair.gpc.networkEvents[1]!.googleRemarketingFlags = null;
+  const partial = compare();
+  assert.equal(partial.baseline.rows[0]?.googleRemarketingFlags, undefined);
+  assert.equal(partial.gpc.rows[0]?.googleRemarketingFlags, null);
 });

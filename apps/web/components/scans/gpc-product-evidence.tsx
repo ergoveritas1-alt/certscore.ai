@@ -2,7 +2,9 @@ import { formatReportSeconds, formatRetainedReportTiming } from "../../lib/scans
 import { describeGpcCmpStateComparison, type GpcCmpStateComparison, type GpcGuidance } from "@certscore/contracts";
 
 /** Presentation only. Proof and diagnosis are shared canonical projections. */
-export function GpcProductEvidence({ comparison, guidance }: { comparison?: GpcCmpStateComparison; guidance?: GpcGuidance }) {
+export function GpcProductEvidence({ comparison, guidance, observationsOnly = false }: {
+  comparison?: GpcCmpStateComparison; guidance?: GpcGuidance; observationsOnly?: boolean;
+}) {
   const onOff = (state: string) => state === "opted_out" ? "On" : "Off";
   return <div className="space-y-4 text-xs leading-5 text-zinc-600">
     {comparison ? <div>
@@ -13,9 +15,11 @@ export function GpcProductEvidence({ comparison, guidance }: { comparison?: GpcC
           <th scope="row" className="p-2 font-medium">{label}</th><td className="p-2">{onOff(comparison.baseline[axis])}</td><td className="p-2">{onOff(comparison.gpc[axis])}</td>
         </tr>)}</tbody>
       </table>
-      {comparison.contractVersion === "certscore.gpc-cmp-state-comparison.v2" ?
+      {!observationsOnly && comparison.contractVersion === "certscore.gpc-cmp-state-comparison.v2" ?
         <p className="mt-2">Main-document CMP snapshots. Worker and child-frame signal delivery is not established.</p> : null}
-      <details className="mt-2"><summary className="cursor-pointer font-medium">Snapshot evidence and timing</summary><p className="mt-2">{formatRetainedReportTiming(describeGpcCmpStateComparison(comparison))}</p></details>
+      <details className="mt-2"><summary className="cursor-pointer font-medium">Snapshot evidence and timing</summary><p className="mt-2">{observationsOnly
+        ? `Main-document snapshots at +${formatReportSeconds(comparison.baseline.observedAfterDocumentCommitMs)} without GPC and +${formatReportSeconds(comparison.gpc.observedAfterDocumentCommitMs)} with GPC, measured from each visit's document commit.`
+        : formatRetainedReportTiming(describeGpcCmpStateComparison(comparison))}</p></details>
     </div> : null}
     {guidance?.items.map(item => <details key={item.code} open={item.kind === "adverse"} className="border-t border-zinc-200 pt-3">
       <summary className="cursor-pointer font-medium text-zinc-800">{formatRetainedReportTiming(item.observation)}</summary>

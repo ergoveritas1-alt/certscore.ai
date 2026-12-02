@@ -8,6 +8,8 @@ import { PRIVACY_CHOICE_PRESENCE_SIGNAL, californiaPrivacyReviewSchema, saleShar
 import {CALIFORNIA_POST_REJECT_FINDING} from "./california-post-reject-policy";
 import {hasVerifiedCustomerGpcEvidence} from "./gpc-customer-policy";
 import {deriveGppPropagationPolicy} from "./gpp-propagation-policy";
+import {GPC_REQUEST_FINDINGS, isGpcRequestFindingId, type GpcRequestFindingId} from "@certscore/contracts";
+import {deriveGpcRequestFindings} from "./gpc-request-finding-policy";
 import { FORM_DESTINATION_FINDING_ID, qualifiesFormDestinationReview } from "@certscore/contracts";
 import { CMS_SECURITY_FINDING_ID, qualifiesCmsSecurityReview } from "@certscore/contracts";
 import { CALIFORNIA_PRIVACY_REVIEW_IDS, californiaPrivacyReviewFindingIds } from "@certscore/contracts";
@@ -298,6 +300,7 @@ const CONSENT_TRACKING_IDS = [
   "paid_alternative_required_to_decline_tracking",
   "gpc_response",
   "gpp_propagation_inconsistency",
+  ...Object.keys(GPC_REQUEST_FINDINGS) as GpcRequestFindingId[],
   "california_post_reject_collection",
   "california_collection_review",
   "weak_cookie_security_attributes",
@@ -1886,6 +1889,15 @@ function applyFindingSpecificRules(context: PolicyEvaluationContext) {
       packet.concernContext?.promotionEligibilities.includes("eligible")&&packet.concernContext?.externalSurfacingEligibilities.includes("eligible");
     overrideDecision(decision,{state:eligible?"review":"suppressed",lane:eligible?"main":"suppressed",tier:"support",
       reason:eligible?"Verified source-bound advertising collection after cookie-tracking rejection.":"Post-Reject California evidence is insufficient.",ruleId:"evidence.context.keep_review"});return;
+  }
+  if (isGpcRequestFindingId(packet.unifiedFindingId)) {
+    const evidence = packet.details?.family === "privacy_signal" && packet.details.kind === packet.unifiedFindingId
+      ? deriveGpcRequestFindings(packet.details.assessment)?.evidence[packet.unifiedFindingId] : undefined;
+    const eligible = Boolean(evidence?.length && packet.concernContext?.promotionEligibilities.includes("eligible") &&
+      packet.concernContext?.externalSurfacingEligibilities.includes("eligible"));
+    overrideDecision(decision,{state:eligible?"review":"suppressed",lane:eligible?"main":"suppressed",tier:"support",
+      reason:eligible?"Verified request evidence under GPC.":"Request proof is insufficient.",ruleId:"evidence.context.keep_review"});
+    return;
   }
   if (packet.unifiedFindingId === "gpp_propagation_inconsistency") {
     const eligible=packet.details?.family === "privacy_signal" && packet.details.kind === "gpp_propagation_inconsistency" &&

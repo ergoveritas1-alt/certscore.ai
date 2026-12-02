@@ -89,6 +89,10 @@ export const gpcCollectionComparisonOpenApi = {
               "processing"
             ],
             "properties": {
+              "sharedRequestId": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{32}$"
+              },
               "evidenceId": {
                 "type": "string",
                 "pattern": "^[A-Za-z0-9_.:-]{1,160}$"
@@ -155,6 +159,51 @@ export const gpcCollectionComparisonOpenApi = {
                   }
                 ]
               },
+              "googleRemarketingFlags": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "rdp",
+                      "npa",
+                      "ltd"
+                    ],
+                    "properties": {
+                      "rdp": {
+                        "type": "string",
+                        "enum": [
+                          "on",
+                          "off",
+                          "absent",
+                          "unrecognized"
+                        ]
+                      },
+                      "npa": {
+                        "type": "string",
+                        "enum": [
+                          "on",
+                          "off",
+                          "absent",
+                          "unrecognized"
+                        ]
+                      },
+                      "ltd": {
+                        "type": "string",
+                        "enum": [
+                          "on",
+                          "off",
+                          "absent",
+                          "unrecognized"
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "processing": {
                 "type": "string",
                 "enum": [
@@ -207,6 +256,10 @@ export const gpcCollectionComparisonOpenApi = {
               "processing"
             ],
             "properties": {
+              "sharedRequestId": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{32}$"
+              },
               "evidenceId": {
                 "type": "string",
                 "pattern": "^[A-Za-z0-9_.:-]{1,160}$"
@@ -267,6 +320,51 @@ export const gpcCollectionComparisonOpenApi = {
                       "owner_property_sharing",
                       "owner_property_audience"
                     ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "googleRemarketingFlags": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "rdp",
+                      "npa",
+                      "ltd"
+                    ],
+                    "properties": {
+                      "rdp": {
+                        "type": "string",
+                        "enum": [
+                          "on",
+                          "off",
+                          "absent",
+                          "unrecognized"
+                        ]
+                      },
+                      "npa": {
+                        "type": "string",
+                        "enum": [
+                          "on",
+                          "off",
+                          "absent",
+                          "unrecognized"
+                        ]
+                      },
+                      "ltd": {
+                        "type": "string",
+                        "enum": [
+                          "on",
+                          "off",
+                          "absent",
+                          "unrecognized"
+                        ]
+                      }
+                    }
                   },
                   {
                     "type": "null"

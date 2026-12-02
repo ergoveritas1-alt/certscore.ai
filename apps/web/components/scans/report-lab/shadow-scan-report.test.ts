@@ -308,7 +308,8 @@ test("GPC appears as a quiet snapshot signal and a dedicated evidence-index comp
   assert.doesNotMatch(source, /CA −\{report\.gpcResponse\.californiaDeductionPoints\}/);
   assert.match(source, /id="gpc-evidence"/);
   assert.match(source, /data-testid="gpc-evidence-index-card"/);
-  assert.match(gpcEvidenceCardSource, /gpcEvidenceHeaderLabel\(projection\)/);
+  assert.match(gpcEvidenceCardSource, /getGpcReportSignal\(projection\.assessment\)/);
+  assert.match(gpcEvidenceCardSource, /<GpcSignalEvidence signal=\{signal\}/);
   assert.doesNotMatch(gpcEvidenceCardSource, /gpcSummaryLabel\(projection\)/);
   assert.doesNotMatch(evidenceDirectorySource, /PrivacyChoiceOverview/);
   assert.doesNotMatch(gpcEvidenceCardSource, /<details open=/);

@@ -29,9 +29,10 @@ import { CmpDetails } from "../cmp-details";
 import { cmpDetailsExperience } from "../../../lib/scans/cmp-audit-projection";
 import { EvidenceJumpLink, ReportEvidenceHashNavigation } from "../evidence-jump-link";
 import { SiteIntegrityEvidence } from "../site-integrity-evidence";
-import { choicePathExecutionLabel } from "@certscore/contracts";
+import { choicePathExecutionLabel, GPC_REQUEST_FINDINGS, gpcRequestFindingEvidence } from "@certscore/contracts";
 import React, { Suspense } from "react";
-import { RegulatoryReviewFocus, CaliforniaPrivacyWorkpaper, CaliforniaCoverageSummary } from "../regulatory-review-focus";
+import { RegulatoryReviewFocus, CaliforniaPrivacyWorkpaper, CaliforniaCoverageSummary, CaliforniaNoticeEvidence, CaliforniaVerifiedPrivacyControls } from "../regulatory-review-focus";
+import { californiaPrivacyEvidence } from "../../../lib/scans/california-privacy-evidence";
 import { resolveReportReviewFocus, reportUrlWithFocus, reviewFocusMismatchNote } from "../../../lib/scans/report-review-focus";
 import { ReportCoverageTiming } from "../report-coverage-timing";
 import { ReportPhaseEvidence } from "../report-phase-evidence";
@@ -41,9 +42,11 @@ import { FullSiteExecutiveSummary } from "../full-site-executive-summary";
 import { ReportInventoryNavigation } from "../report-inventory-navigation";
 import { GpcActivityComparison } from "../gpc-activity-comparison";
 import { GpcObservedFacts } from "../gpc-observed-facts";
-import { QUALIFYING_GPC_COLLECTION, VISIBLE_GPC_ACKNOWLEDGMENT } from "../../../lib/scans/gpc-observed-facts";
-import { ConsentTrackingSummary, GpcInventoryContributors, GpcInventoryProvider, GpcInventoryRecap, GpcInventoryRequestTable } from "../consent-tracking-summary";
-import { buildConsentTrackingOverview, buildCrawlPageGpcTile, buildGpcTile, getBaselineFlaggedBreakdown } from "../../../lib/scans/consent-tracking-overview";
+import { QUALIFYING_GPC_COLLECTION } from "../../../lib/scans/gpc-observed-facts";
+import { getGpcReportSignal } from "../../../lib/scans/gpc-report-observations";
+import { GpcSignalEvidence } from "../gpc-report-observations";
+import { ConsentTrackingSummary, GpcInventoryContributors, GpcInventoryProvider, GpcInventoryRecap } from "../consent-tracking-summary";
+import { buildConsentTrackingOverview, buildCrawlPageGpcTile, buildGpcTile } from "../../../lib/scans/consent-tracking-overview";
 import { ReportPageEventTimeline } from "../report-page-event-timeline";
 import { isAfterAcceptForm } from "../../../lib/scans/collection-surface-table-row";
 import { SitePriorityReview } from "../site-priority-review";
@@ -86,7 +89,7 @@ import {
 } from "./industry-benchmark-data";
 import { ShadowPolicyEvidenceViewer } from "./shadow-policy-evidence-viewer";
 import { evidenceRowAnchor } from "../../../lib/scans/report-evidence-navigation";
-import { gpcCollectionRecipients, gpcCardActivity, gpcEvidenceHeaderLabel } from "./gpc-report-projection";
+import { gpcCollectionRecipients, gpcCardActivity } from "./gpc-report-projection";
 import { getConsentControlSummaryLabel } from "./timeline-report-model";
 import {
   SHADOW_PRIVACY_NOTICE_EVIDENCE,
@@ -632,9 +635,10 @@ function BenchmarkComparison({ report, compact = false }: { report: ShadowReport
   );
 }
 
-function EvidenceIndexRows({ rows, stackedTools = false, sharedEvidence = {} }: { rows: readonly ShadowEvidenceRow[]; stackedTools?: boolean; sharedEvidence?: Record<string, SharedEvidenceLink> }) {
+function EvidenceIndexRows({ rows, sharedEvidence = {} }: { rows: readonly ShadowEvidenceRow[]; sharedEvidence?: Record<string, SharedEvidenceLink> }) {
+  if (!rows.length) return null;
   return (
-    <div className="mt-5 divide-y divide-zinc-200 border-t border-zinc-200">
+    <div className="mt-3 divide-y divide-zinc-200 border-t border-zinc-200">
       {rows.map((row) => sharedEvidence[row.id] ? (
         <div id={evidenceRowAnchor(row.id)} key={row.id} data-shared-evidence-target={sharedEvidence[row.id]!.targetId} className={sharedEvidence[row.id]!.showLink === false ? "scroll-mt-6 !border-0" : "scroll-mt-6 py-2"}>
           {sharedEvidence[row.id]!.showLink !== false ? <EvidenceJumpLink targetId={sharedEvidence[row.id]!.targetId} className="text-xs">{sharedEvidence[row.id]!.label} ↓</EvidenceJumpLink> : null}
@@ -642,10 +646,14 @@ function EvidenceIndexRows({ rows, stackedTools = false, sharedEvidence = {} }: 
       ) : (
         <DetailedEvidenceFinding key={row.id} id={evidenceRowAnchor(row.id)} title={row.title} summary={row.summary} assessmentStatus={row.status}
           badge={<StatusBadge status={row.status} />} canonicalEvidenceJson={row.canonicalEvidenceJson}
-          correctionSteps={row.correctionSteps} evidenceJson={row.evidenceJson} evidenceRefs={row.evidenceRefs} stacked={stackedTools} />
+          correctionSteps={row.correctionSteps} evidenceJson={row.evidenceJson} evidenceRefs={row.evidenceRefs} />
       ))}
     </div>
   );
+}
+
+function EvidenceCoverageNote({ children }: { children: ReactNode }) {
+  return <div className="mt-3 space-y-1 rounded-md bg-slate-50 px-3 py-2 text-xs leading-5 text-slate-700">{children}</div>;
 }
 
 function FindingsList({ dense = false, priority = false, report }: { dense?: boolean; priority?: boolean; report: ShadowReportData }) {
@@ -1283,7 +1291,7 @@ function TimelineVariant({ report, phaseInventories, allowRestrictedScanOptions,
     </Suspense> : <ReportPhaseEvidence report={report} initialFallback={<RuntimeInventoryTable report={report} heading="Services & Resources" />} />}
     <CollectionSurfacesTable afterAcceptLimited={report.afterAcceptFormsLimited} rows={report.collectionTableRows ?? []} loading={false} pagesWithoutInventory={report.collectionCoverage?.pagesWithoutInventory ?? 1} limitedPages={report.collectionCoverage?.limitedPages ?? 0} />
     <FormDestinationEvidence projection={report.formDestinations} warning={report.formDestinationWarning} />
-    <EvidenceDirectory compact report={report} />
+    <EvidenceDirectory compact report={report} hasResourceInventory={Boolean(phaseInventories || report.resourceInventory || report.inventory.length)} />
   </div></ReportInventoryNavigation>;
 }
 
@@ -1475,67 +1483,82 @@ function MinimalVariant({ report }: { report: ShadowReportData }) {
 
 export function GpcEvidenceIndexCard({ projection, california = false, requestDetails }: { requestDetails?: ShadowReportData["adTechDetails"]; projection: GpcResponseReportProjection; california?: boolean }) {
   if(!reportSectionInFocus("gpc",california?"ccpa_cpra":"gdpr_eprivacy"))return null;
-  const activity = gpcCardActivity(projection);
+  const activity = gpcCardActivity(projection, false);
   const recipients = gpcCollectionRecipients(projection);
   const scoredRisk = california && projection.californiaDeductionPoints > 0;
-  const siteFacts = projection.observedFacts.filter(row =>
-    row.label.startsWith("Site-recorded") || row.label === "GPC signal");
-  const collectionFallback = projection.activityComparison && !projection.activityComparison.collectionComparison
-    ? "Not assessed · Matched collection proof unavailable"
-    : "Not assessed from this capture";
-  const outcomeFacts = projection.assessment.contractVersion === "certscore.gpc-response-assessment.v3"
-    ? [
-      { label: VISIBLE_GPC_ACKNOWLEDGMENT, value: "Not assessed from this capture" },
-      { label: QUALIFYING_GPC_COLLECTION, value: collectionFallback },
-    ].map(fallback => projection.observedFacts.find(row => row.label === fallback.label) ?? fallback)
-    : [];
-  const hasVisitInventory = projection.assessment.contractVersion !== "certscore.gpc-response-assessment.v1" &&
-    (projection.assessment.comparison.deltas.cookies.gpcCount > 0 || projection.assessment.comparison.deltas.trackers.gpcCount > 0);
-  const adverse = projection.guidance?.items.filter(item => item.kind === "adverse") ?? [];
+  const signal = getGpcReportSignal(projection.assessment);
+  const observation = projection.assessment.contractVersion === "certscore.gpc-response-assessment.v3" ? projection.assessment.observation : undefined;
+  const findings = observation?.requests.requestLevelProof ? gpcRequestFindingEvidence(observation) : undefined;
+  const supportedChecks = (Object.keys(GPC_REQUEST_FINDINGS) as Array<keyof typeof GPC_REQUEST_FINDINGS>)
+    .map(id => ({ title: GPC_REQUEST_FINDINGS[id], count: findings?.[id].length ?? 0 }))
+    .filter(check => check.count > 0);
+  const requests = observation?.requests;
+  const matchedRequests = signal ? requests?.requestLevelProof?.rows.filter(row => row.sourceMatches.length > 0) ?? [] : [];
+  const requestRecipients = new Map([
+    ...(requests?.collectionReview?.rows.map(row => [row.evidenceId, row.label] as const) ?? []),
+    ...(requests?.advertisingCollectionRecipients?.rows.map(row => [row.evidenceId, row.label] as const) ?? []),
+  ]);
+  const outcomeFacts = projection.observedFacts.filter(row => row.label === QUALIFYING_GPC_COLLECTION && row.value.startsWith("Observed with GPC"));
   const evidenceJson = projection.assessment.comparison.comparable
     ? { assessment: projection.assessment, evidenceRefs: projection.evidenceRefs }
     : { observedFacts: projection.observedFacts, evidenceRefs: projection.evidenceRefs };
   return (
     <details className="group/gpc border-b border-r border-zinc-200 p-5" id="gpc-evidence" data-testid="gpc-evidence-index-card">
       <EvidenceSectionHeader title={EVIDENCE_SECTION_TITLES.gpc}
-        recap={<GpcInventoryRecap fallback={scoredRisk ? "Risk observed" : gpcEvidenceHeaderLabel(projection)} />}
-        badge={<EvidenceHeaderStatus rows={scoredRisk ? [{status: "Partial concern"}] : projection.assessment.status === "indeterminate" && !projection.activityComparison ? [{status: "Limited"}] : []} />} />
+        recap={<GpcInventoryRecap fallback={signal ? null : scoredRisk ? "Risk observed" : projection.activityComparison ? "Matched visits" : "Observed activity"} />}
+        badge={scoredRisk ? <EvidenceHeaderStatus rows={[{status: "Partial concern"}]} /> : undefined} />
       <div className="mt-4 space-y-3 text-xs leading-5 text-zinc-600">
+        {signal && <GpcSignalEvidence signal={signal} />}
+        {(supportedChecks.length > 0 || matchedRequests.length > 0) && <details className="rounded-md border border-zinc-200 px-3 py-2">
+          <summary className="cursor-pointer font-medium text-zinc-900">Request-level observations</summary>
+          {supportedChecks.length > 0 && <dl className="mt-2 space-y-1">
+            {supportedChecks.map(({ title, count }) => <div key={title} className="flex flex-wrap justify-between gap-x-3">
+              <dt>{title}</dt><dd className="font-semibold text-zinc-900">{count} observed</dd>
+            </div>)}
+          </dl>}
+          {matchedRequests.length > 0 && <div className="mt-2">
+            <p className="font-medium text-zinc-900">Identifier matches on GPC requests</p>
+            <ul className="space-y-1">
+              {matchedRequests.map(row => <li key={row.evidenceId}>
+                {requestRecipients.get(row.evidenceId) && <>{requestRecipients.get(row.evidenceId)} · </>}
+                <code>{row.evidenceId}</code> · HTTP {row.httpStatus} · {formatReportSeconds(row.observedAtMs)} after GPC visit start
+                <ul className="pl-3">
+                  {row.sourceMatches.map(match => <li key={`${match.evidenceId}:${match.cookie}:${match.via}:${match.kind}`}>
+                    {match.cookie ?? "Identifier"}{match.kind === "reddit_cookie_component" ? " component" : ""} matched in the {match.via} · source <code className="break-all">{match.evidenceId}</code>
+                  </li>)}
+                </ul>
+              </li>)}
+            </ul>
+          </div>}
+        </details>}
         <GpcObservedFacts facts={outcomeFacts} />
-        <AdTechRequestDetails rows={requestDetails} />
-        {projection.activityComparison ? <GpcActivityComparison comparison={projection.activityComparison}
-          requestTable={<GpcInventoryRequestTable comparison={projection.activityComparison} />}>
-          <GpcInventoryContributors />
-        </GpcActivityComparison> : <>
-          <p>Matched request comparison unavailable.</p>
-          <GpcInventoryContributors />
-        </>}
-        {hasVisitInventory || activity || recipients.length ? <section className="space-y-2" aria-label="GPC visit evidence">
-          <h4 className="text-sm font-semibold text-zinc-900">Across the GPC visit</h4>
-          {hasVisitInventory ? <GpcVisitInventory assessment={projection.assessment} /> : null}
-          {recipients.length ? <ul className="space-y-1">{recipients.map(recipient => <li key={recipient.entityId}>
-            <strong>{recipient.label}</strong> · {recipient.count} advertising collection request{recipient.count === 1 ? "" : "s"}
-            {recipient.firstMs !== undefined ? ` · ${formatReportSecondsRange(recipient.firstMs, recipient.lastMs ?? recipient.firstMs)} after GPC visit start` : ""}
-            {recipient.identifiedCount > 0 ? <span className="block">{recipient.identifiedCount} identified advertising, audience or synchronization request{recipient.identifiedCount === 1 ? "" : "s"} with GPC enabled</span> : null}
+        <AdTechRequestDetails rows={signal ? requestDetails?.filter(row => row.kind !== "gpc_signal") : requestDetails} />
+        <GpcActivityComparison comparison={projection.activityComparison} verifiedOnly />
+        <section className="space-y-2 empty:hidden" aria-label="GPC visit evidence">
+          {recipients.length ? <ul className="space-y-1" aria-label="Advertising collection recipients">{recipients.map(recipient => <li key={recipient.entityId} className="flex items-start gap-1.5">
+            <VendorBrandLogo label={recipient.label} bundledOnly className="mt-0.5 !h-4 !w-4" />
+            <div className="min-w-0"><strong>{recipient.label}</strong> · {recipient.count} advertising collection request{recipient.count === 1 ? "" : "s"}
+              {recipient.firstMs !== undefined ? ` · ${formatReportSecondsRange(recipient.firstMs, recipient.lastMs ?? recipient.firstMs)} after GPC visit start` : ""}
+              {recipient.identifiedCount > 0 ? <span className="block">{recipient.identifiedCount} identified advertising, audience or synchronization request{recipient.identifiedCount === 1 ? "" : "s"} with GPC enabled</span> : null}
+            </div>
           </li>)}</ul> : null}
-          {activity ? <details><summary className="cursor-pointer">Visit-wide request sample</summary><p className="mt-1">{activity}</p></details> : null}
-        </section> : null}
-        {adverse.map(item => <p key={item.code} className="font-medium text-zinc-900">{item.observation}</p>)}
-        <details className="border-t border-zinc-200 pt-2">
-          <summary className="cursor-pointer font-medium">Signal and site-recorded settings</summary>
-          <div className="mt-2 space-y-3">
-            {siteFacts.map(row => <p key={row.label}><strong>{row.label}</strong> · {row.value}</p>)}
-            <GpcProductEvidence comparison={projection.cmpStateComparison} guidance={projection.guidance} />
-            <EvidenceTools evidenceJson={evidenceJson} evidenceRefs={projection.evidenceRefs} correctionSteps={[]} />
-          </div>
-        </details>
+          <GpcInventoryContributors />
+          <GpcVisitInventory assessment={projection.assessment} />
+          {activity ? <details className="rounded-md border border-zinc-200 px-3 py-2">
+            <summary className="cursor-pointer text-zinc-800">Request sample</summary>
+            <p className="mt-2">{activity}</p>
+          </details> : null}
+        </section>
+        {projection.cmpStateComparison && <GpcProductEvidence comparison={projection.cmpStateComparison} observationsOnly />}
+        <EvidenceTools evidenceJson={evidenceJson} evidenceRefs={projection.evidenceRefs} correctionSteps={[]} />
       </div>
     </details>
   );
 }
 
-export function EvidenceDirectory({ report, compact = false, additionalEvidence }: { report: ShadowReportData; compact?: boolean; additionalEvidence?: ReactNode }) {
+export function EvidenceDirectory({ report, compact = false, additionalEvidence, hasResourceInventory = false }: { report: ShadowReportData; compact?: boolean; additionalEvidence?: ReactNode; hasResourceInventory?: boolean }) {
   report = scopeReportPresentation(report);
+  const focus = report.reviewFocus ?? resolveReportReviewFocus(undefined, report.scan.originCode);
   const technology = describeSiteTechnology(report.siteMetadata?.observation);
   const metadataFields = [
     ["Platform", technology.platform],
@@ -1545,10 +1568,22 @@ export function EvidenceDirectory({ report, compact = false, additionalEvidence 
     ["Page title", report.siteMetadata?.observation.title],
   ].filter(([, value]) => value && !/^(unknown|not identified|not captured|not determined)$/i.test(value.trim()));
   const { cookieRows, policyRows, consentRows, consentLinks, cmpLinks } = detailedEvidenceLayout(report);
+  const trackingRows = [...report.trackingExternalRows, ...report.preConsentRuntimeRows];
   const controlCount = Object.values(report.controls).filter(status => status === "Observed").length;
+  const privacy = focus === "ccpa_cpra" ? californiaPrivacyEvidence(report.privacyAuditEvidence, report.scan.id) : null;
+  const verifiedPrivacyControls = privacy?.evidence?.controls ?? [];
+  const notices = privacy?.evidence?.notices ?? [];
+  const rightsAssessment = privacy ? report.californiaScore?.rightsAssessment : undefined;
+  const hasRightsWording = rightsAssessment?.topics.some(topic => topic.status === "disclosed" && topic.passages.length);
+  const controlRecap = report.consentControlsAvailable !== false ? `${controlCount} of 3 consent controls observed` : "Consent control evidence unavailable";
+  const policyRecap = [policyRows.length ? evidenceSectionRecap(policyRows) : null,
+    notices.length ? `${notices.length} ${notices.length === 1 ? "notice" : "notices"} retained` : null].filter(Boolean).join(" · ") ||
+    (hasRightsWording ? "Rights wording retained" : evidenceSectionRecap(policyRows));
+  const sameSiteMeasurement = report.adTechDetails?.filter(row => row.kind === "same_site_measurement");
+  const inventoryLink = hasResourceInventory ? <EvidenceJumpLink targetId="report-resource-inventory">View Services &amp; Resources</EvidenceJumpLink> : null;
   const policyUrls = report.verifiedPolicyDocumentUrls ?? [...new Set(policyRows.flatMap(row => row.policyEvidence?.sourceUrl ? [row.policyEvidence.sourceUrl] : []))];
-  const policyEvidence = (
-    <div className="mt-5 divide-y divide-zinc-200 border-t border-zinc-200">
+  const policyEvidence = policyRows.length ? (
+    <div className="mt-3 divide-y divide-zinc-200 border-t border-zinc-200">
       {policyRows.map((row) => (
         <DetailedEvidenceFinding key={row.id} id={evidenceRowAnchor(row.id)} title={row.title}
           summary={policyFindingSummary({ ...row, hasSupportingEvidence: Boolean(row.policyEvidence?.sections.length) })} assessmentStatus={row.status}
@@ -1559,7 +1594,7 @@ export function EvidenceDirectory({ report, compact = false, additionalEvidence 
           evidenceJson={row.evidenceJson} evidenceRefs={row.evidenceRefs} />
       ))}
     </div>
-  );
+  ) : !notices.length && !hasRightsWording ? <EvidenceCoverageNote>Detailed policy and disclosure checks are unavailable for this visit.</EvidenceCoverageNote> : null;
   return (
     <section className={`scroll-mt-6 border-t border-zinc-200 bg-white [&_:target]:scroll-mt-6 [&_[data-evidence-target]]:scroll-mt-6 ${compact ? "[&_.p-5]:!px-3 [&_.p-5]:!py-2 [&_.mt-5]:!mt-2.5 [&_.py-3]:!py-1.5 [&_h3]:!text-sm [&_summary]:min-h-8" : ""}`} id="evidence">
       <div className={compact ? "py-4" : "mx-auto max-w-[90rem] px-5 py-8 lg:px-10 lg:py-10"}>
@@ -1585,9 +1620,11 @@ export function EvidenceDirectory({ report, compact = false, additionalEvidence 
               evidenceRows={[...report.consentRows, ...report.gdprTransparencyRows, ...report.preConsentRuntimeRows, ...report.trackingExternalRows]} />
             <details id="consent-review-evidence" className="group/consent border-b border-r border-zinc-200 p-5">
               <EvidenceSectionHeader title={EVIDENCE_SECTION_TITLES.consent}
-                recap={report.consentControlsAvailable !== false ? `${controlCount} of 3 controls observed` : "Control evidence unavailable"}
+                recap={verifiedPrivacyControls.length ? `${controlRecap} · ${verifiedPrivacyControls.length} verified privacy ${verifiedPrivacyControls.length === 1 ? "control" : "controls"}` : controlRecap}
                 badge={<EvidenceHeaderStatus rows={consentRows.filter(row => row.id !== "reject_all_path_availability")} />} />
-              {report.consentControlsAvailable !== false ? <div id="consent-choice-controls" className="mt-5 scroll-mt-6"><p className="mb-2 text-xs font-semibold text-zinc-600">Consent choices</p><ControlStatusGrid report={report} /></div> : null}
+              {report.consentControlsAvailable !== false ? <div id="consent-choice-controls" className="mt-3 scroll-mt-6"><ControlStatusGrid compact report={report} /></div> :
+                !consentRows.length && !report.acceptPath && !report.rejectPath ? <EvidenceCoverageNote>Consent control evidence is unavailable for this visit.</EvidenceCoverageNote> : null}
+              <CaliforniaVerifiedPrivacyControls controls={verifiedPrivacyControls} />
               {report.acceptPath || report.rejectPath ? (
                 <div className="mt-5 grid gap-3 sm:grid-cols-2">
                   {report.acceptPath ? <CompactAcceptPathCard projection={report.acceptPath} /> : null}
@@ -1597,40 +1634,36 @@ export function EvidenceDirectory({ report, compact = false, additionalEvidence 
               ) : null}
               <EvidenceIndexRows rows={consentRows} sharedEvidence={consentLinks} />
             </details>
-            {compact && report.fullSite ? <SitewideEvidenceCard group="tracking"><AdTechRequestDetails rows={report.adTechDetails?.filter(row => row.kind === "same_site_measurement")} /><EvidenceIndexRows rows={report.trackingExternalRows} /></SitewideEvidenceCard> : <details className="group/tracking border-b border-r border-zinc-200 p-5">
-              <EvidenceSectionHeader title={EVIDENCE_SECTION_TITLES.tracking} recap={evidenceSectionRecap(report.trackingExternalRows)} badge={<EvidenceHeaderStatus rows={report.trackingExternalRows} />} />
-              <AdTechRequestDetails rows={report.adTechDetails?.filter(row => row.kind === "same_site_measurement")} />
-              <EvidenceIndexRows rows={report.trackingExternalRows} />
+            {compact && report.fullSite ? <SitewideEvidenceCard /> : <details className="group/tracking border-b border-r border-zinc-200 p-5">
+              <EvidenceSectionHeader title={EVIDENCE_SECTION_TITLES.tracking} recap={evidenceSectionRecap(trackingRows)} badge={<EvidenceHeaderStatus rows={trackingRows} />} />
+              <AdTechRequestDetails rows={sameSiteMeasurement} />
+              <EvidenceIndexRows rows={trackingRows} />
+              {!trackingRows.length && !sameSiteMeasurement?.length ? <EvidenceCoverageNote>
+                <p>Detailed tracking, embed, and browser storage checks are unavailable for this visit.</p>{inventoryLink}
+              </EvidenceCoverageNote> : null}
             </details>}
-            <details id={(report.reviewFocus ?? resolveReportReviewFocus(undefined, report.scan.originCode)) === "gdpr_eprivacy" ? "gdpr-eprivacy-evidence" : undefined} className="group/policy border-b border-r border-zinc-200 p-5">
-              <EvidenceSectionHeader title={EVIDENCE_SECTION_TITLES.policy} recap={evidenceSectionRecap(policyRows)} badge={<EvidenceHeaderStatus rows={policyRows} />} />
-              {(report.reviewFocus ?? resolveReportReviewFocus(undefined, report.scan.originCode)) === "gdpr_eprivacy" ? <GdprEprivacyReview rows={policyRows} policyUrls={policyUrls}>{policyEvidence}</GdprEprivacyReview> : policyEvidence}
+            <details id={focus === "gdpr_eprivacy" ? "gdpr-eprivacy-evidence" : undefined} className="group/policy border-b border-r border-zinc-200 p-5">
+              <EvidenceSectionHeader title={EVIDENCE_SECTION_TITLES.policy} recap={policyRecap} badge={<EvidenceHeaderStatus rows={policyRows} />} />
+              {privacy ? <>
+                <CaliforniaNoticeEvidence notices={notices} rightsAssessment={rightsAssessment} />
+                {policyEvidence}
+                <CaliforniaPrivacyWorkpaper privacy={privacy} scanId={report.scan.id} assessment={report.californiaPrivacyReview}
+                  homepage={Boolean(report.fullSite)} gpcAvailable={Boolean(report.gpcResponse)}
+                  coverage={report.californiaScore?.reviewCoverage} rightsAssessment={rightsAssessment}
+                  collectionNoticeAssessment={report.californiaScore?.collectionNoticeAssessment} saleSharingAssessment={report.californiaScore?.saleSharingAssessment} />
+              </> : <GdprEprivacyReview rows={policyRows} policyUrls={policyUrls}>{policyEvidence}</GdprEprivacyReview>}
             </details>
 
             {report.accessibilityAudit ? <AccessibilityEvidence audit={report.accessibilityAudit} observation={report.accessibilityEvidence} /> : null}
             {!compact ? <details aria-label="Site metadata" className="group/metadata border-b border-r border-zinc-200 p-5">
               <EvidenceSectionHeader title="Page information" recap={`${metadataFields.length} details`} />
-              <dl className="mt-5 grid grid-cols-2 gap-x-4 gap-y-3 border-t border-zinc-200 pt-4 text-sm">
-                {metadataFields.map(([label, value]) => <div key={label}><dt className="text-xs text-zinc-500">{label}</dt><dd className="mt-0.5 break-words font-medium">{value}</dd></div>)}
-              </dl>
+              {metadataFields.length ? <dl className="mt-3 grid gap-2 min-[360px]:grid-cols-2">
+                {metadataFields.map(([label, value]) => <div key={label} className="min-w-0 rounded-md bg-slate-50 px-3 py-2"><dt className="text-xs text-slate-600">{label}</dt><dd className="mt-0.5 break-words text-sm font-medium">{value}</dd></div>)}
+              </dl> : <EvidenceCoverageNote>Page details are unavailable for this visit.</EvidenceCoverageNote>}
             </details> : null}
-            {compact && report.fullSite ? <SitewideEvidenceCard group="runtime"><EvidenceIndexRows rows={report.preConsentRuntimeRows} stackedTools /></SitewideEvidenceCard> : <details className="group/runtime border-b border-r border-zinc-200 p-5">
-              <EvidenceSectionHeader title={EVIDENCE_SECTION_TITLES.runtime} recap={evidenceSectionRecap(report.preConsentRuntimeRows)} badge={<EvidenceHeaderStatus rows={report.preConsentRuntimeRows} />} />
-              <EvidenceIndexRows rows={report.preConsentRuntimeRows} stackedTools />
-            </details>}
-            {(report.reviewFocus ?? resolveReportReviewFocus(undefined, report.scan.originCode)) === "ccpa_cpra" ? <CaliforniaPrivacyWorkpaper evidence={report.privacyAuditEvidence} focus="ccpa_cpra" scanId={report.scan.id}
-              assessment={report.californiaPrivacyReview} homepage={Boolean(report.fullSite)} gpcAvailable={Boolean(report.gpcResponse)}
-              coverage={report.californiaScore?.reviewCoverage} rightsAssessment={report.californiaScore?.rightsAssessment}
-              collectionNoticeAssessment={report.californiaScore?.collectionNoticeAssessment} saleSharingAssessment={report.californiaScore?.saleSharingAssessment} /> : null}
             <details className="group/transport border-b border-r border-zinc-200 p-5">
               <EvidenceSectionHeader title={EVIDENCE_SECTION_TITLES.transport} recap={evidenceSectionRecap(report.transportRows)} badge={<EvidenceHeaderStatus rows={report.transportRows} />} />
-              <div className="mt-5 divide-y divide-zinc-200 border-t border-zinc-200">
-                {report.transportRows.map((row) => (
-                  <DetailedEvidenceFinding key={row.id} id={evidenceRowAnchor(row.id)} title={row.title} summary={row.summary} assessmentStatus={row.status}
-                    badge={<StatusBadge status={row.status} />} canonicalEvidenceJson={row.canonicalEvidenceJson}
-                    correctionSteps={row.correctionSteps} evidenceJson={row.evidenceJson} evidenceRefs={row.evidenceRefs} />
-                ))}
-              </div>
+              {report.transportRows.length ? <EvidenceIndexRows rows={report.transportRows} /> : <EvidenceCoverageNote>Connection security checks are unavailable for this visit.</EvidenceCoverageNote>}
             </details>
             {!compact && report.metrics.forms > 0 ? (
               <details className="group/collection border-b border-r border-zinc-200 p-5">
@@ -1675,7 +1708,8 @@ export function EvidenceDirectory({ report, compact = false, additionalEvidence 
                 </div>
               </details>
             ) : null}
-            {GPC_CUSTOMER_RESULTS_ENABLED && reportSectionInFocus("gpc", report.reviewFocus ?? resolveReportReviewFocus(undefined, report.scan.originCode)) && (report.gpcResponse ? <GpcEvidenceIndexCard projection={report.gpcResponse} requestDetails={report.adTechDetails?.filter(row => row.phase === "gpc_visit")} california /> : <details id="gpc-evidence" className="group/gpc border-b border-r border-zinc-200 p-5"><EvidenceSectionHeader title={EVIDENCE_SECTION_TITLES.gpc} recap="Evidence unavailable" badge={<EvidenceHeaderStatus rows={[{status: "Limited"}]} />} /><p className="mt-4 text-sm text-zinc-600">No verified GPC assessment is available in this report. Response remains unknown.</p></details>)}
+            {GPC_CUSTOMER_RESULTS_ENABLED && reportSectionInFocus("gpc", report.reviewFocus ?? resolveReportReviewFocus(undefined, report.scan.originCode)) && report.gpcResponse &&
+              <GpcEvidenceIndexCard projection={report.gpcResponse} requestDetails={report.adTechDetails?.filter(row => row.phase === "gpc_visit")} california />}
             <CmsSecurityEvidence projection={report.cmsSecurity} />
           </EvidenceColumns>
         </div>
@@ -1763,8 +1797,7 @@ export function ShadowScanReport({
   const body = report.resultDisposition !== "no_go" && report.fullSite ? <FullSiteWorkspace homepageOptOut={focus === "ccpa_cpra" ? buildConsentTrackingOverview(report, focus).find(tile => tile.id === "opt-out") : undefined} californiaAssessment={report.californiaPrivacyReview} californiaScore={report.californiaScore} reviewFocus={focus} afterAcceptForms={report.collectionTableRows?.filter(isAfterAcceptForm)} afterAcceptFormsLimited={report.afterAcceptFormsLimited} formDestinationEvidence={<FormDestinationEvidence projection={report.formDestinations} warning={report.formDestinationWarning} />} homepageRuntimeCards={report.executiveRuntimeCards} executiveActions={<ShadowReportShareMenu key="report-actions" fullSite reportUrl={report.scan.reportUrl ?? SHADOW_REPORT_SOURCE_URL} scanId={report.scan.id} siteLabel={report.scan.host} />} homepageTimeline={<ReportPageEventTimeline key="homepage-timeline" events={report.timeline} accept={report.actionTimelines?.accept} reject={report.actionTimelines?.reject} gpc={report.gpcTimeline} />} executiveSnapshot={<SignalSnapshot key="homepage-snapshot" siteOverview report={report} />} evidenceDirectory={<EvidenceDirectory compact report={report} />} homepageVerdict={report.verdict} homepageHighlightLinks={report.assessmentHighlightLinks} homepageHighlightExpansion={report.assessmentHighlightExpansion} initialNotice={fullSiteNotice} scanId={report.scan.id} requested={report.fullSite} homepageGraph={report.runtimeEvidenceGraph} homepageFindings={report.findings} homepageUrl={report.scan.url} siteMetadata={report.siteMetadata} identity={<ReportIdentity compact enhancedActions workspaceIdentity report={report} />} identityWithoutSharing={<ReportIdentity compact enhancedActions workspaceIdentity hideShare report={report} />} scanNext={<ReportScanNext allowRestrictedScanOptions={allowRestrictedScanOptions} defaultScanFrom={defaultScanFrom} mode={mode} report={report} />}>{homepageContent}</FullSiteWorkspace> : homepageContent;
 
   const reportContent = focus === "ccpa_cpra" && report.resultDisposition !== "no_go" && report.gpcResponse
-    ? <GpcInventoryProvider summaryTile={crawlPage ? buildCrawlPageGpcTile(report.gpcResponse.assessment) : undefined} tile={buildGpcTile(report)}
-        baselineBreakdown={getBaselineFlaggedBreakdown(report)}>{body}</GpcInventoryProvider> : body;
+    ? <GpcInventoryProvider summaryTile={crawlPage ? buildCrawlPageGpcTile(report.gpcResponse.assessment) : undefined} tile={buildGpcTile(report)}>{body}</GpcInventoryProvider> : body;
 
   const completionEvent = !crawlPage && report.resultDisposition !== "no_go" && !report.fullSite
     ? <ScanCompletedEvent scanId={report.scan.id} scanSource={mode === "authenticated" ? "dashboard" : "homepage"} domain={report.scan.host} /> : null;

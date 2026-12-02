@@ -187,6 +187,35 @@ export const gpcBoundedObservationOpenApi = {
         "incomplete"
       ]
     },
+    "passiveCmpIdentity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "provider",
+        "source",
+        "observedAtMs"
+      ],
+      "properties": {
+        "provider": {
+          "type": "string",
+          "enum": [
+            "OneTrust",
+            "Sourcepoint"
+          ]
+        },
+        "source": {
+          "type": "string",
+          "enum": [
+            "gpp_registered_cmp_id",
+            "cmp_script_request"
+          ]
+        },
+        "observedAtMs": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
     "cmpEventReadback": {
       "type": "object",
       "additionalProperties": false,
@@ -380,6 +409,10 @@ export const gpcBoundedObservationOpenApi = {
           "type": "integer",
           "minimum": 0
         },
+        "withGpcHeaderCount": {
+          "type": "integer",
+          "minimum": 0
+        },
         "blockedBeforeTransmissionCount": {
           "type": "integer",
           "minimum": 0
@@ -428,6 +461,571 @@ export const gpcBoundedObservationOpenApi = {
           "type": "integer",
           "minimum": 0
         },
+        "requestLevelProof": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "contractVersion",
+            "scoreEffect",
+            "rows"
+          ],
+          "properties": {
+            "contractVersion": {
+              "const": "gpc_request_level_proof.v1",
+              "type": "string"
+            },
+            "scoreEffect": {
+              "const": "none",
+              "type": "string"
+            },
+            "identitySyncs": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "fromEvidenceId",
+                  "toEvidenceId",
+                  "match"
+                ],
+                "properties": {
+                  "fromEvidenceId": {
+                    "type": "string",
+                    "pattern": "^net_\\d+$"
+                  },
+                  "toEvidenceId": {
+                    "type": "string",
+                    "pattern": "^net_\\d+$"
+                  },
+                  "match": {
+                    "const": "same_query_identifier",
+                    "type": "string"
+                  }
+                }
+              },
+              "maxItems": 32
+            },
+            "rows": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "evidenceId",
+                  "responseEvidenceId",
+                  "entityId",
+                  "secGpc",
+                  "observedAtMs",
+                  "responseAtMs",
+                  "httpStatus",
+                  "basis",
+                  "processing",
+                  "sourceMatches"
+                ],
+                "properties": {
+                  "evidenceId": {
+                    "type": "string",
+                    "pattern": "^net_\\d+$"
+                  },
+                  "responseEvidenceId": {
+                    "type": "string",
+                    "pattern": "^resp_\\d+$"
+                  },
+                  "sharedRequestId": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{32}$"
+                  },
+                  "entityId": {
+                    "type": "string",
+                    "pattern": "^ent_[a-f0-9]{12}$"
+                  },
+                  "secGpc": {
+                    "const": "1",
+                    "type": "string"
+                  },
+                  "observedAtMs": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "responseAtMs": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "httpStatus": {
+                    "type": "integer",
+                    "minimum": 200,
+                    "maximum": 399
+                  },
+                  "basis": {
+                    "type": "string",
+                    "enum": [
+                      "endpoint_or_identity_unresolved",
+                      "google_advertising_feature_identifier",
+                      "google_cookie_matching",
+                      "google_remarketing_audience",
+                      "google_advertising_conversion_identifier",
+                      "linkedin_hashed_email",
+                      "meta_advanced_matching_identifier",
+                      "linkedin_ads_identifier",
+                      "meta_pixel_identifier",
+                      "tiktok_pixel_identifier",
+                      "pinterest_tag_identifier",
+                      "snap_pixel_identifier",
+                      "reddit_pixel_identifier",
+                      "microsoft_uet_identifier",
+                      "adobe_identity_mapping",
+                      "criteo_first_party_identity",
+                      "amazon_identity_sync",
+                      "pubmatic_cookie_sync",
+                      "trade_desk_identity_mapping",
+                      "lotame_profile_mapping",
+                      "openx_identity_resolution",
+                      "index_exchange_bid_user_identifier",
+                      "magnite_exchange_bid_user_identifier",
+                      "magnite_bid_user_identifier",
+                      "owner_property_sale",
+                      "owner_property_sharing",
+                      "owner_property_audience"
+                    ]
+                  },
+                  "processing": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "signals",
+                      "headers",
+                      "body"
+                    ],
+                    "properties": {
+                      "gppStatus": {
+                        "type": "string",
+                        "enum": [
+                          "not_present",
+                          "decoded",
+                          "invalid",
+                          "unsupported",
+                          "limited"
+                        ]
+                      },
+                      "signals": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "google_rdp",
+                            "google_npa",
+                            "google_limited_ads",
+                            "meta_ldu",
+                            "us_privacy_sale_opt_out",
+                            "gpp_unresolved",
+                            "privacy_signal_invalid",
+                            "gpp_opt_out",
+                            "gpp_service_provider",
+                            "privacy_signal_conflict"
+                          ]
+                        },
+                        "maxItems": 10
+                      },
+                      "headers": {
+                        "type": "string",
+                        "enum": [
+                          "complete",
+                          "unavailable",
+                          "limited",
+                          "not_inspected"
+                        ]
+                      },
+                      "body": {
+                        "type": "string",
+                        "enum": [
+                          "complete",
+                          "absent",
+                          "unavailable",
+                          "limited",
+                          "unsupported",
+                          "not_inspected"
+                        ]
+                      },
+                      "vendor": {
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "kind",
+                              "coverage",
+                              "dpm",
+                              "dpcc",
+                              "dprc"
+                            ],
+                            "properties": {
+                              "kind": {
+                                "const": "reddit_pixel",
+                                "type": "string"
+                              },
+                              "coverage": {
+                                "type": "string",
+                                "enum": [
+                                  "complete",
+                                  "body_unavailable",
+                                  "unsupported_body",
+                                  "limited",
+                                  "invalid_query"
+                                ]
+                              },
+                              "dpm": {
+                                "type": "string",
+                                "enum": [
+                                  "ldu",
+                                  "absent",
+                                  "duplicate",
+                                  "unknown",
+                                  "unrecognized"
+                                ]
+                              },
+                              "dpcc": {
+                                "type": "string",
+                                "enum": [
+                                  "US",
+                                  "other",
+                                  "absent",
+                                  "duplicate",
+                                  "unknown",
+                                  "unrecognized"
+                                ]
+                              },
+                              "dprc": {
+                                "type": "string",
+                                "enum": [
+                                  "CA",
+                                  "other",
+                                  "absent",
+                                  "duplicate",
+                                  "unknown",
+                                  "unrecognized"
+                                ]
+                              }
+                            }
+                          },
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "kind",
+                              "query"
+                            ],
+                            "properties": {
+                              "kind": {
+                                "const": "microsoft_uet",
+                                "type": "string"
+                              },
+                              "query": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "required": [
+                                      "adStorage",
+                                      "eventType",
+                                      "clickId"
+                                    ],
+                                    "properties": {
+                                      "adStorage": {
+                                        "type": "string",
+                                        "enum": [
+                                          "granted",
+                                          "denied",
+                                          "absent",
+                                          "unrecognized"
+                                        ]
+                                      },
+                                      "eventType": {
+                                        "type": "string",
+                                        "enum": [
+                                          "page_load",
+                                          "custom",
+                                          "absent",
+                                          "unrecognized"
+                                        ]
+                                      },
+                                      "clickId": {
+                                        "type": "string",
+                                        "enum": [
+                                          "present",
+                                          "absent",
+                                          "unrecognized"
+                                        ]
+                                      }
+                                    }
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            }
+                          },
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "kind",
+                              "query"
+                            ],
+                            "properties": {
+                              "kind": {
+                                "const": "google_remarketing",
+                                "type": "string"
+                              },
+                              "query": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "required": [
+                                      "rdp",
+                                      "npa",
+                                      "ltd"
+                                    ],
+                                    "properties": {
+                                      "rdp": {
+                                        "type": "string",
+                                        "enum": [
+                                          "on",
+                                          "off",
+                                          "absent",
+                                          "unrecognized"
+                                        ]
+                                      },
+                                      "npa": {
+                                        "type": "string",
+                                        "enum": [
+                                          "on",
+                                          "off",
+                                          "absent",
+                                          "unrecognized"
+                                        ]
+                                      },
+                                      "ltd": {
+                                        "type": "string",
+                                        "enum": [
+                                          "on",
+                                          "off",
+                                          "absent",
+                                          "unrecognized"
+                                        ]
+                                      }
+                                    }
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            }
+                          },
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "kind",
+                              "coverage",
+                              "ldu"
+                            ],
+                            "properties": {
+                              "kind": {
+                                "const": "meta_pixel",
+                                "type": "string"
+                              },
+                              "coverage": {
+                                "type": "string",
+                                "enum": [
+                                  "inspected",
+                                  "unsupported_body",
+                                  "unavailable",
+                                  "truncated"
+                                ]
+                              },
+                              "ldu": {
+                                "type": "string",
+                                "enum": [
+                                  "declared",
+                                  "explicit_empty",
+                                  "absent",
+                                  "unknown"
+                                ]
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "cmpRequestStartMs": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "priorGpp": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "sampleAtMs",
+                      "source",
+                      "gpc",
+                      "sale",
+                      "sharing"
+                    ],
+                    "properties": {
+                      "sampleAtMs": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "source": {
+                        "type": "string",
+                        "enum": [
+                          "ping",
+                          "listener"
+                        ]
+                      },
+                      "sectionId": {
+                        "anyOf": [
+                          {
+                            "const": 7,
+                            "type": "number"
+                          },
+                          {
+                            "const": 8,
+                            "type": "number"
+                          }
+                        ]
+                      },
+                      "gpc": {
+                        "type": "string",
+                        "enum": [
+                          "received",
+                          "not_received",
+                          "unknown"
+                        ]
+                      },
+                      "sale": {
+                        "type": "string",
+                        "enum": [
+                          "opted_out",
+                          "not_opted_out",
+                          "unknown"
+                        ]
+                      },
+                      "sharing": {
+                        "type": "string",
+                        "enum": [
+                          "opted_out",
+                          "not_opted_out",
+                          "unknown"
+                        ]
+                      }
+                    }
+                  },
+                  "priorCookiebot": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "sampleAtMs",
+                      "source",
+                      "marketing",
+                      "hasResponse"
+                    ],
+                    "properties": {
+                      "sampleAtMs": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "source": {
+                        "type": "string",
+                        "enum": [
+                          "sdk_load",
+                          "dom_content_loaded",
+                          "consent_ready",
+                          "accept",
+                          "decline"
+                        ]
+                      },
+                      "marketing": {
+                        "anyOf": [
+                          {
+                            "type": "boolean"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "hasResponse": {
+                        "anyOf": [
+                          {
+                            "type": "boolean"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "sourceMatches": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "evidenceId",
+                        "kind",
+                        "via"
+                      ],
+                      "properties": {
+                        "evidenceId": {
+                          "type": "string",
+                          "pattern": "^[a-f0-9]{32}$"
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "exact",
+                            "reddit_cookie_component"
+                          ]
+                        },
+                        "cookie": {
+                          "type": "string",
+                          "enum": [
+                            "_rdt_uuid",
+                            "_uetvid",
+                            "_fbp",
+                            "_fbc"
+                          ]
+                        },
+                        "via": {
+                          "type": "string",
+                          "enum": [
+                            "query",
+                            "path",
+                            "body",
+                            "header",
+                            "redirect"
+                          ]
+                        }
+                      }
+                    },
+                    "maxItems": 4
+                  },
+                  "sequence": {
+                    "const": "identified_collection_after_recorded_opt_out",
+                    "type": "string"
+                  }
+                }
+              },
+              "maxItems": 32
+            }
+          }
+        },
         "collectionReview": {
           "type": "object",
           "additionalProperties": false,
@@ -458,6 +1056,10 @@ export const gpcBoundedObservationOpenApi = {
                   "qualification"
                 ],
                 "properties": {
+                  "sharedRequestId": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{32}$"
+                  },
                   "evidenceId": {
                     "type": "string",
                     "minLength": 1,

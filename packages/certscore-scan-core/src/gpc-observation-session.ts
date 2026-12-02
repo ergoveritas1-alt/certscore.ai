@@ -9,14 +9,14 @@ import type { createGpcImpactCapture } from "./gpc-impact-capture.js";
 
 /** Local opt-in. CDP binds actual navigation delivery to browser loader identity,
  * independently of wall-clock alignment between Node and performance.timeOrigin. */
-export async function startGpcObservationSession(input: { page: Page; scanId: string; captureId: string; scanStartedAtMs: number;
+export async function startGpcObservationSession(input: { page: Page; localRequestTimeline?: boolean; scanId: string; captureId: string; scanStartedAtMs: number;
   impactCapture?: Pick<ReturnType<typeof createGpcImpactCapture>, "documentRequested" | "documentCommitted" | "navigatedWithinDocument"> }) {
   const { page } = input;
   const now = () => Math.max(0, Date.now() - input.scanStartedAtMs);
   const captureStartedAtMs = now();
   const requestProofCapture=createGpcRequestProofCapture(now);
   const monitorKey = `__certscore_gpc_${input.captureId.replaceAll("-", "")}`;
-  await installGpcSemanticMonitor(page.context(), monitorKey);
+  await installGpcSemanticMonitor(page.context(), monitorKey, input.localRequestTimeline);
   const cdp: CDPSession = await page.context().newCDPSession(page);
   await Promise.all([cdp.send("Network.enable"), cdp.send("Page.enable")]);
   const tree = await cdp.send("Page.getFrameTree");

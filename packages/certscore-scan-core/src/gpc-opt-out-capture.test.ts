@@ -6,6 +6,53 @@ import { chromiumLaunchOptions } from "./playwright-runtime.js";
 import { installGpcNavigatorSignal } from "./gpc-signal-capture.js";
 import { captureGpcOptOutObservation } from "./gpc-opt-out-capture.js";
 
+test("passive CMP identity requires a ready registration or an unambiguous script request", async () => {
+  const browser = await chromium.launch(chromiumLaunchOptions({ headless: true }));
+  try {
+    const context = await browser.newContext();
+    const library = "/unified/wrapperMessagingWithoutDetection.js";
+    const oneTrustLibrary = "/scripttemplates/otSDKStub.js";
+    await context.route("**/*", route => {
+      const url = new URL(route.request().url());
+      if (url.pathname === library || url.pathname === oneTrustLibrary)
+        return route.fulfill({ contentType: "text/javascript", body: "void 0" });
+      const hasSourcepointScript = ["/wrong-origin", "/sourcepoint-script", "/ambiguous"].includes(url.pathname);
+      const hasOneTrustScript = ["/onetrust-script", "/ambiguous"].includes(url.pathname);
+      const sourcepointScript = hasSourcepointScript
+        ? `<script src="https://cmp-fixture.test${library}?key=fixture-private-marker"></script>` : "";
+      const oneTrustScript = hasOneTrustScript
+        ? `<script src="https://cdn.cookielaw.org${oneTrustLibrary}?key=fixture-private-marker"></script>` : "";
+      const endpoint = url.pathname === "/wrong-origin" ? "https://different-fixture.test" : "https://cmp-fixture.test";
+      const cmpId = url.pathname === "/string-id" ? '"6"' : hasSourcepointScript || hasOneTrustScript ? "0" : "6";
+      const notReady = url.pathname === "/not-ready";
+      return route.fulfill({ contentType: "text/html", body: `<!doctype html><script>
+        window._sp_ = {config: {baseEndpoint: "${endpoint}", accountId: "fixture-private-marker"}};
+        window.__gpp = (command, callback) => {
+          if (command === "ping") callback({gppVersion:"1.1",cmpStatus:"loaded",signalStatus:"${notReady ? "not ready" : "ready"}",
+            cmpId:${cmpId},sectionList:[],applicableSections:[]}, true);
+        };
+      </script>${sourcepointScript}${oneTrustScript}` });
+    });
+    const page = await context.newPage();
+    for (const [scenario, provider, source] of [
+      ["registered", "Sourcepoint", "gpp_registered_cmp_id"], ["sourcepoint-script", "Sourcepoint", "cmp_script_request"],
+      ["onetrust-script", "OneTrust", "cmp_script_request"], ["ambiguous"], ["wrong-origin"], ["not-ready"], ["string-id"],
+    ] as const) {
+      const scanStartedAtMs = Date.now();
+      await page.goto("https://paper-fixture.test/" + scenario);
+      const sample = await captureGpcOptOutObservation(page, {
+        scanId: "cmp-identity", scanStartedAtMs,
+        binding: { captureId: "1a111111-1111-4111-8111-111111111111",
+          documentIdentity: () => ({ source: "cdp_loader_id", token: "a1234" }) },
+      });
+      assert.deepEqual(sample.passiveCmpIdentity, provider ? { provider, source } : undefined, scenario);
+      assert.ok(!JSON.stringify(sample).includes("fixture-private-marker"));
+    }
+  } finally {
+    await browser.close();
+  }
+});
+
 test("fresh Chromium GPP readback keeps ready, stale, partial and unsupported states separate", async t => {
   const browser = await chromium.launch(chromiumLaunchOptions({ headless: true }));
   try {

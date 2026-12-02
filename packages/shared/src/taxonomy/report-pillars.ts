@@ -5,6 +5,8 @@ import { CALIFORNIA_TRANSPORT_FINDING_ID, CALIFORNIA_TRANSPORT_SIGNAL, CALIFORNI
 import { CALIFORNIA_PRIVACY_REVIEW_IDS, CALIFORNIA_PRIVACY_REVIEW_SIGNAL, californiaPrivacyReviewCopy } from "@certscore/contracts";
 import { CMS_SECURITY_FINDING_ID, CMS_SECURITY_SIGNAL } from "@certscore/contracts";
 import { SITE_INTEGRITY_FINDING_ID, SITE_INTEGRITY_SIGNAL, SITE_INTEGRITY_COPY } from "@certscore/contracts";
+import { GPC_REQUEST_FINDINGS, type GpcRequestFindingId } from "@certscore/contracts";
+const gpcRequestFindingIds = Object.keys(GPC_REQUEST_FINDINGS) as GpcRequestFindingId[];
 export type ReportPrimaryPillarId =
   | "site_integrity"
   | "policies_rights_disclosures"
@@ -2123,6 +2125,8 @@ export const REPORT_SIGNALS: ReportSignalDefinition[] = [
     "Advertising collection after Reject", "third_party_network_cookie_surface", [], []),
   defineReportSignal("runtime_artifact_signal", "privacy.gpp_propagation_inconsistency",
     "GPP propagation inconsistency", "third_party_network_cookie_surface", [], []),
+  ...gpcRequestFindingIds.map(id => defineReportSignal("runtime_artifact_signal", `privacy.${id}`,
+    GPC_REQUEST_FINDINGS[id], "third_party_network_cookie_surface", [], [])),
   defineReportSignal(
     "runtime_artifact_signal",
     "privacy.weak_cookie_security_attributes_detected",
@@ -3092,6 +3096,8 @@ export const REPORT_UNIFIED_FINDINGS = [
     owner: "third_party_network_cookie_surface",
     signalMappings: [{ source: "runtime_artifact_signal", key: "privacy.gpp_propagation_inconsistency" }]
   }),
+  ...gpcRequestFindingIds.map(id => defineReportUnifiedFinding({id, label: GPC_REQUEST_FINDINGS[id],
+    owner: "third_party_network_cookie_surface", signalMappings: [{source: "runtime_artifact_signal", key: `privacy.${id}`}]})),
   defineReportUnifiedFinding({
     id: "gpc_disclosure_present",
     label: "GPC handling disclosed",

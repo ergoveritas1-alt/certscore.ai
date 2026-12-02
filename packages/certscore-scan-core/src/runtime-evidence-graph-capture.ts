@@ -2,12 +2,16 @@ import {extractRuntimeScriptFacts} from "@certscore/vendor-resolver/runtime-scri
 import {storageReadTraceSchema,type StorageReadTrace,type RuntimeScriptEvidence} from "@certscore/contracts";
 import { randomBytes } from "node:crypto";
 import type { CDPSession, Page } from "playwright";
-import type { RuntimeEvidenceGraph, RuntimeGraphVerificationDiagnostic } from "@certscore/contracts";
-import { RuntimeEvidenceGraphBuilder } from "./runtime-evidence-graph.js";
+import type { NetworkEvent, RuntimeEvidenceGraph, RuntimeGraphVerificationDiagnostic } from "@certscore/contracts";
+import {readPrebidIdentity, redditScriptOrigin} from "./gpc-identity.js";
+import {identityNames, redditUuidCookieName, type GpcIdentityVisit} from "@certscore/contracts";
+import { graphIdentity, RuntimeEvidenceGraphBuilder } from "./runtime-evidence-graph.js";
+import {isRedditPixelScript, redditPixelScriptByteLimit, reviewRedditPixelScript} from "./reddit-uuid-trace.js";
 
 export type RuntimeGraphCaptureInput = {
   scanId: string; captureId: string; scenario: RuntimeEvidenceGraph["scenario"];
   mode: RuntimeEvidenceGraph["mode"]; startedAt: string;
+  localGpcIdentity?: boolean | import("./local-gpc-identity-scan.js").LocalGpcIdentityScan;
 };
 type Wire = { send(method: string, params?: Record<string, unknown>): Promise<any> };
 const EVENTS = [
@@ -34,13 +38,18 @@ export async function installRuntimeGraphCapture(page: Page, input: RuntimeGraph
   const started = performance.now();
   const builder = new RuntimeEvidenceGraphBuilder({ scanId: input.scanId, captureId: input.captureId,
     scenario: input.scenario, mode: input.mode, startedAt: input.startedAt,
-    browserVersion: page.context().browser()?.version().slice(0, 100) ?? "unknown" });
+    browserVersion: page.context().browser()?.version().slice(0, 100) ?? "unknown" }, input.localGpcIdentity || undefined);
+  const reviewedNames = builder.identity ? [...identityNames] : [];
+  const redditCookieName = builder.identity?.scanScoped ? redditUuidCookieName : undefined;
+  const redditCallerPrefix = builder.identity?.scanScoped ? redditScriptOrigin + "/" : undefined;
+  const wideCoverage = builder.identity?.wideCoverage ?? false;
+  let identityVisit: GpcIdentityVisit | undefined;
   const nonce = randomBytes(24).toString("hex");
   const binding = `__certscore_graph_${randomBytes(8).toString("hex")}`;
   // Keep the native read wrapper identical across paired sessions; only baseline
   // observations are retained. GPC interpretation/scoring is unchanged.
   // tsx fixture runs preserve function names with this inert helper; tsc production output does not need it.
-  const source = `(() => { const __name = (fn) => fn; return (${installPageProbe.toString()})(${JSON.stringify({ binding, nonce, traceStorageReads: true })}); })()`;
+  const source = `(() => { const __name = (fn) => fn; return (${installPageProbe.toString()})(${JSON.stringify({ binding, nonce, traceStorageReads: true, reviewedNames, wideCoverage, redditCookieName, redditCallerPrefix })}); })()`;
   const tasks = new Set<Promise<unknown>>();
   const children = new Map<string, Wire>();
   const contexts = new Map<string, { session: string; wire: Wire; contextId: number }>();
@@ -51,6 +60,8 @@ export async function installRuntimeGraphCapture(page: Page, input: RuntimeGraph
   let finalizedReads:StorageReadTrace|undefined;
   const sourceResponses = new Map<string, {url:string;documentUrl:string;loaderId:string;frameId:string;type:string}>();
   let sourceReads=0, sourceBytes=0;
+  let redditPixelResponseId: string | undefined;
+  let redditMainFrameId: string | undefined;
   const sourceUrl=(value:string)=>{try{const u=new URL(value);if(!["http:","https:"].includes(u.protocol)||u.username||u.password)return;u.search="";u.hash="";return u.toString().length<=600?u.toString():undefined;}catch{return;}};
   const cleanups: Array<() => void> = [];
   let root: CDPSession | undefined;
@@ -129,6 +140,16 @@ export async function installRuntimeGraphCapture(page: Page, input: RuntimeGraph
       if (method === "Runtime.executionContextDestroyed") contexts.delete(`${session}:${params.executionContextId}`);
       if (method === "Runtime.executionContextsCleared") for (const key of contexts.keys()) if (key.startsWith(`${session}:`)) contexts.delete(key);
       builder.handle(session, method, params);
+      if (session === "main" && builder.identity?.scanScoped && method === "Page.frameNavigated" &&
+          !params.frame?.parentId && typeof params.frame?.id === "string")
+        redditMainFrameId = params.frame.id;
+      if (session === "main" && builder.identity?.scanScoped && method === "Network.responseReceived" &&
+          !redditPixelResponseId && redditMainFrameId && params.frameId === redditMainFrameId &&
+          params.type === "Script" && params.response?.status === 200 &&
+          !params.response.fromServiceWorker && isRedditPixelScript(params.response.url) &&
+          typeof params.requestId === "string") {
+        redditPixelResponseId = params.requestId;
+      }
       // Capture already-loaded source only in the baseline main session. No fetch,
       // extra browser pass, terminal wait or late mutation is permitted.
       if(session === "main" && input.scenario === "pre_consent" && method === "Network.responseReceived" && sourceResponses.size<12){
@@ -137,6 +158,16 @@ export async function installRuntimeGraphCapture(page: Page, input: RuntimeGraph
           sourceResponses.set(params.requestId,{url,documentUrl,loaderId:params.loaderId,frameId:params.frameId,type:params.type});
       }
       if(session === "main" && method === "Network.loadingFinished"){
+        if (redditPixelResponseId && params.requestId === redditPixelResponseId &&
+            Number(params.encodedDataLength) <= redditPixelScriptByteLimit) {
+          const id = graphIdentity(session, "request", redditPixelResponseId, 0);
+          // Read the browser's buffered response opportunistically. Finalization never joins this task.
+          track(wire.send("Network.getResponseBody", {requestId: redditPixelResponseId}).then(result => {
+            if (frozen || typeof result.body !== "string" || result.body.length > Math.ceil(redditPixelScriptByteLimit * 4 / 3) + 4) return;
+            const review = reviewRedditPixelScript(Buffer.from(result.body, result.base64Encoded ? "base64" : "utf8"));
+            if (review) builder.identity?.observeRedditPixelSource(id, review);
+          }).catch(() => undefined));
+        }
         const row=sourceResponses.get(params.requestId);sourceResponses.delete(params.requestId);
         if(row&&sourceReads<3&&sourceBytes<2_097_152&&Number(params.encodedDataLength)>0&&Number(params.encodedDataLength)<=1_048_576){
           sourceReads++;
@@ -158,8 +189,12 @@ export async function installRuntimeGraphCapture(page: Page, input: RuntimeGraph
   });
 
   async function enable(session: string, wire: Wire, documentTarget: boolean) {
+    const baselineSource = session === "main" && input.scenario === "pre_consent";
+    const redditSource = session === "main" && builder.identity?.scanScoped;
     await Promise.all([
-      wire.send("Network.enable", { maxTotalBufferSize: session === "main" && input.scenario === "pre_consent" ? 2_097_152 : 0, maxResourceBufferSize: session === "main" && input.scenario === "pre_consent" ? 1_048_576 : 0, maxPostDataSize: 0 }),
+      wire.send("Network.enable", { maxTotalBufferSize: baselineSource ? 2_097_152 : redditSource ? 262_144 : 0,
+        maxResourceBufferSize: baselineSource ? 1_048_576 : redditSource ? redditPixelScriptByteLimit : 0,
+        maxPostDataSize: session === "main" && builder.identity ? 32_768 : 0 }),
       wire.send("Runtime.enable"),
       // No Debugger.enable or deep asynchronous stack recording; Network initiators supply bounded stacks.
       wire.send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: false, flatten: false }).catch(() => builder.limit("related_target_attachment_unavailable")),
@@ -199,6 +234,8 @@ export async function installRuntimeGraphCapture(page: Page, input: RuntimeGraph
   return {
     scriptEvidence: () => scriptEvidence.slice(),
     storageReadTrace: () => finalizedReads,
+    identityVisit: () => identityVisit,
+    observeRedditPostUuid: (tokenId: string, value: string) => builder.identity?.observeRedditPostUuid(tokenId, value),
     confirmAction: (at: number) => builder.confirmAction(at),
     dispatchAction: (atEpochMs?: number) => builder.dispatchAction(atEpochMs),
     /** Reuse raw in-memory browser snapshots already captured by the owning lane. */
@@ -209,15 +246,25 @@ export async function installRuntimeGraphCapture(page: Page, input: RuntimeGraph
       return typeof row.partitionKey === "string" ? { ...row, partitionKey: { topLevelSite: row.partitionKey } } : row;
     }))),
     /** Runs during the existing capture window, never as a late report-enrichment task. */
-    snapshotStorage: () => track(Promise.all([...contexts.values()].map(async ({ session, wire, contextId }) => {
+    snapshotStorage: (checkpoint?: {loader?:string;settled:boolean}) => track(Promise.all([...contexts.values()].map(async ({ session, wire, contextId }) => {
       try {
         // Return bounded metadata over CDP. Never give the page a second opportunity to intercept the probe nonce.
-        const result = await wire.send("Runtime.evaluate", { expression: `(() => { const __name = (fn) => fn; return (${snapshotPageStorage.toString()})(); })()`, contextId, returnByValue: true, awaitPromise: true, timeout: 100 });
+        const bound = builder.identity && checkpoint?.loader && session === "main" ? builder.documentBinding(session,contextId) : undefined;
+        const main = !!bound && bound.documentId === checkpoint?.loader;
+        if (main && builder.identity) {
+          builder.identity.bind(graphIdentity(session,"document",bound.frameId,bound.documentId),bound.documentUrl,
+            Math.max(0,Date.now()-Date.parse(input.startedAt)),checkpoint!.settled);
+          // Run alongside the existing snapshot. Never join this optional read or extend graph finalization.
+          void wire.send("Runtime.evaluate",{expression:`(() => { const __name = (fn) => fn; return (${readPrebidIdentity.toString()})(${wideCoverage}); })()`,contextId,returnByValue:true,timeout:50})
+            .then(r=>{if(!frozen && !r.exceptionDetails && builder.documentBinding(session,contextId)?.documentId===bound.documentId)
+              builder.identity?.readback(r.result.value);}).catch(()=>{});
+        }
+        const result = await wire.send("Runtime.evaluate", { expression: `(() => { const __name = (fn) => fn; return (${snapshotPageStorage.toString()})(${JSON.stringify(main?reviewedNames:[])},${main && wideCoverage}); })()`, contextId, returnByValue: true, awaitPromise: true, timeout: 100 });
         if (result.exceptionDetails || !Array.isArray(result.result?.value)) { builder.limit("storage_snapshot_unavailable"); return; }
         for (const row of result.result.value.slice(0, 320)) guard(() => builder.probe(session, contextId, row));
       } catch { builder.limit("storage_snapshot_unavailable"); }
     }))),
-    finish: (reason?: string): RuntimeEvidenceGraph | undefined => {
+    finish: (reason?: string, networkEvents?: readonly NetworkEvent[]): RuntimeEvidenceGraph | undefined => {
       if (frozen) return final;
       frozen = true;
       if(input.scenario === "pre_consent")finalizedReads=storageReadTraceSchema.parse({contractVersion:"certscore.storage-read-trace.v1",scanId:input.scanId,captureId:input.captureId,scenario:"pre_consent",limitReached:readLimitReached,observations:storageReads});
@@ -225,6 +272,7 @@ export async function installRuntimeGraphCapture(page: Page, input: RuntimeGraph
         if (reason) builder.limit(reason);
         try {
           final = builder.finish({ setupMs, pendingTasks: tasks.size });
+          try { identityVisit = builder.identity?.finish(final, networkEvents); } catch { /* Optional observations cannot invalidate the graph. */ }
         } catch {
           const limited = new RuntimeEvidenceGraphBuilder(builder.input);
           limited.capability("network_identity", "unavailable"); limited.limit("graph_integrity_validation_failed");
@@ -244,7 +292,7 @@ export async function installRuntimeGraphCapture(page: Page, input: RuntimeGraph
 }
 
 /** Serializes into the page: only data primitives are inspected, native coercions are never repeated. */
-function installPageProbe({ binding, nonce, traceStorageReads }: { binding: string; nonce: string; traceStorageReads:boolean }) {
+function installPageProbe({ binding, nonce, traceStorageReads, reviewedNames, wideCoverage, redditCookieName, redditCallerPrefix }: { binding: string; nonce: string; traceStorageReads:boolean; reviewedNames:string[]; wideCoverage: boolean; redditCookieName?: string; redditCallerPrefix?: string }) {
   const root = globalThis as any;
   const sink = root[binding];
   if (typeof sink !== "function") return;
@@ -258,6 +306,11 @@ function installPageProbe({ binding, nonce, traceStorageReads }: { binding: stri
   const keys = Object.keys;
   const setPrototypeOf = Object.setPrototypeOf;
   const isArray = Array.isArray;
+  const includes = Array.prototype.includes;
+  const reviewed = (name: unknown) => reviewedNames.length > 0 && nativeApply(includes,reviewedNames,[name]);
+  const broadValues = wideCoverage && root.top === root;
+  const candidate = (name: unknown, value: unknown, redditCookie = false): value is string => typeof value === "string" &&
+    value.length >= 16 && value.length <= 1024 && (broadValues || reviewed(name) || redditCookie);
   const nativeSlice = String.prototype.slice;
   const nativeIndexOf = String.prototype.indexOf;
   const nativeTrim = String.prototype.trim;
@@ -327,7 +380,9 @@ function installPageProbe({ binding, nonce, traceStorageReads }: { binding: stri
       }
       if (end < 0) break; start = end + 1;
     }
-    return { name, cookieLine };
+    const identityValue = eq < 0 ? undefined : slice(pair,eq+1);
+    return { name, cookieLine, ...(candidate(name,identityValue,name === redditCookieName && root.top === root)
+      ? {identityValue} : {}) };
     } catch { return {}; }
   };
   let installed = false;
@@ -373,7 +428,11 @@ function installPageProbe({ binding, nonce, traceStorageReads }: { binding: stri
         storageType = this === localStorageObject ? "localStorage" : this === sessionStorageObject ? "sessionStorage" : undefined;
         let name = "unknown";
         try { if (typeof args[0] === "string") name = args[0].length > 240 ? "_redacted_" : args[0]; } catch { /* Metadata must not affect native behavior. */ }
-        const metadata = { operation, storageType, name, valueSize: typeof args[1] === "string" ? args[1].length : undefined, stack: caller };
+        const value = args[1];
+        const redditWrite = redditCallerPrefix && root.top === root && operation === "setItem" && storageType === "sessionStorage" &&
+          caller[0] && indexOf(caller[0], redditCallerPrefix) === 0 && typeof value === "string" && value.length <= 1024;
+        const metadata = { operation, storageType, name, ...(redditWrite || candidate(name,value) ? {identityValue:value} : {}),
+          valueSize: typeof value === "string" ? value.length : undefined, stack: caller };
         try { const result = nativeApply(original, this, args); emit({ ...metadata, success: true }); return result; }
         catch (error) { emit({ ...metadata, success: false }); throw error; }
       } });
@@ -387,7 +446,10 @@ function installPageProbe({ binding, nonce, traceStorageReads }: { binding: stri
           if (count >= 200) { emit({ operation: "overflow" }); return nativeApply(original, this, args); }
           const caller = stack();
           let metadata: Record<string, unknown> = {};
-          if (typeof args[0] === "string" && typeof args[1] === "string") metadata = cookieMetadata(`${args[0]}=; Path=/`);
+          if (typeof args[0] === "string" && typeof args[1] === "string") {
+            metadata = cookieMetadata(`${args[0]}=; Path=/`);
+            if (broadValues && candidate(args[0], args[1])) metadata.identityValue = args[1];
+          }
           // Dictionary overloads may be Proxies. Even descriptor reads can execute traps;
           // leave their identity unresolved rather than add observable property accesses.
           try {
@@ -406,7 +468,7 @@ function installPageProbe({ binding, nonce, traceStorageReads }: { binding: stri
   emit({ operation: "coverage", installed, cookieStoreInstalled });
 }
 
-async function snapshotPageStorage() {
+async function snapshotPageStorage(reviewedNames: string[], wideCoverage: boolean) {
   const root = globalThis as any;
   const rows: Record<string, unknown>[] = [];
   const send = (row: Record<string, unknown>) => { if (rows.length < 320) rows.push(row); };
@@ -415,7 +477,9 @@ async function snapshotPageStorage() {
       const storage = root[storageType] as Storage;
       for (let i = 0; i < Math.min(storage.length, 100); i++) {
         const name = storage.key(i); if (name === null) continue;
-        send({ operation: "snapshot", storageType, name: name.length > 240 ? "_redacted_" : name, valueSize: storage.getItem(name)?.length, success: true });
+        const value = storage.getItem(name);
+        send({ operation: "snapshot", storageType, name: name.length > 240 ? "_redacted_" : name, valueSize:value?.length,
+          ...((wideCoverage || reviewedNames.includes(name)) && value && value.length >= 16 && value.length<=1024 ? {identityValue:value} : {}), success: true });
       }
       if (storage.length > 100) send({ operation: "overflow" });
     } catch { send({ operation: "coverage", installed: false }); }

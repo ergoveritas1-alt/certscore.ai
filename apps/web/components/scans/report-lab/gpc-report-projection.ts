@@ -50,7 +50,7 @@ export function gpcSummaryLabel(projection: GpcResponseReportProjection): string
     : [projection.headline, response].filter(Boolean).join(" · ");
 }
 
-export function gpcCardActivity(projection: GpcResponseReportProjection): string | null {
+export function gpcCardActivity(projection: GpcResponseReportProjection, includeCoverage = true): string | null {
   if (projection.assessment.contractVersion !== "certscore.gpc-response-assessment.v3" ||
     projection.assessment.observation.status === "unavailable") {
     return null;
@@ -61,7 +61,7 @@ export function gpcCardActivity(projection: GpcResponseReportProjection): string
   const complete = projection.assessment.observation.status === "complete" && requests.complete;
   if (classified === 0) return complete ? "No classified tracking requests were identified in the retained GPC sample." : null;
   const advertising = requests.advertisingCollectionCount;
-  return `Retained GPC request sample: ${classified} classified tracking request${classified === 1 ? "" : "s"}${collection > 0 ? `, including ${collection} collection request${collection === 1 ? "" : "s"}` : ""}.${advertising ? ` Verified advertising collection: ${advertising} request${advertising === 1 ? "" : "s"}.` : ""}${complete ? "" : " Capture was limited; these counts describe retained activity only."}`;
+  return `Retained GPC request sample: ${classified} classified tracking request${classified === 1 ? "" : "s"}${collection > 0 ? `, including ${collection} collection request${collection === 1 ? "" : "s"}` : ""}.${advertising ? ` Verified advertising collection: ${advertising} request${advertising === 1 ? "" : "s"}.` : ""}${includeCoverage && !complete ? " Capture was limited; these counts describe retained activity only." : ""}`;
 }
 
 export function gpcCardResponse(projection: GpcResponseReportProjection): string {

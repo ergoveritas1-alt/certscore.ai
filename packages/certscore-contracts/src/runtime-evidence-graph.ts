@@ -1,5 +1,5 @@
 import { z } from "zod";
-import {sanitizeEvidenceRequestUrl} from "./evidence-request-url";
+import {retainExpandedIdentityEndpoint, retainedIdentityEndpoint, sanitizeEvidenceRequestUrl} from "./evidence-request-url";
 
 export const RUNTIME_EVIDENCE_GRAPH_VERSION = "certscore.runtime-evidence-graph.v1";
 export const RUNTIME_EVIDENCE_GRAPH_LIMITS = Object.freeze({
@@ -222,7 +222,7 @@ export type RuntimeGraphCookieScope = z.infer<typeof runtimeGraphCookieScopeSche
 
 /** Strip query/fragment and redact identifier-like path segments before retention. */
 export function sanitizeRuntimeGraphUrl(value: unknown): string | undefined {
-  return sanitizeEvidenceRequestUrl(value, {query:"omit"})?.slice(0,600);
+  return sanitizeEvidenceRequestUrl(typeof value==="string" ? retainExpandedIdentityEndpoint(retainedIdentityEndpoint(value)) : value, {query:"omit"})?.slice(0,600);
 }
 
 export function sanitizeRuntimeGraphName(value: unknown): string {

@@ -1,4 +1,5 @@
 import { readBoundGpcCmpStateComparison } from "@certscore/contracts";
+import {isGpcRequestFindingId, type GpcRequestFindingId} from "@certscore/contracts";
 import { CALIFORNIA_AGENT_REGISTRATION_ID, californiaAgentRegistrationProjectionSchema, type CaliforniaAgentRegistrationProjection } from "@certscore/contracts";
 import {supportsCombinedOptOutRisk} from "./california-combined-opt-out-policy";
 import {BROAD_OPT_OUT_FINDING_ID,broadOptOutAssessmentSchema,type BroadOptOutAssessment} from "@certscore/contracts";
@@ -185,7 +186,7 @@ export type UnifiedFindingDetails =
   | { family:"california_post_reject";assessment:CaliforniaPostRejectAssessment; }
   | {
       family: "privacy_signal";
-      kind: "gpc_response" | "gpp_propagation_inconsistency";
+      kind: "gpc_response" | "gpp_propagation_inconsistency" | GpcRequestFindingId;
       vendorFindings?: ReturnType<typeof gpcVendorFindings>;
       activityComparison?: import("@certscore/contracts").GpcActivityComparison;
       cmpStateComparison?: import("@certscore/contracts").GpcCmpStateComparison;
@@ -1781,7 +1782,7 @@ function getBestObservedValue(values: Array<string | null | undefined>) {
 function getFindingFamily(id: string): UnifiedFindingDetails["family"] {
   if(id==="california_collection_review")return "california_collection_review";
   if(id==="california_post_reject_collection")return "california_post_reject";
-  if (id === "gpc_response" || id === "gpp_propagation_inconsistency") {
+  if (id === "gpc_response" || id === "gpp_propagation_inconsistency" || isGpcRequestFindingId(id)) {
     return "privacy_signal";
   }
   if (COVERAGE_FINDING_IDS.has(id)) {
@@ -1985,7 +1986,7 @@ function buildUnifiedFindingDetails(input: {
     }
     return {
       family,
-      kind: input.findingId === "gpp_propagation_inconsistency" ? "gpp_propagation_inconsistency" : "gpc_response",
+      kind: input.findingId === "gpp_propagation_inconsistency" || isGpcRequestFindingId(input.findingId) ? input.findingId : "gpc_response",
       assessment: parsedAssessment.data,
       ...(input.findingId === "gpc_response" ? {vendorFindings: gpcVendorFindings(parsedAssessment.data)} : {}),
       activityComparison: readGpcActivityComparison(input.fallbackEvidence?.gpcActivityComparison, parsedAssessment.data),

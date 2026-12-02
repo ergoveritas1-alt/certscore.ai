@@ -30,7 +30,7 @@ export function createGpcRequestProofCapture(now:()=>number){
    statuses.set(eventId,status);const row=rows.find(r=>r.eventId===eventId);if(row)row.proof.httpStatus=status;
   },
   reserve(event:Pick<NetworkEvent,"eventId"|"timestampMs"|"requestUrl"> & Partial<Pick<NetworkEvent,"requestId"|"method">>,documentToken:string|undefined,
-    request:{postData?:()=>string|null;method?:()=>string}){
+    request:{postData?:()=>string|null;method?:()=>string;url?:()=>string}){
    if(finished||!documentToken||!request.postData||!request.method||!event.requestId)return null;
    const recipient=californiaProofRecipient(event.requestUrl,event.method);if(!recipient)return null;
    if(!budget.available(true,recipient.entityId)){skipped++;return null;}
@@ -45,9 +45,11 @@ export function createGpcRequestProofCapture(now:()=>number){
    return (headers?:Record<string,string>)=>{
     if(finished||resolved)return;resolved=true;pending--;
     try{
-     const fact=captureCaliforniaRejectRequest({url:event.requestUrl,method:request.method!(),requestId:event.requestId!,startedAtMs:event.timestampMs,
+     const originalUrl = "metaPixel" in event && event.metaPixel ? request.url?.() : undefined;
+     const fact=captureCaliforniaRejectRequest({url:originalUrl ?? event.requestUrl,method:request.method!(),requestId:event.requestId!,startedAtMs:event.timestampMs,
       httpStatus:statuses.get(event.eventId)??undefined,hasBody,body,observedBodyByteLength,headers,headerPolicy:"supplemental",qualificationContext:{gpcDelivered:true,requestAtMs:event.timestampMs}});
      if(!fact){failed++;failureOutcomes.noProof++;return;}
+     if (originalUrl) fact.urlSha256=gpcDocumentHash(event.requestUrl);
      const proof=gpcRequestProofSchema.parse({...fact,contractVersion:"gpc_request_proof.v1"});
      const capturedAtMs=now();rows.push({eventId:event.eventId,documentToken,capturedAtMs,proof});
      // Absence/limits of supplemental proof are not a new URL eligibility gate.
@@ -73,9 +75,14 @@ export function createGpcRequestProofCapture(now:()=>number){
 
 /** Supplements discover recipients; missing/incomplete supplements never erase
  * independently eligible URL facts. Real restrictions affect only this event. */
-export function qualifyGpcRequest(event:Pick<NetworkEvent,"eventId"|"requestId"|"method"|"requestUrl"|"timestampMs">,
+export function qualifyGpcRequest(event:Pick<NetworkEvent,"eventId"|"requestId"|"method"|"requestUrl"|"timestampMs"|"metaPixelUrlQualification">,
  session:GpcObservationSession,context:Parameters<typeof inspectGpcRequestQualification>[1]){
- const base=inspectGpcRequestQualification(event.requestUrl,context);
+ const base=event.metaPixelUrlQualification && /^https:\/\/(?:www\.)?facebook\.com\/tr\/?$/.test(event.requestUrl)
+   ? structuredClone(event.metaPixelUrlQualification) : inspectGpcRequestQualification(event.requestUrl,context);
+ if(event.metaPixelUrlQualification && base.gpp) {
+   base.gpp=applyGppRequestCmpContext(base.gpp,context??{});
+   if(base.gpp.cmpComparison==="same_time_conflicting"&&!base.processingSignals.includes("privacy_signal_conflict"))base.processingSignals.push("privacy_signal_conflict");
+ }
  const capture=session.requestProofCapture;
  const expected=californiaProofRecipient(event.requestUrl,event.method),url=new URL(event.requestUrl);
  const row=capture?.rows.find(r=>r.eventId===event.eventId&&r.documentToken===session.mainDocument?.documentToken&&

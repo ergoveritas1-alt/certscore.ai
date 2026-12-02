@@ -8,6 +8,7 @@ import { projectCaliforniaPrivacyReview } from "../../server/scans/california-pr
 import { buildUnifiedFindingDisplayPackets } from "./unified-findings";
 import { projectCaliforniaRegulatoryPriorities } from "./california-regulatory-priorities";
 import { CaliforniaPrivacyWorkpaper } from "../../components/scans/regulatory-review-focus";
+import { californiaPrivacyEvidence } from "./california-privacy-evidence";
 import { SitePriorityReview } from "../../components/scans/site-priority-review";
 import { deriveCaliforniaRegulatoryScore } from "./california-regulatory-score";
 import { FullSiteExecutiveSummary } from "../../components/scans/full-site-executive-summary";
@@ -37,7 +38,8 @@ test("registration quote remains in existing California evidence while overview/
   }
   assert.equal(JSON.stringify(packets),before);
   assert.deepEqual(deriveCaliforniaRegulatoryScore({assessment:review,checklistRows:[],unifiedFindings:packets}),score);
-  const detailed = renderToStaticMarkup(React.createElement(CaliforniaPrivacyWorkpaper, {assessment: review, scanId: review.scanId, focus: "ccpa_cpra", coverage: review.reviewCoverage}));
+  const privacy = californiaPrivacyEvidence(null);
+  const detailed = renderToStaticMarkup(React.createElement(CaliforniaPrivacyWorkpaper, {privacy, assessment: review, scanId: review.scanId, coverage: review.reviewCoverage}));
   assert.match(detailed, /data-california-agent-registration/);
   assert.match(detailed, /Such authorized agent must be registered/);
   assert.match(detailed, /Retained policy source/);
@@ -46,6 +48,6 @@ test("registration quote remains in existing California evidence while overview/
     renderToStaticMarkup(React.createElement(SitePriorityReview, {findings: rows, reviewFocus: "ccpa_cpra", pending: false, sitewideAvailable: true, scannedPages: 1})),
     renderToStaticMarkup(React.createElement(FullSiteExecutiveSummary, {score: {value: 100, priorityReview: rows, scoredPages: 1}, californiaScore: score, pending: false, scannedPages: 1, reviewFocus: "ccpa_cpra"})),
   ]) assert.doesNotMatch(html, /State registration required for authorized agents/);
-  const mismatched = renderToStaticMarkup(React.createElement(CaliforniaPrivacyWorkpaper, {assessment: review, scanId: "different-scan", focus: "ccpa_cpra"}));
+  const mismatched = renderToStaticMarkup(React.createElement(CaliforniaPrivacyWorkpaper, {privacy, assessment: review, scanId: "different-scan"}));
   assert.doesNotMatch(mismatched, /data-california-agent-registration/);
 });

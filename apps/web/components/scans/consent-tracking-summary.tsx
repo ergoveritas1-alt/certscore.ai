@@ -4,7 +4,7 @@ import { createContext, useContext, useEffect, useId, useRef, useState, type Rea
 import { AdTechRequestDetails } from "./adtech-request-details";
 import type { ReportRequestDetail } from "@certscore/api-contracts";
 import { GpcRequestTable } from "./gpc-request-table";
-import type { GpcRequestWindow } from "../../lib/scans/gpc-request-window";
+import { GpcRequestBars, GpcSignalReadbacks } from "./gpc-report-observations";
 import { ClassificationCounts } from "./report-inventory-summary";
 import { DisclosureChevron } from "./report-finding-row";
 import { EvidenceJumpLink } from "./evidence-jump-link";
@@ -17,7 +17,7 @@ const format = (count: number) => count.toLocaleString("en-US");
 const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
 const compactMobile = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 0 });
 const statusLabel = { recorded: "Recorded", partial: "Partial", not_tested: "Not tested", unavailable: "NA" } as const;
-const tileDescription = "After Accept, After Reject and GPC enabled each count distinct non-essential resources and resources needing classification review. Repeated requests to the same endpoint count once per known method. Cookies count when the evidence shows they were stored or sent. Services group the counted resources. Zero means none were flagged within the observed scope. NA means the count is unavailable. Each visit can cover a different observation window.";
+const tileDescription = "Flagged-item totals count distinct non-essential resources and resources needing review. Repeated requests to the same endpoint count once per known method. Cookies count when observed stored or sent. When measured, the GPC tile counts individual advertising and marketing requests from the matched visit window. NA means the count is unavailable.";
 
 function ClassificationSignal({ count, review = false }: { count: number; review?: boolean }) {
   const label = review ? "review" : "non-essential";
@@ -47,9 +47,9 @@ function canExpandTile(tile: ConsentTrackingTile, canNavigate: boolean) {
 
 type GpcTileCounts = Pick<ConsentTrackingTile, "count" | "breakdown" | "state" | "contributors"> & { scanId: string; graphHash: string };
 
-const GpcContext = createContext<{ tile?: ConsentTrackingTile; summaryTile?: ConsentTrackingTile; baselineBreakdown?: ConsentTrackingTile["breakdown"] }>({});
+const GpcContext = createContext<{ tile?: ConsentTrackingTile; summaryTile?: ConsentTrackingTile }>({});
 
-export function GpcInventoryProvider({ tile, summaryTile, baselineBreakdown, children }: { tile?: ConsentTrackingTile; summaryTile?: ConsentTrackingTile; baselineBreakdown?: ConsentTrackingTile["breakdown"]; children: ReactNode }) {
+export function GpcInventoryProvider({ tile, summaryTile, children }: { tile?: ConsentTrackingTile; summaryTile?: ConsentTrackingTile; children: ReactNode }) {
   const scanId = tile?.deferredGpc?.scanId;
   const graphHash = tile?.deferredGpc?.graphHash;
   const [resolved, setResolved] = useState<GpcTileCounts | null>(null);
@@ -70,26 +70,20 @@ export function GpcInventoryProvider({ tile, summaryTile, baselineBreakdown, chi
   }, [scanId, graphHash]);
   const current = tile && resolved && scanId === resolved.scanId && graphHash === resolved.graphHash
     ? { ...tile, ...resolved } : tile;
-  return <GpcContext.Provider value={{ tile: current, summaryTile, baselineBreakdown }}>{children}</GpcContext.Provider>;
+  return <GpcContext.Provider value={{ tile: current, summaryTile }}>{children}</GpcContext.Provider>;
 }
 
 export function GpcInventoryRecap({ fallback }: { fallback: ReactNode }) {
   const { tile } = useContext(GpcContext);
-  if (!tile) return <>{fallback}</>;
-  if (tile.count === null) return <>Flagged-item count unavailable</>;
-  return <>{format(tile.count)} flagged {tile.count === 1 ? "item" : "items"} · {format(tile.breakdown!.nonEssential)} non-essential · {format(tile.breakdown!.review ?? 0)} review</>;
-}
-
-export function GpcInventoryRequestTable({ comparison }: { comparison: GpcRequestWindow }) {
-  const { tile, baselineBreakdown } = useContext(GpcContext);
-  return <GpcRequestTable comparison={comparison}
-    visitItems={{ baseline: baselineBreakdown, gpc: tile?.count == null ? undefined : tile.breakdown }} />;
+  if (tile?.count == null || tile.state !== "recorded") return <>{fallback}</>;
+  return <>{format(tile.count)} flagged {tile.count === 1 ? "item" : "items"}</>;
 }
 
 export function GpcInventoryContributors() {
   const { tile } = useContext(GpcContext);
   if (!tile?.contributors?.length) return null;
-  return <details open className="rounded-md border border-zinc-200 px-3 py-2">
+  const items = tile.contributors.flatMap(group => group.items ?? []);
+  return <details className="rounded-md border border-zinc-200 px-3 py-2">
     <summary className="cursor-pointer font-medium text-zinc-800">Flagged items by service</summary>
     <table className="mt-2 w-full text-left text-xs tabular-nums"><thead><tr>
       <th scope="col">Service or endpoint</th><th scope="col">Non-essential</th><th scope="col">Review</th>
@@ -99,23 +93,35 @@ export function GpcInventoryContributors() {
         <span className="break-words">{group.service}</span>
       </span></th><td>{group.nonEssential}</td><td>{group.review}</td>
     </tr>)}</tbody></table>
+    {items.length > 0 && <details className="mt-2 border-t border-zinc-100 pt-2">
+      <summary className="cursor-pointer font-medium text-zinc-800">View {format(items.length)} retained items</summary>
+      <ul className="mt-2 divide-y divide-zinc-100">
+        {items.map(item => <li key={item.key} className="flex flex-wrap items-baseline justify-between gap-x-3 py-1">
+          <code className="min-w-0 break-all text-zinc-800">{item.label}</code>
+          <span className="text-zinc-600">{item.classification}</span>
+        </li>)}
+      </ul>
+    </details>}
   </details>;
 }
 
 export function ConsentTrackingSummary({ tiles: initialTiles, requestDetails, crawl }: { tiles: ConsentTrackingTile[]; crawl?: boolean; requestDetails?: ReportRequestDetail[] }) {
   const { tile: inventoryTile, summaryTile } = useContext(GpcContext);
   const gpc = summaryTile ?? inventoryTile;
-  const tiles = gpc && !crawl ? initialTiles.map(tile => tile.id === "gpc" ? gpc : tile) : initialTiles;
+  const tiles = (gpc && !crawl ? initialTiles.map(tile => tile.id === "gpc" ? gpc : tile) : initialTiles)
+    .filter(tile => crawl || tile.id !== "gpc" || tile.gpcSignal || tile.gpcWindow || tile.count !== null);
   const id = useId();
   const [selected, setSelected] = useState<string | null>(null);
   const opener = useRef<HTMLButtonElement | null>(null);
   const navigation = useReportInventoryNavigation();
   const canOpen = (tile: ConsentTrackingTile) => {
+    if (!crawl && tile.id === "gpc" && (tile.gpcSignal || tile.gpcWindow)) return true;
     if (tile.count === 0) return false;
     return canExpandTile(tile, Boolean(navigation)) || Boolean(requestDetails?.some(row =>
       (tile.id === "before" && row.kind === "consent_mode") || (tile.id === "reject" && row.kind === "reject_ad")));
   };
   const active = tiles.find(tile => tile.id === selected && canOpen(tile));
+  const verifiedGpc = !crawl && active?.id === "gpc" && (active.gpcSignal || active.gpcWindow);
   const phase = active?.evidence === "forms" || active?.evidence === "privacy" ? undefined : active?.evidence;
 
   return <section aria-labelledby={`${id}-title`} data-consent-tracking-summary className="rounded-xl border border-slate-200 bg-white"
@@ -128,6 +134,8 @@ export function ConsentTrackingSummary({ tiles: initialTiles, requestDetails, cr
       {tiles.map(tile => {
         const open = active?.id === tile.id;
         const expandable = canOpen(tile);
+        const matchedGpcRequests = !crawl && tile.id === "gpc" ? tile.gpcWindow?.activity.advertisingMarketing.gpcRequests : undefined;
+        const count = matchedGpcRequests ?? tile.count;
         const counts = tile.count !== null && tile.count > 0 ? tile.breakdown : undefined;
         const partialBaseline = showsPartialInventory(tile);
         const retainedNonEssential = partialBaseline ? tile.metrics?.flatMap(metric => {
@@ -142,21 +150,21 @@ export function ConsentTrackingSummary({ tiles: initialTiles, requestDetails, cr
           </span>
           <span className="mt-1 flex min-h-7 items-baseline gap-1.5">
             {partialBaseline ? <span className="text-sm font-medium leading-7 text-slate-700">Partial inventory</span>
-              : tile.count === null ? <abbr title="No verified count" className="text-base font-medium leading-7 text-slate-600 no-underline">NA</abbr> : (
-              <span className="shrink-0 text-2xl font-semibold leading-7 tracking-tight text-slate-950 tabular-nums" title={format(tile.count)}>
-                {tile.count >= 100000 ? <>
-                  <span className="xl:hidden" aria-hidden="true">{compact.format(tile.count)}</span>
-                  <span className="sr-only xl:not-sr-only">{format(tile.count)}</span>
-                </> : format(tile.count)}
+              : count === null ? <abbr title="No verified count" className="text-base font-medium leading-7 text-slate-600 no-underline">NA</abbr> : (
+              <span className="shrink-0 text-2xl font-semibold leading-7 tracking-tight text-slate-950 tabular-nums" title={format(count)}>
+                {count >= 100000 ? <>
+                  <span className="xl:hidden" aria-hidden="true">{compact.format(count)}</span>
+                  <span className="sr-only xl:not-sr-only">{format(count)}</span>
+                </> : format(count)}
               </span>
             )}
           </span>
-          <span className="mt-0.5 block min-h-4 text-[10px] leading-4 text-slate-600">
+          {matchedGpcRequests === undefined && <span className="mt-0.5 block min-h-4 text-[10px] leading-4 text-slate-600">
             {partialBaseline ? retainedNonEssential && `Non-essential · ${retainedNonEssential}` : counts ? <span className="flex flex-wrap items-center gap-x-1.5 whitespace-nowrap text-[9px] tabular-nums xl:gap-x-2 xl:text-[10px]">
               {counts.nonEssential > 0 ? <ClassificationSignal count={counts.nonEssential} /> : null}
               {counts.review !== undefined && counts.review > 0 ? <ClassificationSignal count={counts.review} review /> : null}
-            </span> : tile.count === null && tile.state === "partial" ? "No verified count" : null}
-          </span>
+            </span> : count === null && tile.state === "partial" ? "No verified count" : null}
+          </span>}
         </>;
         if (!expandable) return <div key={tile.id} id={`${id}-${tile.id}`} className={`${tileClass} bg-white`}>{content}</div>;
         return <button key={tile.id} id={`${id}-${tile.id}`} type="button" aria-expanded={open} aria-controls={`${id}-detail`}
@@ -168,11 +176,17 @@ export function ConsentTrackingSummary({ tiles: initialTiles, requestDetails, cr
     </div>
     <div id={`${id}-detail`} role="region" aria-labelledby={active ? `${id}-${active.id}` : undefined} hidden={!active} data-overview-expanded-content
       className="space-y-3 rounded-b-xl border-t border-slate-200 px-3 py-3 text-xs leading-5 text-slate-600 sm:px-4">
-      {active ? <>
+      {active && verifiedGpc ? <>
+        {active.gpcSignal && <GpcSignalReadbacks received={active.gpcSignal.received} compact />}
+        {active.gpcWindow && <GpcRequestBars comparison={active.gpcWindow} />}
+        <EvidenceJumpLink className="inline-block font-medium text-sky-800 hover:underline" targetId="gpc-evidence">View GPC evidence ↓</EvidenceJumpLink>
+      </> : active ? <>
         {active.gpcWindow ? <GpcRequestTable comparison={active.gpcWindow} visitItems={{
           baseline: tiles.find(tile => tile.id === "before")?.breakdown,
           gpc: active.count === null ? undefined : active.breakdown,
-        }} /> : <h4 className="text-sm font-semibold text-slate-900">{active.label} <span className="ml-2 text-[11px] font-medium text-slate-600">{statusLabel[active.state]}</span></h4>}
+        }} /> : <h4 className="text-sm font-semibold text-slate-900">{active.label}
+          {active.id === "reject" && active.state === "recorded" ? null : <> <span className="ml-2 text-[11px] font-medium text-slate-600">{statusLabel[active.state]}</span></>}
+        </h4>}
         {active.id === "before" || active.id === "reject" ? <AdTechRequestDetails rows={requestDetails?.filter(row => row.kind === (active.id === "before" ? "consent_mode" : "reject_ad"))} /> : null}
         {active.id === "gpc" && active.state === "partial" ? <p>The count covers the resources retained from the GPC visit. Capture coverage was limited.</p> : null}
         {active.caption ? <p>{active.caption}</p> : null}

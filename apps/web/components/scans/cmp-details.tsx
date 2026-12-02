@@ -87,7 +87,7 @@ export function CmpDetails({ audit, vendor, compact = false, children, evidenceR
     <EvidenceSectionHeader title={experience.title} recap={cmpDetailsRecap(experience, evidenceSectionRecap(rows))}
       badge={experience.mode === "cmp_details" ? <EvidenceHeaderStatus rows={rows} /> : experience.mode === "capture_limited"
         ? <EvidenceStatusBadge label="Limited" tone="limited" /> : <EvidenceHeaderStatus rows={defaultRows.filter(row => row.status === "Review recommended")} />} />
-    <div className="mt-5">
+    <div className="mt-3">
       {experience.mode === "cmp_details" || experience.mode === "capture_limited" && experience.provider ? <VendorBrandChip label={experience.provider ?? "Consent platform not identified"} showMeta={false} /> :
         <p className="text-sm text-zinc-600">Provider: {experience.mode === "capture_limited" ? "Not determined" : "Not identified"}</p>}
       {experience.mode === "consent_controls" && experience.controls ? <dl className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-xs">
@@ -96,9 +96,9 @@ export function CmpDetails({ audit, vendor, compact = false, children, evidenceR
           <dd className="mt-1 text-zinc-600">{experience.controls![role] === "observed" ? "Observed" : "Not observed"}</dd>
         </div>)}
       </dl> : null}
-      {experience.availability ? <details className="mt-3 text-xs leading-5 text-zinc-600" data-cmp-availability>
-        <summary className="cursor-pointer font-medium">Why detailed CMP checks are unavailable</summary>
-        <div className="mt-2 space-y-2">
+      {experience.availability ? <details className="mt-3 rounded-md border border-zinc-200 text-xs leading-5 text-zinc-600" data-cmp-availability>
+        <summary className="cursor-pointer rounded-md px-3 py-2 font-medium text-zinc-800 hover:bg-slate-50">Why detailed CMP checks are unavailable</summary>
+        <div className="space-y-2 border-t border-zinc-200 px-3 py-2">
           {experience.availability.recordedLimitations ? <p>{experience.availability.recordedLimitations}</p> : null}
           <p><strong>What to check:</strong> {experience.availability.whatToCheck}</p>
           <p><strong>Retest:</strong> {experience.availability.retest}</p>
@@ -108,27 +108,26 @@ export function CmpDetails({ audit, vendor, compact = false, children, evidenceR
         {experience.controls ? <EvidenceJumpLink targetId="consent-choice-controls">View consent choices</EvidenceJumpLink> : null}
         {relatedEvidence.map(link => <EvidenceJumpLink key={link.targetId} targetId={link.targetId}>{link.label}</EvidenceJumpLink>)}
       </div> : null}
-      {experience.mode === "cmp_details" ? <h4 className="mt-4 text-xs font-semibold text-zinc-600">Consent management audit · {rows.length} criteria</h4> : null}
-      {defaultRows.length ? <div className="mt-2 divide-y divide-zinc-200 border-t border-zinc-200">
+      {defaultRows.length ? <div className="mt-3 divide-y divide-zinc-200 border-t border-zinc-200">
         {defaultRows.filter(row => !grouped.has(row.id) && !foldedUnassessed.has(row.id)).map(renderRow)}
-        {foldedUnassessed.size ? <details className="group/cmp-unassessed py-3" data-cmp-unassessed-checks>
-          <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-sm font-semibold text-zinc-700 [&::-webkit-details-marker]:hidden">
+        {foldedUnassessed.size ? <details className="group/cmp-unassessed py-1" data-cmp-unassessed-checks>
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-md px-2.5 py-2 text-sm font-semibold text-zinc-700 hover:bg-slate-50 group-open/cmp-unassessed:bg-slate-50 [&::-webkit-details-marker]:hidden">
             <span>Not assessed · {foldedUnassessed.size} checks</span>
             <DisclosureChevron className="text-zinc-400 group-open/cmp-unassessed:rotate-180" />
           </summary>
           <div className="mt-2 divide-y divide-zinc-200">{unassessedRows.map(renderRow)}</div>
         </details> : null}
-        {visibleGroups.map(group => <details key={group.id} id={`cmp-limitation-${group.id}`} className="group/cmp-limitation py-3">
-          <summary className="cursor-pointer list-none text-sm font-semibold text-zinc-800 [&::-webkit-details-marker]:hidden">
+        {visibleGroups.map(group => <details key={group.id} id={`cmp-limitation-${group.id}`} className="group/cmp-limitation py-1">
+          <summary className="cursor-pointer list-none rounded-md px-2.5 py-2 text-sm font-semibold text-zinc-800 hover:bg-slate-50 group-open/cmp-limitation:bg-slate-50 [&::-webkit-details-marker]:hidden">
             <span className="flex items-start justify-between gap-3"><span>{group.title}<span className="mt-1 block text-xs font-normal text-zinc-500">{`${group.criterionIds.length} ${group.criterionIds.length === 1 ? "check" : "checks"} · View affected checks`}</span></span><span className="flex shrink-0 items-center gap-2"><EvidenceStatusBadge label="Incomplete" tone="limited" /><DisclosureChevron className="text-zinc-400 group-open/cmp-limitation:rotate-180" /></span></span>
           </summary>
           <div className="mt-2 divide-y divide-zinc-200">{defaultRows.filter(row => group.criterionIds.includes(row.id)).map(renderRow)}</div>
         </details>)}
       </div> : null}
-      {experience.mode !== "consent_signals" && additionalRows.length ? <details className="mt-3" data-cmp-retained-checks>
-        <summary className="cursor-pointer text-sm font-semibold text-zinc-700">All retained checks · {rows.length} criteria</summary>
-        <p className="mt-2 text-xs text-zinc-500">{evidenceSectionRecap(rows)}</p>
-        <div className="mt-2 divide-y divide-zinc-200">{additionalRows.map(renderRow)}</div>
+      {experience.mode !== "consent_signals" && additionalRows.length ? <details className="mt-3 rounded-md border border-zinc-200" data-cmp-retained-checks>
+        <summary className="cursor-pointer rounded-md px-3 py-2 text-xs font-medium text-zinc-800 hover:bg-slate-50">All retained checks · {rows.length} criteria</summary>
+        <p className="border-t border-zinc-200 px-3 pt-2 text-xs text-zinc-500">{evidenceSectionRecap(rows)}</p>
+        <div className="divide-y divide-zinc-200 px-1">{additionalRows.map(renderRow)}</div>
       </details> : null}
       {experience.mode === "consent_signals" ? additionalRows.map(row =>
         <span key={row.id} id={`cmp-criterion-${row.id}`} data-shared-evidence-target="cmp-details" className="hidden" />) : null}

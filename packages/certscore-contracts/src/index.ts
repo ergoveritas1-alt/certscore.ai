@@ -1,3 +1,4 @@
+import {localVendorPostSchema} from "./local-vendor-post";
 import { gpcMeasurementInventorySchema, type GpcMeasurementInventory } from "./choice-request-role";
 export * from "./choice-request-role";
 import { gpcCmpPairBlockerSchema } from "./gpc-cmp-pair-coverage";
@@ -69,6 +70,10 @@ import { gpcObservationSessionSchema, type GpcObservationSession, gpcPrototypeSe
 import { gpcImpactCaptureSchema } from "./gpc-impact";
 import { gpcActivityComparisonSchema, type GpcActivityComparison } from "./gpc-activity-comparison";
 export * from "./gpc-activity-comparison";
+export * from "./gpc-identity";
+import { gpcRequestGppSchema, saleSharingRequestQualificationSchema } from "./gpc-bounded-observation";
+import { metaPixelFieldsSchema, googleRemarketingFlagsSchema, gpcIdentityVisitSchema, type GpcIdentityVisit } from "./gpc-identity";
+const identityVisit: z.ZodType<GpcIdentityVisit> = gpcIdentityVisitSchema;
 import { gpcCmpStateComparisonSchema, type GpcCmpStateComparison } from "./gpc-cmp-state-comparison";
 export * from "./gpc-cmp-state-comparison";
 const canonicalGpcCmpStateComparisonSchema: z.ZodType<GpcCmpStateComparison> = gpcCmpStateComparisonSchema;
@@ -692,9 +697,22 @@ export const networkEventSchema = runtimeEvidenceEventSchema.extend({
   relatedEvidenceRefs: z.array(evidenceRefSchema).optional(),
   requestPayloadSignals: requestPayloadSignalsSchema.optional(),
   googleConsentMode: googleConsentModeObservationSchema.optional(),
+  sharedRequestId: z.string().regex(/^[a-f0-9]{32}$/).optional(),
+  localCmpRequestStart: z.object({atMs:z.number().int().nonnegative(), loaderRef:z.string().regex(/^[a-f0-9]{32}$/)}).strict().optional(),
+  localRedirectIdentityMatch: z.literal(true).optional(),
+  localHttpOutcome: z.object({hopRef:z.string().regex(/^[a-f0-9]{32}$/),status:z.number().int().min(100).max(599).optional(),
+    source:z.enum(["browser_response","disk_cache","service_worker"]).optional(),failure:z.enum(["blocked","failed","canceled"]).optional()}).strict().optional(),
+  localVendorPost: localVendorPostSchema.optional(),
+  localChildMetaPixel: metaPixelFieldsSchema.optional(),
+  localBodyGpp: z.object({coverage:z.enum(["inspected","query_body_disagreement","body_unavailable","unsupported","limited","inspection_cap"]), decoded:gpcRequestGppSchema.optional()}).strict().optional(),
+  localPublisherClock: z.object({atMs:z.number().int().nonnegative(), loaderRef:z.string().regex(/^[a-f0-9]{32}$/)}).strict().optional(),
+  metaPixel: metaPixelFieldsSchema.optional(),
+  metaPixelUrlQualification: saleSharingRequestQualificationSchema.optional(),
+  googleRemarketingFlags: googleRemarketingFlagsSchema.optional(),
 });
 
 export const networkResponseEventSchema = runtimeEvidenceEventSchema.extend({
+  sharedRequestId: z.string().regex(/^[a-f0-9]{32}$/).optional(),
   eventType: z.literal("network_response"),
   metadataCapture: z.enum(["pending", "complete", "limited"]).optional(),
   requestId: z.string().optional(),
@@ -3707,7 +3725,7 @@ const canonicalVisualAccessReviewSchema: z.ZodType<z.output<typeof visualAccessR
 const canonicalCollectionSurfaceInventorySchema: z.ZodType<z.output<typeof collectionSurfaceInventorySchema>, z.ZodTypeDef, z.input<typeof collectionSurfaceInventorySchema>> = collectionSurfaceInventorySchema;
 const canonicalFormDestinationTraceSchema: z.ZodType<z.output<typeof formDestinationTraceSchema>, z.ZodTypeDef, z.input<typeof formDestinationTraceSchema>> = formDestinationTraceSchema;
 const canonicalCollectionSurfaceSnapshotSchema: z.ZodType<z.output<typeof collectionSurfaceSnapshotSchema>, z.ZodTypeDef, z.input<typeof collectionSurfaceSnapshotSchema>> = collectionSurfaceSnapshotSchema;
-const canonicalEvidenceBundleObjectSchema = z.object({
+const canonicalScanFields = {
   accessibilityAudit: canonicalAccessibilityAuditSchema.optional(),
   runtimeMetadataSnapshots: z.array(canonicalDomSnapshotSchema).max(1).optional(),
   runtimeCmsMetadataSnapshot: canonicalRuntimeCmsMetadataSnapshotSchema.optional(),
@@ -3736,9 +3754,12 @@ const canonicalEvidenceBundleObjectSchema = z.object({
   gpcSignalObservation: canonicalBundleGpcSignalObservationSchema.optional(),
   gpcPrototypeSessionBinding: gpcPrototypeSessionBindingSchema.optional(),
   gpcObservationSession: canonicalGpcSessionSchema.optional(),
+  gpcIdentityVisit: identityVisit.optional(),
   gpcImpactCapture: canonicalImpactCaptureSchema.optional(),
   gpcNavigationRecovery: canonicalGpcNavigationRecoverySchema.optional(),
   gpcImpactSemanticObservation: canonicalImpactSemanticSchema.optional(),
+};
+const canonicalEvidenceFields = {
   runtimeTimeline: z.array(bundleField0),
   networkEvents: z.array(canonicalNetworkEventSchema),
   networkResponseEvents: z.array(canonicalNetworkResponseEventSchema).default([]),
@@ -3785,7 +3806,9 @@ const canonicalEvidenceBundleObjectSchema = z.object({
   scannerBuildProvenance: scannerBuildProvenanceSchema.optional(),
   scannerVersion: z.string(),
   schemaVersion: z.string(),
-});
+};
+const canonicalEvidenceBundleObjectSchema: z.ZodObject<typeof canonicalScanFields & typeof canonicalEvidenceFields> =
+  z.object({...canonicalScanFields, ...canonicalEvidenceFields});
 const canonicalEvidenceBundleBaseSchema: z.ZodType<z.output<typeof canonicalEvidenceBundleObjectSchema>, z.ZodTypeDef, z.input<typeof canonicalEvidenceBundleObjectSchema>> = canonicalEvidenceBundleObjectSchema.superRefine((bundle, context) => {
   if (bundle.runtimeEvidenceClock && !resolveRuntimeEvidenceClock(bundle)) {
     context.addIssue({ code: z.ZodIssueCode.custom, message: "Runtime evidence clock is not bound to this bundle and lane.", path: ["runtimeEvidenceClock"] });

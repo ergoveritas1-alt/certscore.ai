@@ -7,6 +7,7 @@ import { collectionRecipientPriorities } from "./collection-recipient-retention.
 import {gpcProofEventPriorities} from "./gpc-proof-retention.js";
 import type { LocalGpcAdaptiveParticipant } from "./local-gpc-adaptive.js";
 export { createLocalGpcAdaptivePair, type LocalGpcAdaptiveParticipant } from "./local-gpc-adaptive.js";
+export { LocalGpcIdentityScan } from "./local-gpc-identity-scan.js";
 import { buildScanEvidenceLaneAssessment } from "./scan-evidence-lane-assessment.js";
 import { unavailableAccessibilityAudit } from "./accessibility-audit.js";
 import { ACCESSIBILITY_AUDIT_BUDGET_MS } from "@certscore/contracts";
@@ -55,6 +56,7 @@ import {
   derivePolicySurfaceInspectionOutcome,
   isVerifiedTerminalConsentPacket,
   verifyConsentControlInspection,
+  retainExpandedIdentityEndpoint,
 } from "@certscore/contracts";
 import { isExplicitBlockingChallengeText } from "./consent-geometry-access.js";
 import { resolveCanonicalVendor, resolveVendorObservations } from "@certscore/vendor-resolver";
@@ -312,7 +314,7 @@ export interface RunScanInput {
   resourceInventoryDiscovery?: boolean;
   evidenceLane?: "combined" | "consent_proof" | "runtime_evidence" | "policy_evidence" | "gpc_observation";
   /** Trusted immutable per-scan profile; never inferred from target content or public debug fields. */
-  runtimeGraph?: { scanId: string; mode: "capture_only" | "project" };
+  runtimeGraph?: { scanId: string; mode: "capture_only" | "project"; localGpcIdentity?: boolean | import("./local-gpc-identity-scan.js").LocalGpcIdentityScan };
   /**
    * Allows a dedicated runtime-evidence worker to finish only the deterministic
    * canonical projection after its parent capture deadline is observed. This
@@ -549,6 +551,12 @@ export async function runScan(input: RunScanInput): Promise<CanonicalEvidenceBun
     status: "started" | "completed";
   } | undefined;
   let preConsentRuntimePreviewDelivered = false;
+  const resolveRetainedVendors = (inputs: Parameters<typeof resolveVendorObservations>[0]) => {
+    const observations = resolveVendorObservations(inputs);
+    return input.runtimeGraph?.localGpcIdentity === undefined ? observations : observations.map(observation => ({
+      ...observation, matchedUrls: [...new Set(observation.matchedUrls.map(url => retainExpandedIdentityEndpoint(url)))],
+    }));
+  };
   const notifyPreConsentRuntimePreview = (checkpoint: PreConsentRuntimeCheckpoint) => {
     if (
       preConsentRuntimePreviewDelivered ||
@@ -559,7 +567,7 @@ export async function runScan(input: RunScanInput): Promise<CanonicalEvidenceBun
     }
     preConsentRuntimePreviewDelivered = true;
     try {
-      const normalizedVendorObservations = resolveVendorObservations(checkpoint.vendorResolverInputs);
+      const normalizedVendorObservations = resolveRetainedVendors(checkpoint.vendorResolverInputs);
       const thirdPartyRequests = checkpoint.networkEvents.filter(isThirdPartyNetworkEvent).length;
       const cookiesBeforeConsent = checkpoint.cookieSnapshots.reduce(
         (sum, snapshot) => sum + snapshot.cookies.length,
@@ -641,7 +649,7 @@ export async function runScan(input: RunScanInput): Promise<CanonicalEvidenceBun
           captureId: `${input.crawlPageCapture.inventoryGraph.pageId}:${input.crawlPageCapture.inventoryGraph.attemptId}:runtime_evidence`,
           scenario: "pre_consent", mode: "project", startedAt,
         } : input.runtimeGraph && evidenceLane !== "consent_proof" ? {
-          ...input.runtimeGraph, captureId: `${input.runtimeGraph.scanId}:${evidenceLane}`,
+          ...input.runtimeGraph, localGpcIdentity: evidenceLane === "runtime_evidence" || evidenceLane === "gpc_observation" ? input.runtimeGraph.localGpcIdentity : undefined, captureId: `${input.runtimeGraph.scanId}:${evidenceLane}`,
           scenario: evidenceLane === "gpc_observation" ? "gpc" : "pre_consent", startedAt,
         } : undefined,
         browser: sharedBrowser,
@@ -794,7 +802,7 @@ export async function runScan(input: RunScanInput): Promise<CanonicalEvidenceBun
           captureId: `${input.crawlPageCapture.inventoryGraph.pageId}:${input.crawlPageCapture.inventoryGraph.attemptId}:runtime_evidence`,
           scenario: "pre_consent", mode: "project", startedAt,
         } : input.runtimeGraph && evidenceLane !== "consent_proof" ? {
-          ...input.runtimeGraph, captureId: `${input.runtimeGraph.scanId}:${evidenceLane}`,
+          ...input.runtimeGraph, localGpcIdentity: evidenceLane === "runtime_evidence" || evidenceLane === "gpc_observation" ? input.runtimeGraph.localGpcIdentity : undefined, captureId: `${input.runtimeGraph.scanId}:${evidenceLane}`,
           scenario: evidenceLane === "gpc_observation" ? "gpc" : "pre_consent", startedAt,
         } : undefined,
         browserMode: "headed",
@@ -1271,7 +1279,7 @@ export async function runScan(input: RunScanInput): Promise<CanonicalEvidenceBun
   });
   const normalizedVendorObservations = earlyConfirmedNoGo
     ? []
-    : resolveVendorObservations(
+    : resolveRetainedVendors(
       [
         ...preConsentResult.vendorResolverInputs,
         ...(consentFlowResult?.vendorResolverInputs ?? []),
@@ -1472,6 +1480,7 @@ export async function runScan(input: RunScanInput): Promise<CanonicalEvidenceBun
     resourceInventoryContext,
     runtimeScriptEvidence: preConsentResult.runtimeScriptEvidence,
     storageReadTrace: preConsentResult.storageReadTrace,
+    gpcIdentityVisit: preConsentResult.gpcIdentityVisit,
     runtimeEvidenceGraphs: preConsentResult.runtimeEvidenceGraph ? [preConsentResult.runtimeEvidenceGraph] : undefined,
     scanId,
     url: input.url,
@@ -1632,7 +1641,7 @@ export function compactCanonicalEvidenceBundleForRetention(
 ): CanonicalEvidenceBundle {
   // The new graph has a separate hard cap; its bytes must never displace existing retained evidence.
   const coreValue = (value: CanonicalEvidenceBundle) => {
-    const { runtimeEvidenceGraphs: _graphs, runtimeEvidenceGraphDiagnostics: _diagnostics, gpcNavigationRecovery: _localRecovery, ...core } = value;
+    const { gpcIdentityVisit: _identity, runtimeEvidenceGraphs: _graphs, runtimeEvidenceGraphDiagnostics: _diagnostics, gpcNavigationRecovery: _localRecovery, ...core } = value;
     if (core.gpcImpactCapture?.localRetention === "local_gpc_complete.v2") {
       const {requestLedger: _localLedger, ...capture} = core.gpcImpactCapture;
       core.gpcImpactCapture = capture;

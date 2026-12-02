@@ -11,7 +11,7 @@ import {retainOriginalInitialOptOutSwitches} from "../original-initial-opt-out-s
 import {captureBoundRuntimeTextSnapshot,retainRuntimeOptOutSearch,type RuntimeTextCapture} from "../runtime-opt-out-text.js";
 import {isGateRuntimeTextTarget} from "@certscore/contracts";
 import { createResponseCompletionRecovery } from "../response-completion-recovery.js";
-import { classifyCanonicalCollectionEndpoint } from "@certscore/vendor-resolver";
+import { inspectGpcRequestQualification, classifyCanonicalCollectionEndpoint } from "@certscore/vendor-resolver";
 import { createCmpInitializationTracker, CMP_INITIALIZATION_SETTLE_POLICY } from "../cmp-initialization-settle.js";
 import {installPassiveTermlyInventoryCapture} from "../termly-network-inventory.js";
 import {cmpBasicEvidenceSchema,projectNetworkCmpCookies} from "@certscore/contracts";
@@ -87,6 +87,16 @@ import {
   isVerifiedTerminalConsentPacket,
   PRIVACY_EVIDENCE_LOCALE_REGISTRY,
 } from "@certscore/contracts";
+import { retainExpandedIdentityEndpoint, retainedIdentityEndpoint } from "@certscore/contracts";
+import { readMetaPixel } from "../gpc-meta-pixel.js";
+import { isIndexExchangeCollection, isRubiconExchangeCollection } from "@certscore/vendor-resolver";
+import { localHttpOutcomes } from "../local-http-outcomes.js";
+import {readLocalVendorPost} from "../local-vendor-post.js";
+import { localOpenRtbGpp } from "../local-openrtb-gpp.js";
+import { localCmpRequestClock } from "../local-cmp-request-clock.js";
+import { graphIdentity } from "../runtime-evidence-graph.js";
+import { readBeaconFields } from "../gpc-beacon-fields.js";
+import { hasRedirectQueryIdentityMatch, retainBeaconRequestUrl } from "../gpc-identity.js";
 import { installRuntimeGraphCapture, type RuntimeGraphCaptureInput } from "../runtime-evidence-graph-capture.js";
 import {
   isCanonicalIdSyncEndpoint,
@@ -622,6 +632,7 @@ export interface PreConsentRuntimeScannerResult {
   gpcOptOutObservation?: GpcOptOutObservation;
   gpcObservationSession?: GpcObservationSession;
   gpcImpactCapture?: GpcImpactCapture;
+  gpcIdentityVisit?: import("@certscore/contracts").GpcIdentityVisit;
   gpcNavigationRecovery?: import("@certscore/contracts").GpcNavigationRecovery;
   gpcImpactSemanticObservation?: GpcOptOutObservation;
   runtimeEvidenceGraph?: RuntimeEvidenceGraph;
@@ -722,6 +733,7 @@ export async function preConsentRuntimeScanner(
   let firstPartyHostname = getHostname(input.normalizedUrl) ?? undefined;
   let firstPartyDomain = getRegistrableDomainFromUrl(input.normalizedUrl) ?? undefined;
   const networkEvents: NetworkEvent[] = [];
+  let googleRemarketingRequests = 0;
   const networkResponseEvents: NetworkResponseEvent[] = [];
   const targetInfrastructureProviders = new Set<AutomatedAccessObservation["targetInfrastructure"]["providerCandidates"][number]>();
   const targetInfrastructureSignalCodes = new Set<string>();
@@ -850,10 +862,16 @@ export async function preConsentRuntimeScanner(
     captureId: randomUUID(), documentIdentity: () => currentBrowserDocumentIdentity(page),
   } : undefined;
   const impactMonitorKey = impactSemanticBinding ? `__certscore_gpc_${impactSemanticBinding.captureId.replaceAll("-", "")}` : undefined;
-  if (impactMonitorKey) await installGpcSemanticMonitor(browserContext, impactMonitorKey);
+  let localBodyInspections = 0;
+  const localGraph=input.runtimeGraph;
+  const scanIdentity=localGraph?.localGpcIdentity;
+  const tokenizeUuid=localGraph && typeof scanIdentity==="object" ? (uuid:string)=>scanIdentity.tokenFor(localGraph.scanId,uuid) : undefined;
+  const localClock = tokenizeUuid ? localCmpRequestClock(input.scanStartedAtMs) : undefined;
+  const localHttp = localClock ? localHttpOutcomes() : undefined;
+  if (impactMonitorKey) await installGpcSemanticMonitor(browserContext, impactMonitorKey, !!localClock);
   let retainedImpactSemanticObservation: GpcOptOutObservation | undefined;
   const gpcObservationSession = prototypeBinding ? await startGpcObservationSession({
-    page, scanId: input.gpcOptOutPrototype!.scanId, captureId: prototypeBinding.captureId, scanStartedAtMs: input.scanStartedAtMs,
+    page, localRequestTimeline:!!localClock, scanId: input.gpcOptOutPrototype!.scanId, captureId: prototypeBinding.captureId, scanStartedAtMs: input.scanStartedAtMs,
     impactCapture: input.globalPrivacyControlEnabled === true ? impactCapture : undefined,
   }).catch(() => undefined) : undefined;
   let gpcMonitorResult: { callbacks: number; dropped: number; registered: boolean } | undefined;
@@ -868,7 +886,7 @@ export async function preConsentRuntimeScanner(
     : undefined;
   const finishGraph = (reason?: string) => {
     responseCaptureFinalized = true;
-    try { return graphCapture?.finish(reason ?? (pendingResponseCaptures.size ? "legacy_response_enrichment_incomplete" : undefined)); } catch { return undefined; }
+    try { return graphCapture?.finish(reason ?? (pendingResponseCaptures.size ? "legacy_response_enrichment_incomplete" : undefined), networkEvents); } catch { return undefined; }
   };
   let pageCrashObserved = false;
   const recordPageCrash = () => {
@@ -885,6 +903,16 @@ export async function preConsentRuntimeScanner(
     documentIdentityState: browserDocumentIdentityState,
     trackRuntimeDocument: bindStartingPageText,
     onSessionReady:(session,mainFrameId)=>{
+      if (localHttp) {
+        session.on("Network.requestWillBeSent", e => localHttp.start(e));
+        session.on("Network.responseReceived", e => localHttp.response(e.requestId,e.response));
+        session.on("Network.loadingFailed", e => localHttp.failed(e.requestId,!!e.blockedReason,!!e.canceled));
+      }
+      if (localClock && mainFrameId) {
+        session.on("Page.frameNavigated", e => localClock.navigate(e.frame));
+        session.on("Page.frameDetached", e => localClock.detach(e.frameId));
+        session.on("Network.requestWillBeSent", e => localClock.onStart(e,mainFrameId));
+      }
       if(input.captureScope!=="consent_proof" || !input.cmpBasicScanId || !mainFrameId)return;
       termlyNetworkInventory=installPassiveTermlyInventoryCapture({session,mainFrameId,targetUrl:input.normalizedUrl,
         now:()=>elapsed(input.scanStartedAtMs),readBinding:()=>({url:page.url(),token:currentBrowserDocumentIdentity(page)?.token}),
@@ -1013,6 +1041,7 @@ export async function preConsentRuntimeScanner(
     const responsibleScriptUrl = initiatorChain.find((value) =>
       classifyParty(value, topLevelForParty) === "third_party"
     );
+    const retainedUrl = retainIdentityUrl(requestUrl);
     const event: NetworkEvent = {
       eventId: nextId("net"),
       eventType: "network_request",
@@ -1022,7 +1051,7 @@ export async function preConsentRuntimeScanner(
       scenario: SCENARIO,
       consentStateAtTime: "pre_consent",
       pagePhase: "initial_navigation",
-      url: requestUrl,
+      url: retainedUrl,
       hostname,
       registrableDomain,
       firstParty: party === "first_party",
@@ -1044,10 +1073,10 @@ export async function preConsentRuntimeScanner(
       directVsInferred: "direct",
       method: request.method(),
       resourceType: request.resourceType(),
-      requestUrl,
-      normalizedUrl: normalizeUrlSafely(requestUrl),
+      requestUrl: retainedUrl,
+      normalizedUrl: normalizeUrlSafely(retainedUrl),
       requestHostname: hostname,
-      path: pathFromUrl(requestUrl),
+      path: pathFromUrl(retainedUrl),
       queryParamNames: querySignals.queryParamNames,
       identifierParamNames: querySignals.identifierParamNames,
       advertisingClickIdParamNames: querySignals.advertisingClickIdParamNames,
@@ -1082,8 +1111,57 @@ export async function preConsentRuntimeScanner(
       relatedEvidenceRefs: [],
       requestPayloadSignals: payload.signals,
     };
+    if (localClock && request.method()==="POST" && (hostname==="alb.reddit.com" || hostname==="pagead2.googlesyndication.com")) {
+      const readUuid = tokenizeUuid && ((uuid:string) => {
+        const token = tokenizeUuid(uuid);
+        if (isMainFrame) graphCapture?.observeRedditPostUuid(token.id, uuid);
+        return token;
+      });
+      event.localVendorPost=readLocalVendorPost(new URL(requestUrl),request.method(),payload.body,headers["content-type"] ?? "",readUuid);
+    }
+    if (localClock && request.method() === "POST" && (hostname === "htlb.casalemedia.com" || hostname === "fastlane.rubiconproject.com")) {
+      const url = new URL(requestUrl);
+      if (isIndexExchangeCollection(url) || isRubiconExchangeCollection(url)) {
+        event.localBodyGpp = localBodyInspections++ < 32 ? localOpenRtbGpp(url,payload.body) : {coverage:"inspection_cap"};
+      }
+    }
+    if (localClock && !isMainFrame && request.certscoreNetworkId) localClock.bindChild(event,request.certscoreNetworkId,requestUrl);
+    if (localClock && !isMainFrame && requestUrl.includes("facebook.com/tr")) {
+      event.localChildMetaPixel = readMetaPixel(new URL(requestUrl),request.method(),payload.body,headers["content-type"] ?? "")?.safe;
+    }
+    if (localHttp && request.certscoreNetworkId && request.certscoreNetworkId.length<=160) {
+      let hop=0;
+      for (let from=redirectedFrom; from && hop<24; from=from.redirectedFrom()) hop++;
+      if (hop<24) {
+        localHttp.bind(event,request.certscoreNetworkId,hop,request.method(),requestUrl);
+        if (isMainFrame) event.sharedRequestId=graphIdentity("main","request",request.certscoreNetworkId,hop);
+      }
+    }
+    if (isMainFrame && localClock) {
+      localClock?.bind(event);
+      if (redirectedFromId && redirectedFrom && redirectedFrom.frame() === frame && hasRedirectQueryIdentityMatch(redirectedFrom.url(), requestUrl))
+        event.localRedirectIdentityMatch = true;
+      if (requestUrl.includes("facebook.com/tr")) {
+        const meta = readMetaPixel(new URL(requestUrl), request.method(), payload.body, headers["content-type"] ?? "");
+        if (meta) {
+          event.metaPixel = meta.safe;
+          // Preserve the existing URL qualification before dropping the wire query.
+          if (requestUrl.includes("?")) event.metaPixelUrlQualification = inspectGpcRequestQualification(requestUrl, {
+            gpcDelivered: safeHeaders.secGpc === "1", requestAtMs: event.timestampMs,
+          });
+        }
+      }
+    }
     const googleConsentMode = captureGoogleConsentModeRequest({ url: requestUrl, requestId, timestampMs: event.timestampMs });
     if (googleConsentMode) event.googleConsentMode = googleConsentMode;
+    if (isMainFrame && typeof input.runtimeGraph?.localGpcIdentity === "object" &&
+        googleRemarketingRequests < 32 && requestUrl.includes("/pagead/1p-user-list/")) {
+      const fields = readBeaconFields(requestUrl);
+      if (fields?.endpoint === "google_remarketing") {
+        event.googleRemarketingFlags = fields.query;
+        googleRemarketingRequests++;
+      }
+    }
     // Passive form events are main-document only. Child requests must not borrow
     // its loader token or consume the form tracer's bounded request inventory.
     if (isMainFrame) {
@@ -1098,7 +1176,7 @@ export async function preConsentRuntimeScanner(
     vendorResolverInputs.push({
       ...resolverInputForEvent(event),
       type: request.resourceType() === "script" ? "script" : "request",
-      url: requestUrl,
+      url: input.runtimeGraph?.localGpcIdentity !== undefined ? retainBeaconRequestUrl(requestUrl) : requestUrl,
       hostname,
     });
     for (const cookieName of safeHeaders.cookieNames) {
@@ -2640,7 +2718,7 @@ export async function preConsentRuntimeScanner(
       }
     }
 
-    await evidenceQuietPromise;
+    const quietAtCheckpoint = await evidenceQuietPromise;
     evidenceQuietCompleted = true;
     recordInstantTiming(timingBreakdown, "network capture",
       `Captured ${networkEvents.length} request events and ${networkResponseEvents.length} response events during navigation and the bounded evidence-aware quiet window.`);
@@ -3064,7 +3142,8 @@ export async function preConsentRuntimeScanner(
     const documentCookieWrites = graphCapture ? [] : await readCookieWriteProbe(page);
     graphCapture?.cookies(cookies);
     // Concurrent metadata-only work remains inside this lane's existing absolute deadline.
-    void graphCapture?.snapshotStorage();
+    void graphCapture?.snapshotStorage({loader:cookieCaptureAfter.documentIdentity?.token,settled:runtimeDocumentSettle?.status === "settled" ||
+      ((!runtimeDocumentSettle || runtimeDocumentSettle.status === "already_ready") && quietAtCheckpoint.status === "quiet")});
     const cookieSnapshot: CookieSnapshot = {
       artifactId: "cookie_snapshot_pre_consent",
       ...(cookieCaptureCoverage ? {captureCoverage:cookieCaptureCoverage} : {}),
@@ -5176,6 +5255,7 @@ export async function preConsentRuntimeScanner(
       cmpBasicEvidence: currentCmpBasicEvidence(),
       collectionSurfaceSnapshots,
       runtimeEvidenceGraph: finalizedProxyGraph ?? finishGraph(),
+      gpcIdentityVisit: graphCapture?.identityVisit(),
       runtimeScriptEvidence: graphCapture?.scriptEvidence(),
       storageReadTrace: graphCapture?.storageReadTrace(),
       moduleRun: {
@@ -5414,11 +5494,13 @@ export async function preConsentRuntimeScanner(
     // Status and request identity are already observed by the response event.
     // Retain them before any asynchronous header/destination read can stall.
     // Empty metadata here is not proof that no Set-Cookie header was sent.
+    const retainedUrl = retainIdentityUrl(responseUrl);
     const responseEvent: NetworkResponseEvent = {
       eventId: nextId("resp"), eventType: "network_response", requestId, metadataCapture: "pending",
+      ...(requestEvent?.sharedRequestId ? { sharedRequestId: requestEvent.sharedRequestId } : {}),
       timestampMs: elapsed(input.scanStartedAtMs), sourceScanner: SOURCE_SCANNER,
       scenario: SCENARIO, consentStateAtTime: "pre_consent", pagePhase: "initial_navigation",
-      url: responseUrl, responseUrl, hostname, registrableDomain,
+      url: retainedUrl, responseUrl: retainedUrl, hostname, registrableDomain,
       firstParty: party === "first_party", thirdParty: party === "third_party",
       topLevelUrl: page.url() === "about:blank" ? input.normalizedUrl : page.url(),
       documentUrl: requestEvent?.documentUrl, evidenceRefs: [], confidence: 0.95, directVsInferred: "direct",
@@ -5455,10 +5537,11 @@ export async function preConsentRuntimeScanner(
       .filter((metadata): metadata is SetCookieMetadata => Boolean(metadata))
       .filter((metadata) => isValidSetCookieDomainForResponse(metadata.domain, hostname));
     const safeHeaders = { ...responseEvent.responseHeaders, ...safeResponseHeaders(headers) };
+    if (safeHeaders.location) safeHeaders.location = retainIdentityUrl(safeHeaders.location, responseUrl);
     const timing = responseTiming(response);
     Object.assign(responseEvent, {
       metadataCapture: headersComplete ? "complete" : "limited",
-      normalizedUrl: normalizeUrlSafely(responseUrl),
+      normalizedUrl: normalizeUrlSafely(retainedUrl),
       status: response.status(),
       contentType: headers["content-type"],
       mimeType: headers["content-type"],
@@ -5469,7 +5552,7 @@ export async function preConsentRuntimeScanner(
       networkConnection: requestEvent?.networkConnection,
       responseHeaders: safeHeaders,
       cacheHeaders: pickHeaders(headers, ["cache-control", "expires"]),
-      locationRedirectHeader: headers.location,
+      locationRedirectHeader: safeHeaders.location,
       accessControlHeaders: pickHeaders(headers, [
         "access-control-allow-origin",
         "access-control-allow-credentials",
@@ -5581,6 +5664,12 @@ export async function preConsentRuntimeScanner(
       });
     }
     await enrichment;
+  }
+
+  function retainIdentityUrl(value: string, base?: string) {
+    const safe = retainedIdentityEndpoint(value, base);
+    if (input.runtimeGraph?.localGpcIdentity === undefined) return safe;
+    return retainExpandedIdentityEndpoint(retainBeaconRequestUrl(safe, base), base);
   }
 }
 

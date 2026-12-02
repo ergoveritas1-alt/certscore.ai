@@ -1,4 +1,6 @@
 import { readBoundGpcCmpStateComparison } from "@certscore/contracts";
+import { GPC_REQUEST_FINDINGS, type GpcRequestFindingId } from "@certscore/contracts";
+import { deriveGpcRequestFindings } from "./gpc-request-finding-policy";
 import { CALIFORNIA_AGENT_REGISTRATION_ID } from "@certscore/contracts";
 import {CALIFORNIA_COMBINED_OPT_OUT_POLICY} from "@certscore/contracts";
 import { GDPR_NARROW_RULES, gdprNarrowFindingId, GDPR_NARROW_SIGNAL, isActiveGdprNarrowKind } from "@certscore/contracts";
@@ -3871,6 +3873,27 @@ function buildGppPropagationConcerns(runtimeArtifacts: Record<string, unknown> |
     signalSource:"runtime_artifact_signal",sourceType:"signal"})];
 }
 
+function buildGpcRequestConcerns(runtimeArtifacts: Record<string, unknown> | null | undefined, domainContext?: ScanDomainContext) {
+  const findings = deriveGpcRequestFindings(runtimeArtifacts?.gpcResponseAssessment ?? runtimeArtifacts?.gpc_response_assessment);
+  if (!findings) return [];
+  const {assessment, evidence} = findings;
+  const {requests} = assessment.observation;
+  const label = (requestId: string) => requests.advertisingCollectionRecipients?.rows.find(r => r.evidenceId === requestId)?.label ??
+    requests.collectionReview?.rows.find(r => r.evidenceId === requestId)?.label ?? "Recipient";
+  const messages = {
+    gpc_collection_after_recorded_opt_out: evidence.gpc_collection_after_recorded_opt_out.map(r => `${label(r.evidenceId)} (${r.evidenceId}) responded after a same-document CMP reading recorded an opt-out.`),
+    gpc_outbound_gpp_opt_out_conflict: evidence.gpc_outbound_gpp_opt_out_conflict.map(({row,sectionId,fields}) => `${label(row.evidenceId)} (${row.evidenceId}) received GPP section ${sectionId} with the ${fields.join(" and ")} opt-out unset after the CMP recorded it.`),
+    gpc_cross_recipient_identity_sync: evidence.gpc_cross_recipient_identity_sync.map(r => `${label(r.fromEvidenceId)} (${r.fromEvidenceId}) redirected to ${label(r.toEvidenceId)} (${r.toEvidenceId}) with a matched identifier.`),
+  };
+  const refs = [assessment.comparison.gpcArtifact?.uri ?? "", ...assessment.comparison.evidenceRefs].filter(Boolean).slice(0,32);
+  return (Object.keys(messages) as GpcRequestFindingId[]).flatMap(id => messages[id].length ? [buildConcernFromSharedInput({
+    categoryId:"privacy", domainContext, title:GPC_REQUEST_FINDINGS[id], description:messages[id].slice(0, 5).join(" "),
+    evidence:refs, observedValue:"observed", originKey:`privacy.${id}`, originType:"runtime_artifact",
+    rawEvidence:{gpcResponseAssessment:assessment, scoreEffect:"none", runtimeEvidenceArtifacts:refs},
+    severity:"low", signalKey:`privacy.${id}`, signalLabel:GPC_REQUEST_FINDINGS[id], signalSource:"runtime_artifact_signal", sourceType:"signal",
+  })] : []);
+}
+
 function buildGpcResponseConcerns(
   runtimeArtifacts: Record<string, unknown> | null | undefined,
   domainContext?: ScanDomainContext,
@@ -4785,6 +4808,7 @@ export function buildNormalizedConcerns(input: {
     ...buildConsentControlInventoryConcerns(input.runtimeArtifacts, input.domainContext),
     ...buildGpcResponseConcerns(input.runtimeArtifacts, input.domainContext),
     ...buildGppPropagationConcerns(input.runtimeArtifacts, input.domainContext),
+    ...buildGpcRequestConcerns(input.runtimeArtifacts, input.domainContext),
     ...buildCaliforniaPostRejectConcerns(input.runtimeArtifacts, input.domainContext),
     ...buildCaliforniaCollectionReviewConcerns(input.runtimeArtifacts, input.domainContext),
     ...buildConsentDismissWithoutRejectConcerns(input.runtimeArtifacts, input.domainContext),

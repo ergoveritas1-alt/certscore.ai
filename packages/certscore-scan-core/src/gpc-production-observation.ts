@@ -15,6 +15,7 @@ import { evaluateGpcObservationSession } from "./gpc-observation-completion.js";
 import type { GpcPrototypeArtifact } from "./gpc-opt-out-assessment.js";
 import { gpcEndpointEvidence } from "./gpc-vendor-evidence.js";
 import { readTrustArcGpcStatus } from "./gpc-trustarc-readback.js";
+import { buildGpcRequestLevelProof } from "./gpc-request-level-proof.js";
 
 /** A consent ping can use the same endpoint. Require an explicit page view of the observed document. */
 function isGoogleGpcPageView(event: NetworkEvent, documentHash: string) {
@@ -215,7 +216,7 @@ export function buildGpcProductionObservation(input: { scanId: string; source?: 
       const receipt = proofs.get(event.eventId)?.proof.reviewEvent;
       const openAiMeasurement = reviewEvents.has(event.eventId) && receipt?.kind === "openai_event_post" &&
         receipt.batchInspection === "measurement_observed";
-      reviewRows.push({...(openAiMeasurement ? {measurement:"openai_pixel_measurement" as const} : {}),...(googlePageView ? {measurement:"google_ccm_document_page_view" as const} : {}),evidenceId:event.eventId,entityId:resolved.registryAttribution.entityId,label:resolved.entity,
+      reviewRows.push({...(event.sharedRequestId ? {sharedRequestId:event.sharedRequestId} : {}),...(openAiMeasurement ? {measurement:"openai_pixel_measurement" as const} : {}),...(googlePageView ? {measurement:"google_ccm_document_page_view" as const} : {}),evidenceId:event.eventId,entityId:resolved.registryAttribution.entityId,label:resolved.entity,
         purpose:resolved.purpose as "analytics"|"advertising"|"marketing"|"session_replay",observedAtMs:event.timestampMs,httpStatus:status,
         qualification:allQualifications.get(event.eventId) ?? qualifyGpcRequest(event,session!,{gpcDelivered:true,requestAtMs:event.timestampMs})});
     }
@@ -286,6 +287,16 @@ export function buildGpcProductionObservation(input: { scanId: string; source?: 
       applicableSections:[prior.state.sectionId],cmpEvidence:{observedAtMs:prior.observedAtMs,sectionId:prior.state.sectionId,
         stateSha256:prior.stateSha256,gpc:true}});
   }
+  const selectedReview = prioritizeGpcRecipients(reviewRows, r => r.entityId, () => false, 32);
+  const proofRows = new Map(selectedCollection.map(event => [event.eventId, {
+    entityId: collectionRecipients.get(event.eventId)!.entityId, role: allQualifications.get(event.eventId)!,
+  }]));
+  for (const row of selectedReview) if (!proofRows.has(row.evidenceId))
+    proofRows.set(row.evidenceId, {entityId: row.entityId, role: row.qualification});
+  const requestLevelProof = bundle && presenceInspected ? buildGpcRequestLevelProof(bundle, classified.flatMap(event => {
+    const proof = proofRows.get(event.eventId);
+    return proof ? [{event, ...proof}] : [];
+  })) : undefined;
   return gpcBoundedObservationSchema.parse({
     contractVersion: "certscore.gpc-bounded-observation.v1", scanId:input.scanId, scope: "main_document_and_retained_http_requests",
     status: result.completed && representative ? "complete" : result.sourceVerified ? "limited" : "unavailable",
@@ -296,6 +307,9 @@ export function buildGpcProductionObservation(input: { scanId: string; source?: 
     ...(presenceInspected ? {presenceEvidence:prioritizeGpcRecipients(presenceEvidence,r=>r.entityId,()=>false,32)} : {}),
     delivery: result.delivery, semanticProbe: semantic?.gppStatus ?? "incomplete",
     ...(semanticReadiness ? {semanticReadiness} : {}),
+    ...(statusBound && semantic.passiveCmpIdentity ? {passiveCmpIdentity: {
+      ...semantic.passiveCmpIdentity, observedAtMs: semantic.capturedAtMs,
+    }} : {}),
     ...(event?.state && typeof event.state.gpc === "boolean" ? { cmpEventReadback: {
       source: "gpp_listener_ping_data.v1", sectionId: event.state.sectionId, received: event.state.gpc, observedAtMs: event.observedAtMs,
     } } : {}),
@@ -304,6 +318,7 @@ export function buildGpcProductionObservation(input: { scanId: string; source?: 
     ...(statusReadback ? { cmpStatusReadback: statusReadback } : {}),
     acknowledgment: { observed: result.acknowledgmentObserved, captureComplete: result.acknowledgmentCaptureComplete },
     requests: { count: result.requestCapture.count, blockedBeforeTransmissionCount: result.requestCapture.blockedBeforeTransmissionCount, complete: result.requestCapture.complete,
+      ...(result.sourceVerified && session ? { withGpcHeaderCount: session.requests.filter(row => row.secGpc === "1" && !row.preTransmissionBlock).length } : {}),
       fromMs: result.requestCapture.fromMs, documentCommittedAtMs: result.requestCapture.documentCommittedAtMs, throughMs: result.requestCapture.throughMs,
       advertisingCollectionCount: advertisingCollection.filter(event=>!propertyCandidates.has(event.eventId)).length + supportedCandidates.filter(event=>Boolean(allQualifications.get(event.eventId)?.propertyEvidence)).length,
       advertisingCollectionEvidenceIds: selectedCollection.map(row=>row.eventId),
@@ -312,8 +327,9 @@ export function buildGpcProductionObservation(input: { scanId: string; source?: 
       advertisingCollectionQualification: { policyVersion: qualification.some(row=>row.policyVersion==="ca_sale_sharing_qualification.v5-magnite-auction")?"gpc_sale_sharing_evidence.v7-auctions":qualification.some(row=>row.policyVersion==="ca_sale_sharing_qualification.v4-index-auction")?"gpc_sale_sharing_evidence.v6-index-auction":GPC_REQUEST_QUALIFICATION_POLICY, rows:qualification },
       ...(qualification.some(row=>row.propertyEvidence) ? {propertySaleSharingSource:propertySource} : {}),
       gppPropagation: propagation,
+      ...(requestLevelProof ? {requestLevelProof} : {}),
       classifiedCount: classified.length, collectionCount: classified.filter(r => r.collectionEndpointObserved || reviewEvents.has(r.eventId)).length,
-      collectionReview: {policyVersion:"gpc_collection_review.v2-google-page-view",rows:prioritizeGpcRecipients(reviewRows,r=>r.entityId,()=>false,32)},
+      collectionReview: {policyVersion:"gpc_collection_review.v2-google-page-view",rows:selectedReview},
       evidenceIds: classified.slice(0, 100).map(r => r.eventId), samplesTruncated: classified.length > 100 },
     limitationKeys, scoreEffect: "none", legalInterpretation: "not_assessed",
   });

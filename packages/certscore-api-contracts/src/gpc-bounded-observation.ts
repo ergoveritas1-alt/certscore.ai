@@ -76,6 +76,53 @@ export const saleSharingRequestQualificationSchema = z.object({
 }).strict();
 /** Shared closed activity/basis mapping; no finding qualification is inferred. */
 export function gpcQualificationActivityForBasis(basis: keyof typeof activityByBasis) { return activityByBasis[basis]; }
+
+const proofField = z.enum(["on", "off", "absent", "unrecognized"]);
+const redditField = ["absent", "duplicate", "unknown", "unrecognized"] as const;
+const vendorProcessingSchema = z.discriminatedUnion("kind", [
+  z.object({kind: z.literal("reddit_pixel"), coverage: z.enum(["complete", "body_unavailable", "unsupported_body", "limited", "invalid_query"]),
+    dpm: z.enum(["ldu", ...redditField]), dpcc: z.enum(["US", "other", ...redditField]), dprc: z.enum(["CA", "other", ...redditField])}).strict(),
+  z.object({kind: z.literal("microsoft_uet"), query: z.object({
+    adStorage: z.enum(["granted", "denied", "absent", "unrecognized"]),
+    eventType: z.enum(["page_load", "custom", "absent", "unrecognized"]),
+    clickId: z.enum(["present", "absent", "unrecognized"]),
+  }).strict().nullable()}).strict(),
+  z.object({kind: z.literal("google_remarketing"), query: z.object({rdp: proofField, npa: proofField, ltd: proofField}).strict().nullable()}).strict(),
+  z.object({kind: z.literal("meta_pixel"), coverage: z.enum(["inspected", "unsupported_body", "unavailable", "truncated"]),
+    ldu: z.enum(["declared", "explicit_empty", "absent", "unknown"])}).strict(),
+]);
+
+const evidenceRef = z.string().regex(/^[a-f0-9]{32}$/);
+export const gpcRequestLevelProofRowSchema = z.object({
+  evidenceId: z.string().regex(/^net_\d+$/), responseEvidenceId: z.string().regex(/^resp_\d+$/),
+  sharedRequestId: evidenceRef.optional(),
+  entityId: z.string().regex(/^ent_[a-f0-9]{12}$/), secGpc: z.literal("1"),
+  observedAtMs: count, responseAtMs: count, httpStatus: z.number().int().min(200).max(399),
+  basis: saleSharingRequestQualificationSchema.shape.basis,
+  processing: z.object({gppStatus: gpcRequestGppSchema.shape.status.optional(),
+    signals: saleSharingRequestQualificationSchema.shape.processingSignals,
+    headers: z.enum(["complete", "unavailable", "limited", "not_inspected"]),
+    body: z.enum(["complete", "absent", "unavailable", "limited", "unsupported", "not_inspected"]),
+    vendor: vendorProcessingSchema.optional(),
+  }).strict(),
+  cmpRequestStartMs: count.optional(),
+  priorGpp: z.object({sampleAtMs: count, source: z.enum(["ping", "listener"]),
+    sectionId: z.union([z.literal(7), z.literal(8)]).optional(),
+    gpc: z.enum(["received", "not_received", "unknown"]), sale: axis, sharing: axis}).strict().optional(),
+  priorCookiebot: z.object({sampleAtMs: count, source: z.enum(["sdk_load", "dom_content_loaded", "consent_ready", "accept", "decline"]),
+    marketing: z.boolean().nullable(), hasResponse: z.boolean().nullable()}).strict().optional(),
+  sourceMatches: z.array(z.object({evidenceId: evidenceRef, kind: z.enum(["exact", "reddit_cookie_component"]),
+    cookie: z.enum(["_rdt_uuid", "_uetvid", "_fbp", "_fbc"]).optional(),
+    via: z.enum(["query", "path", "body", "header", "redirect"])}).strict()).max(4),
+  sequence: z.literal("identified_collection_after_recorded_opt_out").optional(),
+}).strict();
+export type GpcRequestLevelProofRow = z.infer<typeof gpcRequestLevelProofRowSchema>;
+
+export const gpcPassiveCmpIdentitySchema = z.object({
+  provider: z.enum(["OneTrust", "Sourcepoint"]),
+  source: z.enum(["gpp_registered_cmp_id", "cmp_script_request"]),
+}).strict();
+
 /** Facts within a retained window. Completion is never an opt-out or compliance decision. */
 export const gpcBoundedObservationSchema = z.object({
   contractVersion: z.literal("certscore.gpc-bounded-observation.v1"),
@@ -93,6 +140,7 @@ export const gpcBoundedObservationSchema = z.object({
   }).strict()).max(32).optional(),
   delivery: z.object({ httpHeaderRetained: z.boolean(), mainNavigatorReadbackRetained: z.boolean(), fullContextVerified: z.boolean() }).strict(),
   semanticProbe: z.enum(["observed", "unsupported", "unavailable", "not_ready", "invalid", "incomplete"]),
+  passiveCmpIdentity: gpcPassiveCmpIdentitySchema.extend({ observedAtMs: count }).optional(),
   // Latest explicit bit in the bounded listener history, at the event's own time.
   cmpEventReadback: z.object({
     source: z.literal("gpp_listener_ping_data.v1"),
@@ -116,11 +164,16 @@ export const gpcBoundedObservationSchema = z.object({
     observedAtMs: count,
   }).strict().optional(),
   acknowledgment: z.object({ observed: z.boolean(), captureComplete: z.boolean() }).strict(),
-  requests: z.object({ count, blockedBeforeTransmissionCount: count, complete: z.boolean(), fromMs: count.nullable(), documentCommittedAtMs: count.nullable(), throughMs: count.nullable(),
+  requests: z.object({ count, withGpcHeaderCount: count.optional(), blockedBeforeTransmissionCount: count, complete: z.boolean(), fromMs: count.nullable(), documentCommittedAtMs: count.nullable(), throughMs: count.nullable(),
     classifiedCount: count, collectionCount: count,
+    requestLevelProof: z.object({contractVersion: z.literal("gpc_request_level_proof.v1"), scoreEffect: z.literal("none"),
+      identitySyncs: z.array(z.object({fromEvidenceId: gpcRequestLevelProofRowSchema.shape.evidenceId,
+        toEvidenceId: gpcRequestLevelProofRowSchema.shape.evidenceId, match: z.literal("same_query_identifier")}).strict()).min(1).max(32).optional(),
+      rows: z.array(gpcRequestLevelProofRowSchema).min(1).max(32)}).strict().optional(),
     collectionReview: z.object({
       policyVersion: z.enum(["gpc_collection_review.v1", "gpc_collection_review.v2-google-page-view"]),
       rows: z.array(z.object({
+        sharedRequestId: z.string().regex(/^[a-f0-9]{32}$/).optional(),
         evidenceId: z.string().min(1).max(160), entityId: z.string().regex(/^ent_[a-f0-9]{12}$/),
         label: z.string().min(1).max(200), observedAtMs: count,
         purpose: z.enum(["analytics", "advertising", "marketing", "session_replay"]),
@@ -156,7 +209,7 @@ export const gpcBoundedObservationSchema = z.object({
   const statusReadback = o.cmpStatusReadback;
   if (statusReadback && !["hubspot_applied_gpc", "trustarc_consent_request_gpc"].includes(statusReadback.source) && !o.acknowledgment.observed)
     ctx.addIssue({code:z.ZodIssueCode.custom,message:"Displayed GPC readback requires a retained acknowledgment."});
-  for (const readback of [o.cmpEventReadback, statusReadback]) if (readback && (!o.scanId || !o.sourceSha256 || !o.sessionSha256 || !o.documentUrlSha256 ||
+  for (const readback of [o.cmpEventReadback, statusReadback, o.passiveCmpIdentity]) if (readback && (!o.scanId || !o.sourceSha256 || !o.sessionSha256 || !o.documentUrlSha256 ||
     !o.positiveEvidence?.representativeDocument || !o.delivery.httpHeaderRetained || !o.delivery.mainNavigatorReadbackRetained ||
     o.status === "unavailable" || o.semanticProbe === "incomplete" || o.requests.documentCommittedAtMs === null ||
     o.requests.throughMs === null || o.requests.fromMs === null ||
@@ -191,6 +244,32 @@ export const gpcBoundedObservationSchema = z.object({
     ctx.addIssue({code:z.ZodIssueCode.custom,message:"Collection review requires verified source, signal, document and timed successful collection."});
   const recipients = o.requests.advertisingCollectionRecipients;
   const qualification = o.requests.advertisingCollectionQualification;
+  const requestProof = o.requests.requestLevelProof;
+  if (requestProof && (!o.scanId || !o.sourceSha256 || !o.sessionSha256 || !o.documentUrlSha256 ||
+    !o.positiveEvidence?.representativeDocument || !o.delivery.httpHeaderRetained || !o.delivery.mainNavigatorReadbackRetained ||
+    new Set(requestProof.rows.map(row => row.evidenceId)).size !== requestProof.rows.length ||
+    new Set(requestProof.rows.map(row => row.responseEvidenceId)).size !== requestProof.rows.length || requestProof.rows.some(row => {
+      const reviewed = review?.rows.find(r => r.evidenceId === row.evidenceId);
+      const recipient = recipients?.rows.find(r => r.evidenceId === row.evidenceId);
+      const role = qualification?.rows.find(r => r.evidenceId === row.evidenceId) ?? reviewed?.qualification;
+      return !role || (!reviewed && !recipient) || row.basis !== role.basis ||
+        row.entityId !== (reviewed ?? recipient)?.entityId || row.observedAtMs !== (reviewed ?? recipient)?.observedAtMs ||
+        Boolean(reviewed && (reviewed.httpStatus !== row.httpStatus || reviewed.sharedRequestId !== row.sharedRequestId)) ||
+        row.processing.gppStatus !== role.gpp?.status || row.processing.signals.join() !== role.processingSignals.join() ||
+        o.requests.documentCommittedAtMs === null || o.requests.throughMs === null || row.observedAtMs < o.requests.documentCommittedAtMs ||
+        row.responseAtMs < row.observedAtMs || row.responseAtMs > o.requests.throughMs ||
+        [row.priorGpp, row.priorCookiebot].some(sample => sample && (row.cmpRequestStartMs === undefined ||
+          sample.sampleAtMs < o.requests.documentCommittedAtMs! || sample.sampleAtMs >= row.cmpRequestStartMs ||
+          row.cmpRequestStartMs > o.requests.throughMs!)) ||
+        Boolean(row.sequence && (!row.priorGpp || !(row.priorGpp.sale === "opted_out" || row.priorGpp.sharing === "opted_out") || !isQualifyingSaleSharingRequest(role)));
+    }) || requestProof.identitySyncs?.some((link, index, links) => {
+      const from = requestProof.rows.find(row => row.evidenceId === link.fromEvidenceId);
+      const to = requestProof.rows.find(row => row.evidenceId === link.toEvidenceId);
+      return !from || !to || from.entityId === to.entityId || !from.sharedRequestId || !to.sharedRequestId ||
+        from.sharedRequestId === to.sharedRequestId || gpcQualificationActivityForBasis(from.basis) !== "identity_sync" ||
+        ![301,302,303,307,308].includes(from.httpStatus) || to.httpStatus >= 300 || from.responseAtMs > to.responseAtMs || from.observedAtMs > to.observedAtMs ||
+        links.slice(0,index).some(previous => previous.fromEvidenceId === link.fromEvidenceId && previous.toEvidenceId === link.toEvidenceId);
+    }))) ctx.addIssue({code: "custom", message: "Request proof requires a bound response, applicable prior CMP evidence and the same canonical request qualification."});
   const propagation = o.requests.gppPropagation;
   const propertySource = o.requests.propertySaleSharingSource;
   if (propertySource && (!["gpc_sale_sharing_evidence.v5","gpc_sale_sharing_evidence.v6-index-auction","gpc_sale_sharing_evidence.v7-auctions"].includes(qualification?.policyVersion??"") || propertySource.scanId!==o.scanId) ||
@@ -259,6 +338,7 @@ export const gpcBoundedObservationSchema = z.object({
        o.requests.advertisingCollectionEvidenceIds.length !== Math.min(100,o.requests.advertisingCollectionCount) ||
        new Set(o.requests.advertisingCollectionEvidenceIds).size !== o.requests.advertisingCollectionEvidenceIds.length)) ||
     o.requests.blockedBeforeTransmissionCount > o.requests.count ||
+    (o.requests.withGpcHeaderCount !== undefined && (!o.sessionSha256 || o.requests.withGpcHeaderCount > o.requests.count - o.requests.blockedBeforeTransmissionCount)) ||
     o.requests.collectionCount > o.requests.classifiedCount || o.requests.classifiedCount > o.requests.count - o.requests.blockedBeforeTransmissionCount ||
     o.requests.evidenceIds.length !== Math.min(100, o.requests.classifiedCount) ||
     new Set(o.requests.evidenceIds).size !== o.requests.evidenceIds.length ||
@@ -295,4 +375,41 @@ export function gpcPolicyCollectionEvidenceIds(o: GpcBoundedObservation): string
  return qualification?qualification.rows.filter(row=>qualification.policyVersion==="gpc_sale_sharing_evidence.v1"
   ? row.activity!=="unresolved" && row.processingSignals.length===0 : isQualifyingSaleSharingRequest(row)).map(row=>row.evidenceId)
   :o.requests.advertisingCollectionEvidenceIds??[];
+}
+
+export const GPC_REQUEST_FINDINGS = {
+  gpc_collection_after_recorded_opt_out: "Identified collection after a recorded opt-out",
+  gpc_outbound_gpp_opt_out_conflict: "Outbound GPP contradicts a recorded opt-out",
+  gpc_cross_recipient_identity_sync: "Confirmed identity sync between distinct recipients",
+} as const;
+export type GpcRequestFindingId = keyof typeof GPC_REQUEST_FINDINGS;
+export function isGpcRequestFindingId(id: string): id is GpcRequestFindingId {
+  return Object.hasOwn(GPC_REQUEST_FINDINGS, id);
+}
+
+/** Select factual finding evidence from an already verified bounded observation. */
+export function gpcRequestFindingEvidence(o: Pick<GpcBoundedObservation, "requests">) {
+  const {requestLevelProof: proof, advertisingCollectionQualification: qualified, collectionReview: review} = o.requests;
+  const collection = [];
+  const contradictions = [];
+  for (const row of proof?.rows ?? []) {
+    const role = qualified?.rows.find(q => q.evidenceId === row.evidenceId) ?? review?.rows.find(q => q.evidenceId === row.evidenceId)?.qualification;
+    if (!role || !row.priorGpp || row.cmpRequestStartMs === undefined || row.priorGpp.sampleAtMs >= row.cmpRequestStartMs) continue;
+    const prior = row.priorGpp;
+    if ((prior.sale === "opted_out" || prior.sharing === "opted_out") && row.sequence && isQualifyingSaleSharingRequest(role))
+      collection.push(row);
+    const gpp = role.gpp;
+    if (!prior.sectionId || gpp?.status !== "decoded" || gpp.requestSignals !== "consistent") continue;
+    const section = gpp.sections.find(s => s.sectionId === prior.sectionId && gpp.applicableSections.includes(s.sectionId));
+    if (!section) continue;
+    const fields = [] as ("sale" | "sharing")[];
+    if (prior.sale === "opted_out" && section.saleNotice === 1 && section.saleOptOut === 2) fields.push("sale");
+    if (prior.sharing === "opted_out" && section.sharingNotice === 1 && section.sharingOptOut === 2) fields.push("sharing");
+    if (fields.length) contradictions.push({row, sectionId: section.sectionId, fields});
+  }
+  return {
+    gpc_collection_after_recorded_opt_out: collection,
+    gpc_outbound_gpp_opt_out_conflict: contradictions,
+    gpc_cross_recipient_identity_sync: proof?.identitySyncs ?? [],
+  };
 }

@@ -10,6 +10,7 @@ import { buildNetworkInventoryOverview } from "./network-inventory-overview";
 
 import { choiceInventoryCounts } from "./choice-inventory-counts";
 import type { GpcRequestWindow } from "./gpc-request-window";
+import { getGpcReportSignal, type GpcReportSignal } from "./gpc-report-observations";
 
 type TileId = "before" | "accept" | "reject" | "services" | "storage" | "forms" | "opt-out" | "gpc";
 type Totals = Pick<ReportInventoryMetric, "label" | "value" | "lowerBound"> & { counts?: Partial<InventoryAssessmentCounts> };
@@ -22,6 +23,7 @@ export type ConsentTrackingTile = {
   contributors?: ReturnType<typeof choiceInventoryCounts>["contributors"];
   deferredGpc?: { scanId: string; graphHash: string };
   gpcWindow?: GpcRequestWindow;
+  gpcSignal?: GpcReportSignal;
   state: "recorded" | "partial" | "not_tested" | "unavailable";
   breakdown?: { nonEssential: number; review?: number };
   metrics?: Totals[];
@@ -61,11 +63,6 @@ function baselineOverview(report: Pick<OverviewInput, "resourceInventory" | "inv
   return report.resourceInventory?.requestMetric?.overview ?? baselineMetric?.overview;
 }
 
-export function getBaselineFlaggedBreakdown(report: Pick<OverviewInput, "resourceInventory" | "inventorySummary">) {
-  const counts = baselineOverview(report)?.distinctClassifications;
-  return counts ? flaggedItems(Object.values(counts))?.breakdown : undefined;
-}
-
 export function buildConsentTrackingOverview(report: OverviewInput, focus: ReportReviewFocus): ConsentTrackingTile[] {
   const california = focus === "ccpa_cpra";
   const overview = baselineOverview(report);
@@ -96,9 +93,10 @@ export function buildConsentTrackingOverview(report: OverviewInput, focus: Repor
   const actions = (["accept", "reject"] as const).map((id): ConsentTrackingTile => {
     const label = id === "accept" ? "After Accept click" : "After Reject click";
     const path = id === "accept" ? report.acceptPath : report.rejectPath;
+    const pathNote = path?.state === "activity_observed" ? undefined : path?.note;
     const capture = report.actionInventories?.[id];
     if (!capture) return { id, label, count: null, unit: "flagged items", state: "unavailable",
-      notes: path?.note ? [path.note] : undefined, evidence: report.actionTimelines?.[id] ? id : undefined };
+      notes: pathNote ? [pathNote] : undefined, evidence: report.actionTimelines?.[id] ? id : undefined };
     const action = buildNetworkInventoryOverview(capture.inventory.services);
     const proof = capture.measurement;
     const flags = choiceInventoryCounts(capture);
@@ -109,7 +107,7 @@ export function buildConsentTrackingOverview(report: OverviewInput, focus: Repor
     if (proof?.elapsedMs !== undefined) facts.push({ label: "Observed duration", value: duration(proof.elapsedMs) });
     if (proof?.elapsedAfterConfirmationMs !== undefined) facts.push({ label: "After confirmation", value: duration(proof.elapsedAfterConfirmationMs) });
     const stop = proof?.stopReason && ({
-      evidence_satisfied: "Observation ended when qualifying activity was recorded.",
+      evidence_satisfied: id === "reject" ? undefined : "Observation ended when qualifying activity was recorded.",
       aborted: "Capture stopped before the window elapsed.",
       target_changed: "Capture stopped when the target changed.",
       click_uncertain: "Capture stopped because click completion was uncertain.",
@@ -127,7 +125,7 @@ export function buildConsentTrackingOverview(report: OverviewInput, focus: Repor
       metrics,
       notes: [...(stop ? [stop] : []),
         ...(proof?.documentChanged ? ["The page or control frame changed during the capture. Treat the counts as a partial view of this choice."] : []),
-        ...(path?.note && states === "partial" ? [path.note] : [])],
+        ...(pathNote && states === "partial" ? [pathNote] : [])],
       facts, services: action.identifiedServiceNames,
       sharedServices: capture.inventory.services.filter(service => baselineServices.has(service.key)).map(service => service.name),
       evidence: report.actionTimelines?.[id] ? id : undefined,
@@ -179,7 +177,7 @@ export function buildGpcTile(report: Pick<OverviewInput, "scan" | "gpcResponse" 
   const comparison = response?.activityComparison;
   const graph = report.runtimeEvidenceGraph;
   const capture = response && report.gpcResourceInventory;
-  const flags = capture ? choiceInventoryCounts(capture) : null;
+  const flags = capture ? choiceInventoryCounts(capture, { includeItems: true }) : null;
   return {
     id: "gpc", label: "GPC enabled", count: flags?.count ?? null,
     unit: "flagged items", breakdown: flags?.breakdown,
@@ -187,9 +185,9 @@ export function buildGpcTile(report: Pick<OverviewInput, "scan" | "gpcResponse" 
     deferredGpc: response && !capture && graph?.scanId === report.scan.id && graph.details
       ? { scanId: graph.scanId, graphHash: graph.details.sha256 } : undefined,
     state: flags?.state ?? (report.gpcLaneStatus === "not_requested" ? "not_tested" : "unavailable"),
-    gpcWindow: comparison && { durationMs: comparison.durationMs, activity: comparison.activity },
+    gpcWindow: comparison?.status === "measured" ? { durationMs: comparison.durationMs, activity: comparison.activity } : undefined,
+    gpcSignal: getGpcReportSignal(response?.assessment),
     evidence: response ? "gpc" : undefined,
-    notes: response && !comparison ? ["Matched request comparison unavailable."] : undefined,
   };
 }
 

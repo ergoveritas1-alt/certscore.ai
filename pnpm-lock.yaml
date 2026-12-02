@@ -6,7 +6,7 @@ settings:
 
 patchedDependencies:
   playwright-core@1.58.2:
-    hash: 03a7caeb6a24fbbc200f74ce133a225357b5c9bac9fb254b082e3ef4c9e5d651
+    hash: 0bbd39cb1f1b522a8ca65afaf753a6768a709497ee98d7fd9a078076b5430297
     path: patches/playwright-core@1.58.2.patch
 
 importers:
@@ -116,7 +116,7 @@ importers:
         version: 3.1069.0
       '@axe-core/playwright':
         specifier: 4.11.2
-        version: 4.11.2(playwright-core@1.58.2(patch_hash=03a7caeb6a24fbbc200f74ce133a225357b5c9bac9fb254b082e3ef4c9e5d651))
+        version: 4.11.2(playwright-core@1.58.2(patch_hash=0bbd39cb1f1b522a8ca65afaf753a6768a709497ee98d7fd9a078076b5430297))
       '@certscore/api-contracts':
         specifier: workspace:*
         version: link:../../packages/certscore-api-contracts
@@ -3550,10 +3550,10 @@ snapshots:
 
   '@aws/lambda-invoke-store@0.3.0': {}
 
-  '@axe-core/playwright@4.11.2(playwright-core@1.58.2(patch_hash=03a7caeb6a24fbbc200f74ce133a225357b5c9bac9fb254b082e3ef4c9e5d651))':
+  '@axe-core/playwright@4.11.2(playwright-core@1.58.2(patch_hash=0bbd39cb1f1b522a8ca65afaf753a6768a709497ee98d7fd9a078076b5430297))':
     dependencies:
       axe-core: 4.11.3
-      playwright-core: 1.58.2(patch_hash=03a7caeb6a24fbbc200f74ce133a225357b5c9bac9fb254b082e3ef4c9e5d651)
+      playwright-core: 1.58.2(patch_hash=0bbd39cb1f1b522a8ca65afaf753a6768a709497ee98d7fd9a078076b5430297)
 
   '@better-auth/core@1.6.22(@better-auth/utils@0.4.2)(@better-fetch/fetch@1.3.1)(@opentelemetry/api@1.9.1)(better-call@1.3.7(zod@3.25.76))(jose@6.2.10)(kysely@0.29.5)(nanostores@1.5.2)':
     dependencies:
@@ -5012,11 +5012,11 @@ snapshots:
 
   pkce-challenge@5.0.1: {}
 
-  playwright-core@1.58.2(patch_hash=03a7caeb6a24fbbc200f74ce133a225357b5c9bac9fb254b082e3ef4c9e5d651): {}
+  playwright-core@1.58.2(patch_hash=0bbd39cb1f1b522a8ca65afaf753a6768a709497ee98d7fd9a078076b5430297): {}
 
   playwright@1.58.2:
     dependencies:
-      playwright-core: 1.58.2(patch_hash=03a7caeb6a24fbbc200f74ce133a225357b5c9bac9fb254b082e3ef4c9e5d651)
+      playwright-core: 1.58.2(patch_hash=0bbd39cb1f1b522a8ca65afaf753a6768a709497ee98d7fd9a078076b5430297)
     optionalDependencies:
       fsevents: 2.3.2
 

@@ -112,8 +112,8 @@ test("CMP details precede consent controls without redundant platform details in
     assert.ok(cmpStart > 0 && cmpStart < controlStart);
     const cmpHtml = html.slice(cmpStart, controlStart);
     assert.match(cmpHtml, /CMP details/);
-    assert.match(cmpHtml, /13 criteria/);
-    assert.doesNotMatch(cmpHtml, /Platform identification evidence|Preference check:/);
+    assert.match(cmpHtml, /13 checks/);
+    assert.doesNotMatch(cmpHtml, /Consent management audit|Platform identification evidence|Preference check:/);
     assert.doesNotMatch(html.slice(controlStart), /Controls &amp; CMP|Consent-management framework signal|CMP identity and control context/);
     assert.doesNotMatch(html, /id="evidence-row-consent-management-framework"/);
     assert.equal((cmpHtml.match(/id="cmp-criterion-/g) ?? []).length, 13);
@@ -133,7 +133,7 @@ test("internal preference inspection status does not distract from criterion ass
   audit.inspectionSupport = { state: "unknown", provider: null, recipeVersion: null, reason: "preference_budget_exhausted" };
   const html = renderToStaticMarkup(<CmpDetails audit={audit} vendor="Borlabs Cookie" />);
   assert.match(html, /Borlabs Cookie/);
-  assert.match(html, /13 criteria/);
+  assert.match(html, /13 checks/);
   assert.doesNotMatch(html, /Preference check:|Inspection incomplete — timed out|Support not established|CMP not supported by CertScore/);
   audit.inspectionSupport = { ...audit.inspectionSupport, state: "unsupported", reason: "adapter_unavailable" };
   assert.doesNotMatch(renderToStaticMarkup(<CmpDetails audit={audit} vendor="Another CMP" />), /Preference check:|CMP not supported by CertScore/);

@@ -876,7 +876,7 @@ General unbounded post-consent consent-flow runtime remains disabled for WC01
 scanner runs. Bounded Accept and Reject observation lanes are authorized for
 deterministic fixtures, explicitly owned canaries such as ErgoVeritas, per-run
 public calibration targets selected through the canonical scan-quality and
-contact/cooldown controls, and ordinary customer scans that use the sharded
+contact controls, and ordinary customer scans that use the sharded
 production Lambda topology. Every eligible sharded scan with the corresponding
 explicit observation feature flag and `all_eligible` rollout receives a
 non-reusable authorization bound to that scan's exact normalized HTTPS target
@@ -1107,7 +1107,7 @@ Use the v2 master catalog as the shared inventory of evidence items. Define each
 
 ### Scan reliability and evidence quality
 
-Ongoing scanner calibration is governed by `docs/certscore-v2/scan-quality-calibration-program.md`, its machine-readable registry, its central all-channel contact ledger, and its repository-controlled manual ledger. For scanner-quality changes, use deterministic fixtures and retained replay first, then owned canaries and a ledger-selected, cooldown-aware rotating public sample; the capability lanes are stable, not the public domains. Do not treat the latest three scans or any fixed public-site set as an acceptance sample. Run `pnpm v2:calibration-registry-check` before live calibration, require a successful central contact-history export, use the canonical target selector, persist the run with an idempotent key, and review/commit the generated repository ledger candidate. Live selection must fail closed when central history is unavailable. Luna owns benchmark and baseline decisions; SO owns production canaries, public-target eligibility/cooldowns, and operational escalation.
+Ongoing scanner calibration is governed by `docs/certscore-v2/scan-quality-calibration-program.md`, its machine-readable registry, its central all-channel contact ledger, and its repository-controlled manual ledger. For scanner-quality changes, use deterministic fixtures and retained replay first, then owned canaries and a ledger-selected rotating public sample. The capability lanes are stable. Do not treat the latest three scans or any fixed public-site set as an acceptance sample. Run `pnpm v2:calibration-registry-check` before live calibration, require a successful central contact-history export, use the canonical target selector, persist the run with an idempotent key, and review/commit the generated repository ledger candidate. Owner-requested rescans are authorized to proceed within their stated scope regardless of the date of the previous scan. When needed, record the owner request through the canonical selector's override option. Preserve explicit contact holds and blocks. Live selection must fail closed when central history is unavailable. Luna owns benchmark and baseline decisions. SO owns production canaries, public-target eligibility, and operational escalation.
 
 For GDPR/ePrivacy scan-quality work, start by auditing retained evidence, normalized concerns, concern policy, and unified finding projection before changing display code. Missing, downgraded, or unclear findings should be traced to the first broken point in the evidence pipeline.
 
@@ -1127,7 +1127,7 @@ An owner-authorized WC01 AWS scanner release includes permission to run the exis
 - Set the verification caller's `AWS_MAX_ATTEMPTS=1` to prevent automatic invocation retries. Additional canary invocations, retries, targets or regions require separate authorization.
 - Run from the repository root with `TSX_TSCONFIG_PATH` pointing to its `tsconfig.base.json` when using `node --import tsx`; verify dependency imports locally before starting the canary checker.
 
-These exact fixed transport canaries are exempt from the central contact-history export, rotating public-target selection and calibration-ledger prerequisites above. Record the release SHA, regions, time and outcomes in a sanitized internal release receipt. They are deployment transport checks, not a calibration acceptance sample or proof of GPC/CMP behavior, legal results or population coverage. Broader live calibration retains all existing registry, history, cooldown and ledger requirements.
+These exact fixed transport canaries are exempt from the central contact-history export, rotating public-target selection and calibration-ledger prerequisites above. Record the release SHA, regions, time and outcomes in a sanitized internal release receipt. They are deployment transport checks, not a calibration acceptance sample or proof of GPC/CMP behavior, legal results or population coverage. Broader live calibration retains the registry, history, and ledger requirements above.
 
 This standing grant adds no infrastructure, recurring schedule or capacity allowance. The existing cost-change approval rule remains in force; the current conservative estimate is at most $0.05 for one three-canary batch. A local-only task does not authorize these checks, and explicit task-specific prohibitions still take precedence.
 

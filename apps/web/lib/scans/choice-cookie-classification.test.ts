@@ -38,7 +38,10 @@ test("Accept, Reject and GPC retain the five cookies and count three distinct an
   for (const capture of captures) {
     assert.ok(capture);
     assert.deepEqual(new Map(capture.inventory.resources.map(r => [r.name,r.inventoryEvidence])), expected);
-    assert.deepEqual(choiceInventoryCounts(capture).breakdown, {nonEssential:3,review:0});
+    const flags = choiceInventoryCounts(capture, { includeItems: true });
+    assert.deepEqual(flags.breakdown, {nonEssential:3,review:0});
+    const items = flags.contributors.flatMap(group => group.items ?? []);
+    assert.deepEqual(items.map(item => item.label).sort(), names.slice(0, 3).map(name => `${name} · ${domain}`).sort());
   }
 });
 

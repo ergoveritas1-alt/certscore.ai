@@ -86,6 +86,28 @@ test("GPC captions never expand a zero-count tile and each zero classification i
   }
 });
 
+test("the GPC grid uses the measured advertising request count even when flagged items are available", () => {
+  const tile = { id: "gpc", label: "GPC enabled", count: null, unit: "flagged items", state: "unavailable" } as const;
+  const activity = { baselineRequests: 24, gpcRequests: 18, baselineServices: 1, gpcServices: 1 };
+  const analytics = { baselineRequests: 1, gpcRequests: 1, baselineServices: 1, gpcServices: 1 };
+  const observed = {
+    ...tile,
+    gpcWindow: { durationMs: 5000, activity: { advertisingMarketing: activity, analyticsReplay: analytics } },
+    gpcSignal: { received: true, choices: [], visibleAcknowledgment: false },
+  };
+  for (const itemInventory of [{}, { state: "partial" as const, count: 13, breakdown: { nonEssential: 2, review: 11 } }]) {
+    const html = renderToStaticMarkup(<ConsentTrackingSummary tiles={[{ ...observed, ...itemInventory }]} />);
+    assert.match(html, /<button id="[^"]+-gpc"[^>]*aria-expanded="false"/);
+    assert.match(html, /title="18"[^>]*>18<\/span><\/span><\/button>/);
+    assert.doesNotMatch(html, /Advertising &amp; marketing requests|≥|title="2 non-essential"|title="11 review"|>13<|>NA</);
+  }
+  const zero = renderToStaticMarkup(<ConsentTrackingSummary tiles={[{
+    ...observed, gpcWindow: { ...observed.gpcWindow, activity: { advertisingMarketing: { ...activity, gpcRequests: 0 }, analyticsReplay: analytics } },
+  }]} />);
+  assert.match(zero, /title="0"[^>]*>0<\/span><\/span><\/button>/);
+  assert.doesNotMatch(renderToStaticMarkup(<ConsentTrackingSummary tiles={[tile]} />), /GPC enabled/);
+});
+
 test("the storage tile shows the distinct total without a classification caption", () => {
   const tile = { id: "storage", label: "Cookies & storage", count: 14, unit: "distinct items",
     state: "recorded", storageReviewCount: 3 } as const; // A previously saved tile.

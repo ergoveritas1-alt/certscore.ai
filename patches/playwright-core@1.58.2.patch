@@ -1,8 +1,26 @@
+diff --git a/lib/client/network.js b/lib/client/network.js
+--- a/lib/client/network.js
++++ b/lib/client/network.js
+@@ -53,6 +53,7 @@
+     this._fallbackOverrides = {};
+     this._hasResponse = false;
+     this._redirectedFrom = Request.fromNullable(initializer.redirectedFrom);
++    this.certscoreNetworkId = initializer.certscoreNetworkId;
+     if (this._redirectedFrom)
+       this._redirectedFrom._redirectedTo = this;
+     this._provisionalHeaders = new RawHeaders(initializer.headers);
 diff --git a/lib/protocol/validator.js b/lib/protocol/validator.js
-index b36c9799d92a7717f2593412a4477b7db4d1b56d..19fffa20a04868fa7546a9d43a61affc486efc27 100644
 --- a/lib/protocol/validator.js
 +++ b/lib/protocol/validator.js
-@@ -2394,6 +2394,7 @@ import_validatorPrimitives.scheme.RequestSizes = (0, import_validatorPrimitives.
+@@ -2247,6 +2247,7 @@
+   element: (0, import_validatorPrimitives.tOptional)((0, import_validatorPrimitives.tChannel)(["ElementHandle"]))
+ });
+ import_validatorPrimitives.scheme.RequestInitializer = (0, import_validatorPrimitives.tObject)({
++  certscoreNetworkId: (0, import_validatorPrimitives.tOptional)(import_validatorPrimitives.tString),
+   frame: (0, import_validatorPrimitives.tOptional)((0, import_validatorPrimitives.tChannel)(["Frame"])),
+   serviceWorker: (0, import_validatorPrimitives.tOptional)((0, import_validatorPrimitives.tChannel)(["Worker"])),
+   url: import_validatorPrimitives.tString,
+@@ -2394,6 +2395,7 @@
    responseHeadersSize: import_validatorPrimitives.tInt
  });
  import_validatorPrimitives.scheme.RemoteAddr = (0, import_validatorPrimitives.tObject)({
@@ -11,10 +29,9 @@ index b36c9799d92a7717f2593412a4477b7db4d1b56d..19fffa20a04868fa7546a9d43a61affc
    port: import_validatorPrimitives.tInt
  });
 diff --git a/lib/server/chromium/crNetworkManager.js b/lib/server/chromium/crNetworkManager.js
-index c1f2c4d4802f96f4422c2e37598b79406991a657..455558c78d9682cb2b2d7d91b22bfc42a1bad497 100644
 --- a/lib/server/chromium/crNetworkManager.js
 +++ b/lib/server/chromium/crNetworkManager.js
-@@ -376,7 +376,8 @@ class CRNetworkManager {
+@@ -376,7 +376,8 @@
      if (responsePayload?.remoteIPAddress && typeof responsePayload?.remotePort === "number") {
        response._serverAddrFinished({
          ipAddress: responsePayload.remoteIPAddress,
@@ -24,11 +41,38 @@ index c1f2c4d4802f96f4422c2e37598b79406991a657..455558c78d9682cb2b2d7d91b22bfc42
        });
      } else {
        response._serverAddrFinished();
+@@ -491,6 +492,7 @@
+     if (entries && entries.length)
+       postDataBuffer = Buffer.concat(entries.map((entry) => Buffer.from(entry.bytes, "base64")));
+     this.request = new network.Request(context, frame, serviceWorker, redirectedFrom?.request || null, documentId, url, toResourceType(requestWillBeSentEvent.type || "Other"), method, postDataBuffer, headersOverride || (0, import_utils.headersObjectToArray)(headers));
++    this.request.certscoreNetworkId = requestWillBeSentEvent.requestId;
+   }
+ }
+ class RouteImpl {
+diff --git a/lib/server/dispatchers/networkDispatchers.js b/lib/server/dispatchers/networkDispatchers.js
+--- a/lib/server/dispatchers/networkDispatchers.js
++++ b/lib/server/dispatchers/networkDispatchers.js
+@@ -46,6 +46,7 @@
+     const pageDispatcher = page ? scope.connection.existingDispatcher(page) : null;
+     const frameDispatcher = import_frameDispatcher.FrameDispatcher.fromNullable(scope, frame);
+     super(pageDispatcher || frameDispatcher || scope, request, "Request", {
++      certscoreNetworkId: request.certscoreNetworkId,
+       frame: frameDispatcher,
+       serviceWorker: import_pageDispatcher.WorkerDispatcher.fromNullable(scope, request.serviceWorker()),
+       url: request.url(),
 diff --git a/types/types.d.ts b/types/types.d.ts
-index f6e6165885f0ae32b9d130797c77d5da04fba8cf..58d5433c58cb30a7e7d41def3c848797cf368737 100644
 --- a/types/types.d.ts
 +++ b/types/types.d.ts
-@@ -20772,6 +20772,8 @@ export interface Response {
+@@ -20360,6 +20360,8 @@
+  * new request is  issued to a redirected url.
+  */
+ export interface Request {
++  /** Chromium network request identity supplied by the local CertScore.ai capture adapter. */
++  readonly certscoreNetworkId?: string;
+   /**
+    * An object with all the request HTTP headers associated with this request. The header names are lower-cased.
+    */
+@@ -20772,6 +20774,8 @@
     * Returns the IP address and port of the server.
     */
    serverAddr(): Promise<null|{

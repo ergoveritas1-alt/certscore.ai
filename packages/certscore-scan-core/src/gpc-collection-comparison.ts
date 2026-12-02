@@ -43,12 +43,15 @@ export function buildGpcCollectionComparison(input: { scanId: string; baseline?:
       const gpcRecipient = observation.requests.advertisingCollectionRecipients?.rows.find(r => r.evidenceId === e.eventId);
       if (enabled && (!gpcRecipient || gpcRecipient.entityId !== resolved.registryAttribution.entityId || gpcRecipient.observedAtMs !== e.timestampMs)) continue;
       const qualification = enabled ? observation.requests.advertisingCollectionQualification?.rows.find(r => r.evidenceId === e.eventId)
-        : inspectGpcRequestQualification(e.requestUrl, { gpcDelivered: false, requestAtMs: e.timestampMs });
+        : e.metaPixelUrlQualification ?? inspectGpcRequestQualification(e.requestUrl, { gpcDelivered: false, requestAtMs: e.timestampMs });
       const activity = qualification?.activity;
       rows.push({ evidenceId: e.eventId, entityId: resolved.registryAttribution.entityId, label: resolved.entity.slice(0, 80),
         observedAfterDocumentCommitMs: e.timestampMs - start,
         identifierActivity: activity === "identity_sync" || activity === "audience_collection" || activity === "identified_advertising_collection" ? activity : "not_established",
         identifierBasis: activity === "identity_sync" || activity === "audience_collection" || activity === "identified_advertising_collection" ? qualification!.basis : null,
+        ...(e.sharedRequestId ? {sharedRequestId:e.sharedRequestId} : {}),
+        ...(qualification?.basis === "google_remarketing_audience" && e.googleRemarketingFlags !== undefined
+          ? { googleRemarketingFlags: e.googleRemarketingFlags } : {}),
         processing: qualification?.processingSignals.length ? "privacy_context_observed" : "no_supported_privacy_context_observed" });
     }
     const selected = prioritizeGpcRecipients(rows, row => row.entityId, row => row.identifierActivity !== "not_established", 8);
@@ -57,10 +60,20 @@ export function buildGpcCollectionComparison(input: { scanId: string; baseline?:
   };
   const b = side(baseline, false), g = side(gpc, true);
   if (!b.rows.length && !g.rows.length) return;
-  const parsed = gpcCollectionComparisonSchema.safeParse({ contractVersion: "certscore.gpc-collection-comparison.v1", scanId: input.scanId,
+  const packet = { contractVersion: "certscore.gpc-collection-comparison.v1", scanId: input.scanId,
     durationMs, sourceHashes: { baseline: input.baseline.pointer.sha256, gpc: input.gpc.pointer.sha256 },
     scope: "retained_successful_advertising_requests_in_matched_window", baseline: b, gpc: g,
-    scoreEffect: "none", causedByGpc: "not_established", legalInterpretation: "not_assessed" });
+    scoreEffect: "none", causedByGpc: "not_established", legalInterpretation: "not_assessed" } as const;
+  // Preserve the existing sample if optional protocol fields would exceed its byte cap.
+  let parsed = gpcCollectionComparisonSchema.safeParse(packet);
+  if (!parsed.success && [b,g].some(s=>s.rows.some(r=>r.sharedRequestId))) {
+    for (const side of [b,g]) for (const row of side.rows) delete row.sharedRequestId;
+    parsed=gpcCollectionComparisonSchema.safeParse(packet);
+  }
+  if (!parsed.success && [b, g].some(s => s.rows.some(r => r.googleRemarketingFlags !== undefined))) {
+    for (const side of [b, g]) for (const row of side.rows) delete row.googleRemarketingFlags;
+    parsed = gpcCollectionComparisonSchema.safeParse(packet);
+  }
   return parsed.success ? readBoundGpcCollectionComparison(parsed.data, { contractVersion: "certscore.gpc-response-assessment.v3",
     comparison: { baselineArtifact: input.baseline.pointer, gpcArtifact: input.gpc.pointer }, observation }, input.scanId) : undefined;
 }

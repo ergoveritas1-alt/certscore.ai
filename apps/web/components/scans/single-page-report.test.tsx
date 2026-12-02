@@ -20,12 +20,30 @@ test("single-page overview uses the shared report card and keeps every retained 
   assert.doesNotMatch(html, /across your site|Site-wide scoring/);
 });
 
-test("compact single-page evidence retains actual checks without a crawl context", () => {
-  const html = renderToStaticMarkup(<EvidenceDirectory compact report={{ ...SHADOW_REPORT, fullSite: undefined }} />);
-  assert.match(html, /Detailed evidence/);
-  assert.match(html, /JSON evidence/);
-  assert.doesNotMatch(html, /Sitewide assessment unavailable|Verified sitewide evidence is not available/);
-  for (const row of SHADOW_REPORT.trackingExternalRows) assert.ok(html.includes(`id="evidence-row-${row.id}"`));
+test("single-page evidence keeps tracking and storage checks under one panel with their original anchors", () => {
+  for (const compact of [false, true]) {
+    const html = renderToStaticMarkup(<EvidenceDirectory compact={compact} report={{ ...SHADOW_REPORT, fullSite: undefined }} />);
+    assert.match(html, /Detailed evidence/);
+    assert.match(html, /JSON evidence/);
+    assert.doesNotMatch(html, /Sitewide assessment unavailable|Verified sitewide evidence is not available|<h3>Cookies &amp; tracking<\/h3>/);
+    const tracking = html.slice(html.indexOf('class="group/tracking'), html.indexOf('class="group/policy'));
+    assert.match(tracking, /<h3>Tracking &amp; embeds<\/h3>/);
+    for (const row of [...SHADOW_REPORT.trackingExternalRows, ...SHADOW_REPORT.preConsentRuntimeRows]) {
+      assert.ok(tracking.includes(`id="evidence-row-${row.id}"`), row.id);
+    }
+  }
+});
+
+test("unavailable detailed checks explain coverage and link to the resource inventory only when present", () => {
+  const report = { ...SHADOW_REPORT, reviewFocus: "ccpa_cpra" as const, fullSite: undefined, privacyAuditEvidence: undefined,
+    consentRows: [], gdprTransparencyRows: [], preConsentRuntimeRows: [], trackingExternalRows: [], adTechDetails: [] };
+  for (const hasResourceInventory of [false, true]) {
+    const html = renderToStaticMarkup(<EvidenceDirectory compact report={report} hasResourceInventory={hasResourceInventory} />);
+    for (const subject of ["tracking, embed, and browser storage", "policy and disclosure"]) {
+      assert.ok(html.includes(`Detailed ${subject} checks are unavailable for this visit.`), subject);
+    }
+    assert.equal((html.match(/href="#report-resource-inventory"/g) ?? []).length, hasResourceInventory ? 1 : 0);
+  }
 });
 
 

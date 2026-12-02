@@ -17,7 +17,10 @@ export function describeGpcObservedFacts(observation?: GpcBoundedObservation, co
   } else if (observation.status === "complete" && requests.complete) {
     facts.push({ label: "Activity with GPC", value: "No classified tracking requests observed in this capture" });
   }
-  if (delivered) {
+  if (requests.withGpcHeaderCount !== undefined && observation.delivery.mainNavigatorReadbackRetained) {
+    const count = requests.withGpcHeaderCount;
+    facts.push({ label: "GPC signal", value: `${count} captured request${count === 1 ? "" : "s"} carried Sec-GPC: 1. The browser’s GPC setting read on.` });
+  } else if (delivered) {
     facts.push({ label: "GPC signal", value: "Observed on the page request and in the browser" });
   }
   for (const [key, label] of [["sale", "Site-recorded sale opt-out"], ["sharing", "Site-recorded sharing opt-out"]] as const) {
@@ -25,7 +28,10 @@ export function describeGpcObservedFacts(observation?: GpcBoundedObservation, co
     if (state !== "unknown") facts.push({ label, value: state === "opted_out" ? "Opted out" : "Not opted out" });
   }
   if (observation.registration.cmpGpcSignal !== "unknown") {
-    facts.push({ label: "Site-recorded GPC receipt", value: observation.registration.cmpGpcSignal === "received" ? "Received" : "Not received" });
+    const receipt = observation.registration.cmpGpcSignal === "received" ? "Received" : "Not received";
+    const label = receipt === "Received" && observation.cmpStatusReadback?.source === "visible_onetrust_gpc_notification"
+      ? "CMP-reported GPC signal (OneTrust)" : "Site-recorded GPC receipt";
+    facts.push({ label, value: receipt });
   }
   if (observation.acknowledgment.observed) {
     facts.push({ label: VISIBLE_GPC_ACKNOWLEDGMENT, value: "Observed" });

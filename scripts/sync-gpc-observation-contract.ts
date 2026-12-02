@@ -44,6 +44,7 @@ const extraFiles = Object.fromEntries(await Promise.all([
 ])).then(rows => rows.flat()));
 const files = {
   ...extraFiles,
+  "packages/certscore-api-contracts/src/gpc-identity.ts": banner + await readFile("packages/certscore-contracts/src/gpc-identity.ts", "utf8"),
   "packages/certscore-api-contracts/src/property-sale-sharing.ts": banner + await readFile("packages/certscore-contracts/src/property-sale-sharing.ts", "utf8"),
   "packages/certscore-api-contracts/src/report-page-openapi.ts": banner + `export const reportEvidencePageOpenApi = ${JSON.stringify(project(reportEvidencePageSchema).json, null, 2)} as const;\n`,
   "packages/certscore-sdk/src/privacy-audit.ts": banner + `export type PrivacyAuditEvidence = ${project(privacyAuditEvidenceSchema).ts};\n`,

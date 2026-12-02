@@ -151,6 +151,10 @@ export const gpcActivityComparisonOpenApi = {
                   "processing"
                 ],
                 "properties": {
+                  "sharedRequestId": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{32}$"
+                  },
                   "evidenceId": {
                     "type": "string",
                     "pattern": "^[A-Za-z0-9_.:-]{1,160}$"
@@ -211,6 +215,51 @@ export const gpcActivityComparisonOpenApi = {
                           "owner_property_sharing",
                           "owner_property_audience"
                         ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "googleRemarketingFlags": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "rdp",
+                          "npa",
+                          "ltd"
+                        ],
+                        "properties": {
+                          "rdp": {
+                            "type": "string",
+                            "enum": [
+                              "on",
+                              "off",
+                              "absent",
+                              "unrecognized"
+                            ]
+                          },
+                          "npa": {
+                            "type": "string",
+                            "enum": [
+                              "on",
+                              "off",
+                              "absent",
+                              "unrecognized"
+                            ]
+                          },
+                          "ltd": {
+                            "type": "string",
+                            "enum": [
+                              "on",
+                              "off",
+                              "absent",
+                              "unrecognized"
+                            ]
+                          }
+                        }
                       },
                       {
                         "type": "null"
@@ -269,6 +318,10 @@ export const gpcActivityComparisonOpenApi = {
                   "processing"
                 ],
                 "properties": {
+                  "sharedRequestId": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{32}$"
+                  },
                   "evidenceId": {
                     "type": "string",
                     "pattern": "^[A-Za-z0-9_.:-]{1,160}$"
@@ -335,6 +388,51 @@ export const gpcActivityComparisonOpenApi = {
                       }
                     ]
                   },
+                  "googleRemarketingFlags": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "rdp",
+                          "npa",
+                          "ltd"
+                        ],
+                        "properties": {
+                          "rdp": {
+                            "type": "string",
+                            "enum": [
+                              "on",
+                              "off",
+                              "absent",
+                              "unrecognized"
+                            ]
+                          },
+                          "npa": {
+                            "type": "string",
+                            "enum": [
+                              "on",
+                              "off",
+                              "absent",
+                              "unrecognized"
+                            ]
+                          },
+                          "ltd": {
+                            "type": "string",
+                            "enum": [
+                              "on",
+                              "off",
+                              "absent",
+                              "unrecognized"
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "processing": {
                     "type": "string",
                     "enum": [
@@ -358,6 +456,3088 @@ export const gpcActivityComparisonOpenApi = {
         },
         "legalInterpretation": {
           "const": "not_assessed",
+          "type": "string"
+        }
+      }
+    },
+    "identityComparison": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contractVersion",
+        "sourceHashes",
+        "baseline",
+        "gpc",
+        "diff",
+        "scoreEffect"
+      ],
+      "properties": {
+        "contractVersion": {
+          "const": "certscore.gpc-identity-comparison.v1",
+          "type": "string"
+        },
+        "sourceHashes": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "baseline",
+            "gpc"
+          ],
+          "properties": {
+            "baseline": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "gpc": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          }
+        },
+        "baseline": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "graphSha256",
+            "documentRef",
+            "scope",
+            "settleCompleted",
+            "checkpointMs",
+            "coverage",
+            "prebidStatus",
+            "configured",
+            "idModules",
+            "writes",
+            "flows"
+          ],
+          "properties": {
+            "graphSha256": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "documentRef": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{32}$"
+            },
+            "tokenScopeRef": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{32}$"
+            },
+            "scope": {
+              "const": "bounded_main_document_visit",
+              "type": "string"
+            },
+            "settleCompleted": {
+              "type": "boolean"
+            },
+            "checkpointMs": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "coverage": {
+              "const": "partial",
+              "type": "string"
+            },
+            "prebidReadbackReason": {
+              "type": "string",
+              "enum": [
+                "api_missing",
+                "methods_missing",
+                "call_failed_or_unsupported",
+                "partial",
+                "observed",
+                "checkpoint_unavailable"
+              ]
+            },
+            "prebidStatus": {
+              "type": "string",
+              "enum": [
+                "observed",
+                "partial",
+                "not_available"
+              ]
+            },
+            "matchCoverage": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "sourceCandidates",
+                "requestCandidates",
+                "retainedRequestCandidates",
+                "verifiedRequestCandidates"
+              ],
+              "properties": {
+                "sourceCandidates": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "requestCandidates": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "retainedRequestCandidates": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "verifiedRequestCandidates": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            },
+            "beaconRequests": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "evidenceId",
+                  "msFromVisitStart",
+                  "httpStatus",
+                  "secGpc",
+                  "fields"
+                ],
+                "properties": {
+                  "evidenceId": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{32}$"
+                  },
+                  "msFromVisitStart": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "httpStatus": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 100,
+                        "maximum": 599
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "secGpc": {
+                    "type": "string",
+                    "enum": [
+                      "1",
+                      "absent",
+                      "unrecognized",
+                      "unknown"
+                    ]
+                  },
+                  "fields": {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "endpoint",
+                          "query"
+                        ],
+                        "properties": {
+                          "endpoint": {
+                            "const": "microsoft_uet",
+                            "type": "string"
+                          },
+                          "query": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": [
+                                  "adStorage",
+                                  "eventType",
+                                  "clickId"
+                                ],
+                                "properties": {
+                                  "adStorage": {
+                                    "type": "string",
+                                    "enum": [
+                                      "granted",
+                                      "denied",
+                                      "absent",
+                                      "unrecognized"
+                                    ]
+                                  },
+                                  "eventType": {
+                                    "type": "string",
+                                    "enum": [
+                                      "page_load",
+                                      "custom",
+                                      "absent",
+                                      "unrecognized"
+                                    ]
+                                  },
+                                  "clickId": {
+                                    "type": "string",
+                                    "enum": [
+                                      "present",
+                                      "absent",
+                                      "unrecognized"
+                                    ]
+                                  }
+                                }
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "endpoint",
+                          "query"
+                        ],
+                        "properties": {
+                          "endpoint": {
+                            "const": "google_remarketing",
+                            "type": "string"
+                          },
+                          "query": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": [
+                                  "rdp",
+                                  "npa",
+                                  "ltd"
+                                ],
+                                "properties": {
+                                  "rdp": {
+                                    "type": "string",
+                                    "enum": [
+                                      "on",
+                                      "off",
+                                      "absent",
+                                      "unrecognized"
+                                    ]
+                                  },
+                                  "npa": {
+                                    "type": "string",
+                                    "enum": [
+                                      "on",
+                                      "off",
+                                      "absent",
+                                      "unrecognized"
+                                    ]
+                                  },
+                                  "ltd": {
+                                    "type": "string",
+                                    "enum": [
+                                      "on",
+                                      "off",
+                                      "absent",
+                                      "unrecognized"
+                                    ]
+                                  }
+                                }
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    ]
+                  }
+                }
+              },
+              "maxItems": 32
+            },
+            "requestEvidenceCoverage": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "mainFrameNetworkRows",
+                "missingNativeId",
+                "withoutCheckpointGraphNode",
+                "rejectedJoin",
+                "omittedAtCap"
+              ],
+              "properties": {
+                "mainFrameNetworkRows": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "missingNativeId": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "withoutCheckpointGraphNode": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "rejectedJoin": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "omittedAtCap": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            },
+            "requestEvidence": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "sharedRequestId",
+                  "requestAtMs",
+                  "networkEvidenceId",
+                  "responseEvidenceId",
+                  "destinationDomain",
+                  "method",
+                  "secGpc",
+                  "httpStatus",
+                  "cmp",
+                  "matchedMetaCookies"
+                ],
+                "properties": {
+                  "sharedRequestId": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{32}$"
+                  },
+                  "requestAtMs": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "networkEvidenceId": {
+                    "type": "string",
+                    "pattern": "^net_\\d+$"
+                  },
+                  "responseEvidenceId": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 160
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "destinationDomain": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9.-]{1,253}$"
+                  },
+                  "method": {
+                    "type": "string",
+                    "pattern": "^[A-Z]{1,16}$"
+                  },
+                  "secGpc": {
+                    "type": "string",
+                    "enum": [
+                      "1",
+                      "absent",
+                      "unrecognized",
+                      "unknown"
+                    ]
+                  },
+                  "httpStatus": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 100,
+                        "maximum": 599
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "cmp": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "timing",
+                      "elapsedMs",
+                      "sale",
+                      "sharing",
+                      "gpc"
+                    ],
+                    "properties": {
+                      "timing": {
+                        "type": "string",
+                        "enum": [
+                          "prior",
+                          "observed_later",
+                          "order_unknown",
+                          "unknown"
+                        ]
+                      },
+                      "elapsedMs": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "sale": {
+                        "type": "string",
+                        "enum": [
+                          "opted_out",
+                          "not_opted_out",
+                          "unknown"
+                        ]
+                      },
+                      "sharing": {
+                        "type": "string",
+                        "enum": [
+                          "opted_out",
+                          "not_opted_out",
+                          "unknown"
+                        ]
+                      },
+                      "gpc": {
+                        "type": "string",
+                        "enum": [
+                          "received",
+                          "not_received",
+                          "unknown"
+                        ]
+                      }
+                    }
+                  },
+                  "metaPixel": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "coverage",
+                      "event",
+                      "ldu",
+                      "fbp",
+                      "fbc",
+                      "emailField",
+                      "phoneField"
+                    ],
+                    "properties": {
+                      "coverage": {
+                        "type": "string",
+                        "enum": [
+                          "inspected",
+                          "unsupported_body",
+                          "unavailable",
+                          "truncated"
+                        ]
+                      },
+                      "event": {
+                        "type": "string",
+                        "enum": [
+                          "page_view",
+                          "view_content",
+                          "purchase",
+                          "lead",
+                          "other",
+                          "absent",
+                          "unknown"
+                        ]
+                      },
+                      "ldu": {
+                        "type": "string",
+                        "enum": [
+                          "declared",
+                          "explicit_empty",
+                          "absent",
+                          "unknown"
+                        ]
+                      },
+                      "fbp": {
+                        "type": "string",
+                        "enum": [
+                          "present",
+                          "absent",
+                          "unknown"
+                        ]
+                      },
+                      "fbc": {
+                        "type": "string",
+                        "enum": [
+                          "present",
+                          "absent",
+                          "unknown"
+                        ]
+                      },
+                      "emailField": {
+                        "type": "string",
+                        "enum": [
+                          "present",
+                          "absent",
+                          "unknown"
+                        ]
+                      },
+                      "phoneField": {
+                        "type": "string",
+                        "enum": [
+                          "present",
+                          "absent",
+                          "unknown"
+                        ]
+                      }
+                    }
+                  },
+                  "matchedMetaCookies": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "_fbp",
+                        "_fbc"
+                      ]
+                    },
+                    "maxItems": 2
+                  }
+                }
+              },
+              "maxItems": 100
+            },
+            "configured": {
+              "type": "array",
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "sharedid",
+                      "liveramp",
+                      "id5",
+                      "uid2"
+                    ]
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^eid-[a-f0-9]{32}$"
+                  }
+                ]
+              },
+              "maxItems": 16
+            },
+            "idModules": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "source",
+                  "count"
+                ],
+                "properties": {
+                  "source": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "sharedid",
+                          "liveramp",
+                          "id5",
+                          "uid2"
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "pattern": "^eid-[a-f0-9]{32}$"
+                      }
+                    ]
+                  },
+                  "count": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 64
+                  }
+                }
+              },
+              "maxItems": 16
+            },
+            "writes": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "evidenceId",
+                  "name",
+                  "storageArea",
+                  "domain",
+                  "msFromVisitStart",
+                  "writerScriptUrl",
+                  "writerDomain",
+                  "outcome"
+                ],
+                "properties": {
+                  "evidenceId": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{32}$"
+                  },
+                  "name": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "_sharedid",
+                          "_pubcid",
+                          "idl_env",
+                          "id5id",
+                          "uid2",
+                          "sharedid",
+                          "pubcid",
+                          "_uetvid",
+                          "_fbp",
+                          "_fbc"
+                        ]
+                      },
+                      {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "sharedid",
+                              "liveramp",
+                              "id5",
+                              "uid2"
+                            ]
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^eid-[a-f0-9]{32}$"
+                          }
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "pattern": "^key-[1-9][0-9]?$"
+                      }
+                    ]
+                  },
+                  "storageArea": {
+                    "type": "string",
+                    "enum": [
+                      "cookie",
+                      "localStorage",
+                      "sessionStorage"
+                    ]
+                  },
+                  "domain": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9.-]{1,253}$"
+                  },
+                  "msFromVisitStart": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "writerScriptUrl": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 400,
+                        "pattern": "^https?:\\/\\/[a-z0-9.:-]+(?:\\/[a-zA-Z_-]{1,32}\\.js)?$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "writerDomain": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^[a-z0-9.-]{1,253}$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "outcome": {
+                    "type": "string",
+                    "enum": [
+                      "attempted",
+                      "native_call_returned",
+                      "native_call_failed",
+                      "blocked"
+                    ]
+                  }
+                }
+              },
+              "maxItems": 32
+            },
+            "redditCookieWrites": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "domain",
+                  "evidenceId",
+                  "msFromVisitStart",
+                  "writerScriptUrl",
+                  "name",
+                  "tokenId"
+                ],
+                "properties": {
+                  "domain": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9.-]{1,253}$"
+                  },
+                  "evidenceId": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{32}$"
+                  },
+                  "msFromVisitStart": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "writerScriptUrl": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 400,
+                        "pattern": "^https?:\\/\\/[a-z0-9.:-]+(?:\\/[a-zA-Z_-]{1,32}\\.js)?$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "name": {
+                    "const": "_rdt_uuid",
+                    "type": "string"
+                  },
+                  "tokenId": {
+                    "type": "string",
+                    "pattern": "^scan-[a-f0-9]{32}$"
+                  }
+                }
+              },
+              "maxItems": 16
+            },
+            "redditUuidTrace": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "networkEvidenceId",
+                  "comparedCookieWriteEvidenceIds",
+                  "componentMatched",
+                  "pixelScriptEvidenceId",
+                  "pixelScriptReview"
+                ],
+                "properties": {
+                  "networkEvidenceId": {
+                    "type": "string",
+                    "pattern": "^net_\\d+$"
+                  },
+                  "comparedCookieWriteEvidenceIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{32}$"
+                    },
+                    "maxItems": 16
+                  },
+                  "componentMatched": {
+                    "anyOf": [
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "pixelScriptEvidenceId": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{32}$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "pixelScriptReview": {
+                    "type": "string",
+                    "enum": [
+                      "reviewed",
+                      "different_build",
+                      "unavailable"
+                    ]
+                  }
+                }
+              },
+              "maxItems": 32
+            },
+            "redditCookiePostHashMatches": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "networkEvidenceId",
+                  "cookieWriteEvidenceIds",
+                  "algorithms"
+                ],
+                "properties": {
+                  "networkEvidenceId": {
+                    "type": "string",
+                    "pattern": "^net_\\d+$"
+                  },
+                  "cookieWriteEvidenceIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{32}$"
+                    },
+                    "maxItems": 16
+                  },
+                  "algorithms": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "md5",
+                        "sha1",
+                        "sha256",
+                        "sha512"
+                      ]
+                    },
+                    "maxItems": 4
+                  },
+                  "variants": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "algorithm",
+                        "normalization",
+                        "part"
+                      ],
+                      "properties": {
+                        "algorithm": {
+                          "type": "string",
+                          "enum": [
+                            "md5",
+                            "sha1",
+                            "sha256",
+                            "sha512"
+                          ]
+                        },
+                        "normalization": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "url_decode",
+                              "trim",
+                              "remove_uuid_hyphens",
+                              "lowercase",
+                              "uppercase"
+                            ]
+                          },
+                          "maxItems": 4
+                        },
+                        "part": {
+                          "type": "string",
+                          "enum": [
+                            "full",
+                            "prefix",
+                            "suffix"
+                          ]
+                        }
+                      }
+                    },
+                    "maxItems": 32
+                  }
+                }
+              },
+              "maxItems": 32
+            },
+            "redditSessionStorageWrites": {
+              "type": "array",
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "domain",
+                      "evidenceId",
+                      "msFromVisitStart",
+                      "writerScriptUrl",
+                      "jsonComparison"
+                    ],
+                    "properties": {
+                      "domain": {
+                        "type": "string",
+                        "pattern": "^[a-z0-9.-]{1,253}$"
+                      },
+                      "evidenceId": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{32}$"
+                      },
+                      "msFromVisitStart": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "writerScriptUrl": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 400,
+                            "pattern": "^https?:\\/\\/[a-z0-9.:-]+(?:\\/[a-zA-Z_-]{1,32}\\.js)?$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "jsonComparison": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "shape",
+                          "postMatches",
+                          "cookieMatched"
+                        ],
+                        "properties": {
+                          "shape": {
+                            "type": "string",
+                            "enum": [
+                              "object",
+                              "array",
+                              "scalar",
+                              "unavailable",
+                              "not_json_or_unsupported"
+                            ]
+                          },
+                          "postMatches": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "required": [
+                                "networkEvidenceId",
+                                "matched"
+                              ],
+                              "properties": {
+                                "networkEvidenceId": {
+                                  "type": "string",
+                                  "pattern": "^net_\\d+$"
+                                },
+                                "matched": {
+                                  "type": "boolean"
+                                }
+                              }
+                            },
+                            "maxItems": 32
+                          },
+                          "cookieMatched": {
+                            "anyOf": [
+                              {
+                                "type": "boolean"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "encodingMatches": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "posts",
+                              "cookie"
+                            ],
+                            "properties": {
+                              "posts": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "additionalProperties": false,
+                                  "required": [
+                                    "urlEncoded",
+                                    "base64Encoded",
+                                    "networkEvidenceId"
+                                  ],
+                                  "properties": {
+                                    "urlEncoded": {
+                                      "type": "boolean"
+                                    },
+                                    "base64Encoded": {
+                                      "type": "boolean"
+                                    },
+                                    "networkEvidenceId": {
+                                      "type": "string",
+                                      "pattern": "^net_\\d+$"
+                                    }
+                                  }
+                                },
+                                "maxItems": 32
+                              },
+                              "cookie": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "required": [
+                                      "urlEncoded",
+                                      "base64Encoded"
+                                    ],
+                                    "properties": {
+                                      "urlEncoded": {
+                                        "type": "boolean"
+                                      },
+                                      "base64Encoded": {
+                                        "type": "boolean"
+                                      }
+                                    }
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            }
+                          },
+                          "digestMatches": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "posts",
+                              "cookie"
+                            ],
+                            "properties": {
+                              "posts": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "additionalProperties": false,
+                                  "required": [
+                                    "networkEvidenceId",
+                                    "algorithms"
+                                  ],
+                                  "properties": {
+                                    "networkEvidenceId": {
+                                      "type": "string",
+                                      "pattern": "^net_\\d+$"
+                                    },
+                                    "algorithms": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string",
+                                        "enum": [
+                                          "md5",
+                                          "sha1",
+                                          "sha256",
+                                          "sha512"
+                                        ]
+                                      },
+                                      "maxItems": 4
+                                    }
+                                  }
+                                },
+                                "maxItems": 32
+                              },
+                              "cookie": {
+                                "anyOf": [
+                                  {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "enum": [
+                                        "md5",
+                                        "sha1",
+                                        "sha256",
+                                        "sha512"
+                                      ]
+                                    },
+                                    "maxItems": 4
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            }
+                          },
+                          "digestVariantMatches": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "posts",
+                              "cookie"
+                            ],
+                            "properties": {
+                              "posts": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "additionalProperties": false,
+                                  "required": [
+                                    "networkEvidenceId",
+                                    "matches"
+                                  ],
+                                  "properties": {
+                                    "networkEvidenceId": {
+                                      "type": "string",
+                                      "pattern": "^net_\\d+$"
+                                    },
+                                    "matches": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "additionalProperties": false,
+                                        "required": [
+                                          "algorithm",
+                                          "normalization",
+                                          "part"
+                                        ],
+                                        "properties": {
+                                          "algorithm": {
+                                            "type": "string",
+                                            "enum": [
+                                              "md5",
+                                              "sha1",
+                                              "sha256",
+                                              "sha512"
+                                            ]
+                                          },
+                                          "normalization": {
+                                            "type": "array",
+                                            "items": {
+                                              "type": "string",
+                                              "enum": [
+                                                "url_decode",
+                                                "trim",
+                                                "remove_uuid_hyphens",
+                                                "lowercase",
+                                                "uppercase"
+                                              ]
+                                            },
+                                            "maxItems": 4
+                                          },
+                                          "part": {
+                                            "type": "string",
+                                            "enum": [
+                                              "full",
+                                              "prefix",
+                                              "suffix"
+                                            ]
+                                          }
+                                        }
+                                      },
+                                      "maxItems": 32
+                                    }
+                                  }
+                                },
+                                "maxItems": 32
+                              },
+                              "cookie": {
+                                "anyOf": [
+                                  {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "additionalProperties": false,
+                                      "required": [
+                                        "algorithm",
+                                        "normalization",
+                                        "part"
+                                      ],
+                                      "properties": {
+                                        "algorithm": {
+                                          "type": "string",
+                                          "enum": [
+                                            "md5",
+                                            "sha1",
+                                            "sha256",
+                                            "sha512"
+                                          ]
+                                        },
+                                        "normalization": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string",
+                                            "enum": [
+                                              "url_decode",
+                                              "trim",
+                                              "remove_uuid_hyphens",
+                                              "lowercase",
+                                              "uppercase"
+                                            ]
+                                          },
+                                          "maxItems": 4
+                                        },
+                                        "part": {
+                                          "type": "string",
+                                          "enum": [
+                                            "full",
+                                            "prefix",
+                                            "suffix"
+                                          ]
+                                        }
+                                      }
+                                    },
+                                    "maxItems": 32
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "domain",
+                      "evidenceId",
+                      "msFromVisitStart",
+                      "writerScriptUrl",
+                      "json"
+                    ],
+                    "properties": {
+                      "domain": {
+                        "type": "string",
+                        "pattern": "^[a-z0-9.-]{1,253}$"
+                      },
+                      "evidenceId": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{32}$"
+                      },
+                      "msFromVisitStart": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "writerScriptUrl": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 400,
+                            "pattern": "^https?:\\/\\/[a-z0-9.:-]+(?:\\/[a-zA-Z_-]{1,32}\\.js)?$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "json": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "shape",
+                          "fields"
+                        ],
+                        "properties": {
+                          "shape": {
+                            "type": "string",
+                            "enum": [
+                              "object",
+                              "array",
+                              "scalar",
+                              "unavailable",
+                              "not_json_or_unsupported"
+                            ]
+                          },
+                          "fields": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "required": [
+                                "name",
+                                "tokenId"
+                              ],
+                              "properties": {
+                                "name": {
+                                  "type": "string",
+                                  "enum": [
+                                    "uuid",
+                                    "_rdt_uuid"
+                                  ]
+                                },
+                                "tokenId": {
+                                  "type": "string",
+                                  "pattern": "^scan-[a-f0-9]{32}$"
+                                }
+                              }
+                            },
+                            "maxItems": 16
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "domain",
+                      "evidenceId",
+                      "msFromVisitStart",
+                      "writerScriptUrl",
+                      "tokenId"
+                    ],
+                    "properties": {
+                      "domain": {
+                        "type": "string",
+                        "pattern": "^[a-z0-9.-]{1,253}$"
+                      },
+                      "evidenceId": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{32}$"
+                      },
+                      "msFromVisitStart": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "writerScriptUrl": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 400,
+                            "pattern": "^https?:\\/\\/[a-z0-9.:-]+(?:\\/[a-zA-Z_-]{1,32}\\.js)?$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "tokenId": {
+                        "type": "string",
+                        "pattern": "^scan-[a-f0-9]{32}$"
+                      }
+                    }
+                  }
+                ]
+              },
+              "maxItems": 16
+            },
+            "flows": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "tokenId",
+                  "sourceKey",
+                  "sourceOwnerDomain",
+                  "destinationDomain",
+                  "destinationVendor",
+                  "via",
+                  "sourceTiming",
+                  "msFromVisitStart",
+                  "evidenceId",
+                  "sourceEvidenceId",
+                  "syncEndpoint",
+                  "returnedToVendor"
+                ],
+                "properties": {
+                  "tokenId": {
+                    "type": "string",
+                    "pattern": "^(?:id-[1-9][0-9]?|scan-[a-f0-9]{32})$"
+                  },
+                  "sourceKey": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "_sharedid",
+                          "_pubcid",
+                          "idl_env",
+                          "id5id",
+                          "uid2",
+                          "sharedid",
+                          "pubcid",
+                          "_uetvid",
+                          "_fbp",
+                          "_fbc"
+                        ]
+                      },
+                      {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "sharedid",
+                              "liveramp",
+                              "id5",
+                              "uid2"
+                            ]
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^eid-[a-f0-9]{32}$"
+                          }
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "pattern": "^key-[1-9][0-9]?$"
+                      }
+                    ]
+                  },
+                  "sourceOwnerDomain": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^[a-z0-9.-]{1,253}$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "destinationDomain": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9.-]{1,253}$"
+                  },
+                  "destinationVendor": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 120
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "via": {
+                    "type": "string",
+                    "enum": [
+                      "query",
+                      "path",
+                      "body",
+                      "header",
+                      "redirect"
+                    ]
+                  },
+                  "metaField": {
+                    "type": "string",
+                    "enum": [
+                      "fbp",
+                      "fbc"
+                    ]
+                  },
+                  "sourceTiming": {
+                    "type": "string",
+                    "enum": [
+                      "observed_by_request",
+                      "observed_later"
+                    ]
+                  },
+                  "msFromVisitStart": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "evidenceId": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{32}$"
+                  },
+                  "sourceEvidenceId": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{32}$"
+                  },
+                  "syncEndpoint": {
+                    "type": "boolean"
+                  },
+                  "returnedToVendor": {
+                    "type": "boolean"
+                  }
+                }
+              },
+              "maxItems": 32
+            }
+          }
+        },
+        "gpc": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "graphSha256",
+            "documentRef",
+            "scope",
+            "settleCompleted",
+            "checkpointMs",
+            "coverage",
+            "prebidStatus",
+            "configured",
+            "idModules",
+            "writes",
+            "flows"
+          ],
+          "properties": {
+            "graphSha256": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "documentRef": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{32}$"
+            },
+            "tokenScopeRef": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{32}$"
+            },
+            "scope": {
+              "const": "bounded_main_document_visit",
+              "type": "string"
+            },
+            "settleCompleted": {
+              "type": "boolean"
+            },
+            "checkpointMs": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "coverage": {
+              "const": "partial",
+              "type": "string"
+            },
+            "prebidReadbackReason": {
+              "type": "string",
+              "enum": [
+                "api_missing",
+                "methods_missing",
+                "call_failed_or_unsupported",
+                "partial",
+                "observed",
+                "checkpoint_unavailable"
+              ]
+            },
+            "prebidStatus": {
+              "type": "string",
+              "enum": [
+                "observed",
+                "partial",
+                "not_available"
+              ]
+            },
+            "matchCoverage": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "sourceCandidates",
+                "requestCandidates",
+                "retainedRequestCandidates",
+                "verifiedRequestCandidates"
+              ],
+              "properties": {
+                "sourceCandidates": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "requestCandidates": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "retainedRequestCandidates": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "verifiedRequestCandidates": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            },
+            "beaconRequests": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "evidenceId",
+                  "msFromVisitStart",
+                  "httpStatus",
+                  "secGpc",
+                  "fields"
+                ],
+                "properties": {
+                  "evidenceId": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{32}$"
+                  },
+                  "msFromVisitStart": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "httpStatus": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 100,
+                        "maximum": 599
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "secGpc": {
+                    "type": "string",
+                    "enum": [
+                      "1",
+                      "absent",
+                      "unrecognized",
+                      "unknown"
+                    ]
+                  },
+                  "fields": {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "endpoint",
+                          "query"
+                        ],
+                        "properties": {
+                          "endpoint": {
+                            "const": "microsoft_uet",
+                            "type": "string"
+                          },
+                          "query": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": [
+                                  "adStorage",
+                                  "eventType",
+                                  "clickId"
+                                ],
+                                "properties": {
+                                  "adStorage": {
+                                    "type": "string",
+                                    "enum": [
+                                      "granted",
+                                      "denied",
+                                      "absent",
+                                      "unrecognized"
+                                    ]
+                                  },
+                                  "eventType": {
+                                    "type": "string",
+                                    "enum": [
+                                      "page_load",
+                                      "custom",
+                                      "absent",
+                                      "unrecognized"
+                                    ]
+                                  },
+                                  "clickId": {
+                                    "type": "string",
+                                    "enum": [
+                                      "present",
+                                      "absent",
+                                      "unrecognized"
+                                    ]
+                                  }
+                                }
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "endpoint",
+                          "query"
+                        ],
+                        "properties": {
+                          "endpoint": {
+                            "const": "google_remarketing",
+                            "type": "string"
+                          },
+                          "query": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": [
+                                  "rdp",
+                                  "npa",
+                                  "ltd"
+                                ],
+                                "properties": {
+                                  "rdp": {
+                                    "type": "string",
+                                    "enum": [
+                                      "on",
+                                      "off",
+                                      "absent",
+                                      "unrecognized"
+                                    ]
+                                  },
+                                  "npa": {
+                                    "type": "string",
+                                    "enum": [
+                                      "on",
+                                      "off",
+                                      "absent",
+                                      "unrecognized"
+                                    ]
+                                  },
+                                  "ltd": {
+                                    "type": "string",
+                                    "enum": [
+                                      "on",
+                                      "off",
+                                      "absent",
+                                      "unrecognized"
+                                    ]
+                                  }
+                                }
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    ]
+                  }
+                }
+              },
+              "maxItems": 32
+            },
+            "requestEvidenceCoverage": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "mainFrameNetworkRows",
+                "missingNativeId",
+                "withoutCheckpointGraphNode",
+                "rejectedJoin",
+                "omittedAtCap"
+              ],
+              "properties": {
+                "mainFrameNetworkRows": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "missingNativeId": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "withoutCheckpointGraphNode": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "rejectedJoin": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "omittedAtCap": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            },
+            "requestEvidence": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "sharedRequestId",
+                  "requestAtMs",
+                  "networkEvidenceId",
+                  "responseEvidenceId",
+                  "destinationDomain",
+                  "method",
+                  "secGpc",
+                  "httpStatus",
+                  "cmp",
+                  "matchedMetaCookies"
+                ],
+                "properties": {
+                  "sharedRequestId": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{32}$"
+                  },
+                  "requestAtMs": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "networkEvidenceId": {
+                    "type": "string",
+                    "pattern": "^net_\\d+$"
+                  },
+                  "responseEvidenceId": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 160
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "destinationDomain": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9.-]{1,253}$"
+                  },
+                  "method": {
+                    "type": "string",
+                    "pattern": "^[A-Z]{1,16}$"
+                  },
+                  "secGpc": {
+                    "type": "string",
+                    "enum": [
+                      "1",
+                      "absent",
+                      "unrecognized",
+                      "unknown"
+                    ]
+                  },
+                  "httpStatus": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 100,
+                        "maximum": 599
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "cmp": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "timing",
+                      "elapsedMs",
+                      "sale",
+                      "sharing",
+                      "gpc"
+                    ],
+                    "properties": {
+                      "timing": {
+                        "type": "string",
+                        "enum": [
+                          "prior",
+                          "observed_later",
+                          "order_unknown",
+                          "unknown"
+                        ]
+                      },
+                      "elapsedMs": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "sale": {
+                        "type": "string",
+                        "enum": [
+                          "opted_out",
+                          "not_opted_out",
+                          "unknown"
+                        ]
+                      },
+                      "sharing": {
+                        "type": "string",
+                        "enum": [
+                          "opted_out",
+                          "not_opted_out",
+                          "unknown"
+                        ]
+                      },
+                      "gpc": {
+                        "type": "string",
+                        "enum": [
+                          "received",
+                          "not_received",
+                          "unknown"
+                        ]
+                      }
+                    }
+                  },
+                  "metaPixel": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "coverage",
+                      "event",
+                      "ldu",
+                      "fbp",
+                      "fbc",
+                      "emailField",
+                      "phoneField"
+                    ],
+                    "properties": {
+                      "coverage": {
+                        "type": "string",
+                        "enum": [
+                          "inspected",
+                          "unsupported_body",
+                          "unavailable",
+                          "truncated"
+                        ]
+                      },
+                      "event": {
+                        "type": "string",
+                        "enum": [
+                          "page_view",
+                          "view_content",
+                          "purchase",
+                          "lead",
+                          "other",
+                          "absent",
+                          "unknown"
+                        ]
+                      },
+                      "ldu": {
+                        "type": "string",
+                        "enum": [
+                          "declared",
+                          "explicit_empty",
+                          "absent",
+                          "unknown"
+                        ]
+                      },
+                      "fbp": {
+                        "type": "string",
+                        "enum": [
+                          "present",
+                          "absent",
+                          "unknown"
+                        ]
+                      },
+                      "fbc": {
+                        "type": "string",
+                        "enum": [
+                          "present",
+                          "absent",
+                          "unknown"
+                        ]
+                      },
+                      "emailField": {
+                        "type": "string",
+                        "enum": [
+                          "present",
+                          "absent",
+                          "unknown"
+                        ]
+                      },
+                      "phoneField": {
+                        "type": "string",
+                        "enum": [
+                          "present",
+                          "absent",
+                          "unknown"
+                        ]
+                      }
+                    }
+                  },
+                  "matchedMetaCookies": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "_fbp",
+                        "_fbc"
+                      ]
+                    },
+                    "maxItems": 2
+                  }
+                }
+              },
+              "maxItems": 100
+            },
+            "configured": {
+              "type": "array",
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "sharedid",
+                      "liveramp",
+                      "id5",
+                      "uid2"
+                    ]
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^eid-[a-f0-9]{32}$"
+                  }
+                ]
+              },
+              "maxItems": 16
+            },
+            "idModules": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "source",
+                  "count"
+                ],
+                "properties": {
+                  "source": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "sharedid",
+                          "liveramp",
+                          "id5",
+                          "uid2"
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "pattern": "^eid-[a-f0-9]{32}$"
+                      }
+                    ]
+                  },
+                  "count": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 64
+                  }
+                }
+              },
+              "maxItems": 16
+            },
+            "writes": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "evidenceId",
+                  "name",
+                  "storageArea",
+                  "domain",
+                  "msFromVisitStart",
+                  "writerScriptUrl",
+                  "writerDomain",
+                  "outcome"
+                ],
+                "properties": {
+                  "evidenceId": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{32}$"
+                  },
+                  "name": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "_sharedid",
+                          "_pubcid",
+                          "idl_env",
+                          "id5id",
+                          "uid2",
+                          "sharedid",
+                          "pubcid",
+                          "_uetvid",
+                          "_fbp",
+                          "_fbc"
+                        ]
+                      },
+                      {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "sharedid",
+                              "liveramp",
+                              "id5",
+                              "uid2"
+                            ]
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^eid-[a-f0-9]{32}$"
+                          }
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "pattern": "^key-[1-9][0-9]?$"
+                      }
+                    ]
+                  },
+                  "storageArea": {
+                    "type": "string",
+                    "enum": [
+                      "cookie",
+                      "localStorage",
+                      "sessionStorage"
+                    ]
+                  },
+                  "domain": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9.-]{1,253}$"
+                  },
+                  "msFromVisitStart": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "writerScriptUrl": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 400,
+                        "pattern": "^https?:\\/\\/[a-z0-9.:-]+(?:\\/[a-zA-Z_-]{1,32}\\.js)?$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "writerDomain": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^[a-z0-9.-]{1,253}$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "outcome": {
+                    "type": "string",
+                    "enum": [
+                      "attempted",
+                      "native_call_returned",
+                      "native_call_failed",
+                      "blocked"
+                    ]
+                  }
+                }
+              },
+              "maxItems": 32
+            },
+            "redditCookieWrites": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "domain",
+                  "evidenceId",
+                  "msFromVisitStart",
+                  "writerScriptUrl",
+                  "name",
+                  "tokenId"
+                ],
+                "properties": {
+                  "domain": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9.-]{1,253}$"
+                  },
+                  "evidenceId": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{32}$"
+                  },
+                  "msFromVisitStart": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "writerScriptUrl": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 400,
+                        "pattern": "^https?:\\/\\/[a-z0-9.:-]+(?:\\/[a-zA-Z_-]{1,32}\\.js)?$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "name": {
+                    "const": "_rdt_uuid",
+                    "type": "string"
+                  },
+                  "tokenId": {
+                    "type": "string",
+                    "pattern": "^scan-[a-f0-9]{32}$"
+                  }
+                }
+              },
+              "maxItems": 16
+            },
+            "redditUuidTrace": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "networkEvidenceId",
+                  "comparedCookieWriteEvidenceIds",
+                  "componentMatched",
+                  "pixelScriptEvidenceId",
+                  "pixelScriptReview"
+                ],
+                "properties": {
+                  "networkEvidenceId": {
+                    "type": "string",
+                    "pattern": "^net_\\d+$"
+                  },
+                  "comparedCookieWriteEvidenceIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{32}$"
+                    },
+                    "maxItems": 16
+                  },
+                  "componentMatched": {
+                    "anyOf": [
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "pixelScriptEvidenceId": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{32}$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "pixelScriptReview": {
+                    "type": "string",
+                    "enum": [
+                      "reviewed",
+                      "different_build",
+                      "unavailable"
+                    ]
+                  }
+                }
+              },
+              "maxItems": 32
+            },
+            "redditCookiePostHashMatches": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "networkEvidenceId",
+                  "cookieWriteEvidenceIds",
+                  "algorithms"
+                ],
+                "properties": {
+                  "networkEvidenceId": {
+                    "type": "string",
+                    "pattern": "^net_\\d+$"
+                  },
+                  "cookieWriteEvidenceIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{32}$"
+                    },
+                    "maxItems": 16
+                  },
+                  "algorithms": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "md5",
+                        "sha1",
+                        "sha256",
+                        "sha512"
+                      ]
+                    },
+                    "maxItems": 4
+                  },
+                  "variants": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "algorithm",
+                        "normalization",
+                        "part"
+                      ],
+                      "properties": {
+                        "algorithm": {
+                          "type": "string",
+                          "enum": [
+                            "md5",
+                            "sha1",
+                            "sha256",
+                            "sha512"
+                          ]
+                        },
+                        "normalization": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "url_decode",
+                              "trim",
+                              "remove_uuid_hyphens",
+                              "lowercase",
+                              "uppercase"
+                            ]
+                          },
+                          "maxItems": 4
+                        },
+                        "part": {
+                          "type": "string",
+                          "enum": [
+                            "full",
+                            "prefix",
+                            "suffix"
+                          ]
+                        }
+                      }
+                    },
+                    "maxItems": 32
+                  }
+                }
+              },
+              "maxItems": 32
+            },
+            "redditSessionStorageWrites": {
+              "type": "array",
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "domain",
+                      "evidenceId",
+                      "msFromVisitStart",
+                      "writerScriptUrl",
+                      "jsonComparison"
+                    ],
+                    "properties": {
+                      "domain": {
+                        "type": "string",
+                        "pattern": "^[a-z0-9.-]{1,253}$"
+                      },
+                      "evidenceId": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{32}$"
+                      },
+                      "msFromVisitStart": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "writerScriptUrl": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 400,
+                            "pattern": "^https?:\\/\\/[a-z0-9.:-]+(?:\\/[a-zA-Z_-]{1,32}\\.js)?$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "jsonComparison": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "shape",
+                          "postMatches",
+                          "cookieMatched"
+                        ],
+                        "properties": {
+                          "shape": {
+                            "type": "string",
+                            "enum": [
+                              "object",
+                              "array",
+                              "scalar",
+                              "unavailable",
+                              "not_json_or_unsupported"
+                            ]
+                          },
+                          "postMatches": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "required": [
+                                "networkEvidenceId",
+                                "matched"
+                              ],
+                              "properties": {
+                                "networkEvidenceId": {
+                                  "type": "string",
+                                  "pattern": "^net_\\d+$"
+                                },
+                                "matched": {
+                                  "type": "boolean"
+                                }
+                              }
+                            },
+                            "maxItems": 32
+                          },
+                          "cookieMatched": {
+                            "anyOf": [
+                              {
+                                "type": "boolean"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "encodingMatches": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "posts",
+                              "cookie"
+                            ],
+                            "properties": {
+                              "posts": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "additionalProperties": false,
+                                  "required": [
+                                    "urlEncoded",
+                                    "base64Encoded",
+                                    "networkEvidenceId"
+                                  ],
+                                  "properties": {
+                                    "urlEncoded": {
+                                      "type": "boolean"
+                                    },
+                                    "base64Encoded": {
+                                      "type": "boolean"
+                                    },
+                                    "networkEvidenceId": {
+                                      "type": "string",
+                                      "pattern": "^net_\\d+$"
+                                    }
+                                  }
+                                },
+                                "maxItems": 32
+                              },
+                              "cookie": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "required": [
+                                      "urlEncoded",
+                                      "base64Encoded"
+                                    ],
+                                    "properties": {
+                                      "urlEncoded": {
+                                        "type": "boolean"
+                                      },
+                                      "base64Encoded": {
+                                        "type": "boolean"
+                                      }
+                                    }
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            }
+                          },
+                          "digestMatches": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "posts",
+                              "cookie"
+                            ],
+                            "properties": {
+                              "posts": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "additionalProperties": false,
+                                  "required": [
+                                    "networkEvidenceId",
+                                    "algorithms"
+                                  ],
+                                  "properties": {
+                                    "networkEvidenceId": {
+                                      "type": "string",
+                                      "pattern": "^net_\\d+$"
+                                    },
+                                    "algorithms": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string",
+                                        "enum": [
+                                          "md5",
+                                          "sha1",
+                                          "sha256",
+                                          "sha512"
+                                        ]
+                                      },
+                                      "maxItems": 4
+                                    }
+                                  }
+                                },
+                                "maxItems": 32
+                              },
+                              "cookie": {
+                                "anyOf": [
+                                  {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "enum": [
+                                        "md5",
+                                        "sha1",
+                                        "sha256",
+                                        "sha512"
+                                      ]
+                                    },
+                                    "maxItems": 4
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            }
+                          },
+                          "digestVariantMatches": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "posts",
+                              "cookie"
+                            ],
+                            "properties": {
+                              "posts": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "additionalProperties": false,
+                                  "required": [
+                                    "networkEvidenceId",
+                                    "matches"
+                                  ],
+                                  "properties": {
+                                    "networkEvidenceId": {
+                                      "type": "string",
+                                      "pattern": "^net_\\d+$"
+                                    },
+                                    "matches": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "additionalProperties": false,
+                                        "required": [
+                                          "algorithm",
+                                          "normalization",
+                                          "part"
+                                        ],
+                                        "properties": {
+                                          "algorithm": {
+                                            "type": "string",
+                                            "enum": [
+                                              "md5",
+                                              "sha1",
+                                              "sha256",
+                                              "sha512"
+                                            ]
+                                          },
+                                          "normalization": {
+                                            "type": "array",
+                                            "items": {
+                                              "type": "string",
+                                              "enum": [
+                                                "url_decode",
+                                                "trim",
+                                                "remove_uuid_hyphens",
+                                                "lowercase",
+                                                "uppercase"
+                                              ]
+                                            },
+                                            "maxItems": 4
+                                          },
+                                          "part": {
+                                            "type": "string",
+                                            "enum": [
+                                              "full",
+                                              "prefix",
+                                              "suffix"
+                                            ]
+                                          }
+                                        }
+                                      },
+                                      "maxItems": 32
+                                    }
+                                  }
+                                },
+                                "maxItems": 32
+                              },
+                              "cookie": {
+                                "anyOf": [
+                                  {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "additionalProperties": false,
+                                      "required": [
+                                        "algorithm",
+                                        "normalization",
+                                        "part"
+                                      ],
+                                      "properties": {
+                                        "algorithm": {
+                                          "type": "string",
+                                          "enum": [
+                                            "md5",
+                                            "sha1",
+                                            "sha256",
+                                            "sha512"
+                                          ]
+                                        },
+                                        "normalization": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string",
+                                            "enum": [
+                                              "url_decode",
+                                              "trim",
+                                              "remove_uuid_hyphens",
+                                              "lowercase",
+                                              "uppercase"
+                                            ]
+                                          },
+                                          "maxItems": 4
+                                        },
+                                        "part": {
+                                          "type": "string",
+                                          "enum": [
+                                            "full",
+                                            "prefix",
+                                            "suffix"
+                                          ]
+                                        }
+                                      }
+                                    },
+                                    "maxItems": 32
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "domain",
+                      "evidenceId",
+                      "msFromVisitStart",
+                      "writerScriptUrl",
+                      "json"
+                    ],
+                    "properties": {
+                      "domain": {
+                        "type": "string",
+                        "pattern": "^[a-z0-9.-]{1,253}$"
+                      },
+                      "evidenceId": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{32}$"
+                      },
+                      "msFromVisitStart": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "writerScriptUrl": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 400,
+                            "pattern": "^https?:\\/\\/[a-z0-9.:-]+(?:\\/[a-zA-Z_-]{1,32}\\.js)?$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "json": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "shape",
+                          "fields"
+                        ],
+                        "properties": {
+                          "shape": {
+                            "type": "string",
+                            "enum": [
+                              "object",
+                              "array",
+                              "scalar",
+                              "unavailable",
+                              "not_json_or_unsupported"
+                            ]
+                          },
+                          "fields": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "required": [
+                                "name",
+                                "tokenId"
+                              ],
+                              "properties": {
+                                "name": {
+                                  "type": "string",
+                                  "enum": [
+                                    "uuid",
+                                    "_rdt_uuid"
+                                  ]
+                                },
+                                "tokenId": {
+                                  "type": "string",
+                                  "pattern": "^scan-[a-f0-9]{32}$"
+                                }
+                              }
+                            },
+                            "maxItems": 16
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "domain",
+                      "evidenceId",
+                      "msFromVisitStart",
+                      "writerScriptUrl",
+                      "tokenId"
+                    ],
+                    "properties": {
+                      "domain": {
+                        "type": "string",
+                        "pattern": "^[a-z0-9.-]{1,253}$"
+                      },
+                      "evidenceId": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{32}$"
+                      },
+                      "msFromVisitStart": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "writerScriptUrl": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 400,
+                            "pattern": "^https?:\\/\\/[a-z0-9.:-]+(?:\\/[a-zA-Z_-]{1,32}\\.js)?$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "tokenId": {
+                        "type": "string",
+                        "pattern": "^scan-[a-f0-9]{32}$"
+                      }
+                    }
+                  }
+                ]
+              },
+              "maxItems": 16
+            },
+            "flows": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "tokenId",
+                  "sourceKey",
+                  "sourceOwnerDomain",
+                  "destinationDomain",
+                  "destinationVendor",
+                  "via",
+                  "sourceTiming",
+                  "msFromVisitStart",
+                  "evidenceId",
+                  "sourceEvidenceId",
+                  "syncEndpoint",
+                  "returnedToVendor"
+                ],
+                "properties": {
+                  "tokenId": {
+                    "type": "string",
+                    "pattern": "^(?:id-[1-9][0-9]?|scan-[a-f0-9]{32})$"
+                  },
+                  "sourceKey": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "_sharedid",
+                          "_pubcid",
+                          "idl_env",
+                          "id5id",
+                          "uid2",
+                          "sharedid",
+                          "pubcid",
+                          "_uetvid",
+                          "_fbp",
+                          "_fbc"
+                        ]
+                      },
+                      {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "sharedid",
+                              "liveramp",
+                              "id5",
+                              "uid2"
+                            ]
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^eid-[a-f0-9]{32}$"
+                          }
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "pattern": "^key-[1-9][0-9]?$"
+                      }
+                    ]
+                  },
+                  "sourceOwnerDomain": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^[a-z0-9.-]{1,253}$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "destinationDomain": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9.-]{1,253}$"
+                  },
+                  "destinationVendor": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 120
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "via": {
+                    "type": "string",
+                    "enum": [
+                      "query",
+                      "path",
+                      "body",
+                      "header",
+                      "redirect"
+                    ]
+                  },
+                  "metaField": {
+                    "type": "string",
+                    "enum": [
+                      "fbp",
+                      "fbc"
+                    ]
+                  },
+                  "sourceTiming": {
+                    "type": "string",
+                    "enum": [
+                      "observed_by_request",
+                      "observed_later"
+                    ]
+                  },
+                  "msFromVisitStart": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "evidenceId": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{32}$"
+                  },
+                  "sourceEvidenceId": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{32}$"
+                  },
+                  "syncEndpoint": {
+                    "type": "boolean"
+                  },
+                  "returnedToVendor": {
+                    "type": "boolean"
+                  }
+                }
+              },
+              "maxItems": 32
+            }
+          }
+        },
+        "tokenScope": {
+          "type": "string",
+          "enum": [
+            "scan",
+            "visit"
+          ]
+        },
+        "diff": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "baselineOnly",
+                "observedInBoth",
+                "gpcOnly"
+              ],
+              "properties": {
+                "baselineOnly": {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "sharedid",
+                          "liveramp",
+                          "id5",
+                          "uid2"
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "pattern": "^eid-[a-f0-9]{32}$"
+                      }
+                    ]
+                  },
+                  "maxItems": 16
+                },
+                "observedInBoth": {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "sharedid",
+                          "liveramp",
+                          "id5",
+                          "uid2"
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "pattern": "^eid-[a-f0-9]{32}$"
+                      }
+                    ]
+                  },
+                  "maxItems": 16
+                },
+                "gpcOnly": {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "sharedid",
+                          "liveramp",
+                          "id5",
+                          "uid2"
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "pattern": "^eid-[a-f0-9]{32}$"
+                      }
+                    ]
+                  },
+                  "maxItems": 16
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "scoreEffect": {
+          "const": "none",
           "type": "string"
         }
       }

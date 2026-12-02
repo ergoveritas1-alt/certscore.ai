@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { gpcPassiveCmpIdentitySchema } from "./gpc-bounded-observation.js";
 import { gpcArtifactPointerSchema, gpcResponseAssessmentV2Schema, gpcPrototypeCaptureBindingSchema } from "./gpc-observation";
 
 export const GPC_OPT_OUT_PROTOTYPE_VERSION = "certscore.gpc-opt-out-assessment.prototype.v1" as const;
@@ -51,6 +52,21 @@ export const gpcUscaStateSchema = z.object({
 export const gpcUsNationalStateSchema = gpcUscaStateSchema.extend({
   sectionId: z.literal(7), sectionVersion: z.union([z.literal(1), z.literal(2)]),
 }).strict();
+const cookiebotCategoryState = z.object({hasResponse:z.boolean().nullable(), marketing:z.boolean().nullable()}).strict();
+export const localCookiebotSampleSchema = z.object({atMs:time, source:z.enum(["sdk_load","dom_content_loaded","consent_ready","accept","decline"]),
+  state:cookiebotCategoryState.nullable()}).strict();
+export const localGpcRequestTimelineSchema = z.object({
+  endedAtMs: time,
+  cookiebot: z.object({complete:z.boolean(),samples:z.array(localCookiebotSampleSchema).max(12)}).strict().optional(),
+  complete: z.boolean(),
+  samples: z.array(z.object({
+    atMs: time,
+    source: z.enum(["ping", "listener"]),
+    state: z.union([gpcUscaStateSchema, gpcUsNationalStateSchema]).nullable(),
+  }).strict()).max(32),
+}).strict().refine(t => t.samples.every((s,i,a) => s.atMs <= t.endedAtMs && (!i || a[i-1]!.atMs <= s.atMs)),
+  "Local CMP sample times must be ordered and inside the monitoring window.");
+
 export const gpcOptOutObservationSchema = z.object({
   contractVersion: z.literal("certscore.gpc-opt-out-observation.prototype.v1"),
   adapterVersion: z.union([z.literal("gpc_usca_and_live_status.v1"), z.literal("gpc_usca_usnat_and_live_status.v2"), z.literal("gpc_usca_usnat_and_live_status.v3"), z.literal("gpc_usca_usnat_and_live_status.v4"), z.literal(GPC_OPT_OUT_ADAPTER_VERSION)]),
@@ -64,8 +80,11 @@ export const gpcOptOutObservationSchema = z.object({
     diagnosticCodes: z.array(z.enum(GPC_DIAGNOSTIC_CODES)).max(8).optional(),
   }).strict().optional(),
   hubspotGpcApplied: z.literal(true).optional(),
+  passiveCmpIdentity: gpcPassiveCmpIdentitySchema.optional(),
   acknowledgmentCaptureComplete: z.boolean().optional(),
   usca: gpcUscaStateSchema.nullable(), usnat: gpcUsNationalStateSchema.nullable().optional(), stateSha256: hash.nullable(),
+  localCookiebotState: cookiebotCategoryState.optional(),
+  localRequestTimeline: localGpcRequestTimelineSchema.optional(),
   stateTransitions: z.array(z.object({ observedAtMs: time,
     status: z.enum(["observed", "unsupported", "invalid", "not_ready"]),
     state: z.union([gpcUscaStateSchema, gpcUsNationalStateSchema]).nullable(), stateSha256: hash.nullable(),

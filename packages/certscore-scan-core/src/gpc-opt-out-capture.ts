@@ -4,7 +4,7 @@ import {
   COOKIEBOT_GPC_SELECTOR, EXPLICIT_VISITOR_GPC_MESSAGES, GPC_OPT_OUT_ADAPTER_VERSION, GPC_STATUS_MESSAGES,
   HUBSPOT_GPC_MESSAGES, HUBSPOT_GPC_SELECTOR, ONETRUST_GPC_NOTIFICATION_SELECTOR,
   TRUSTARC_GPC_BRANCH_MESSAGE, TRUSTARC_GPC_BRANCH_SELECTOR, TRUSTARC_GPC_SELECTOR,
-  gpcOptOutObservationSchema, gpcUscaStateSchema, gpcUsNationalStateSchema, type BrowserDocumentIdentity, type GpcOptOutObservation,
+  localGpcRequestTimelineSchema, gpcOptOutObservationSchema, gpcUscaStateSchema, gpcUsNationalStateSchema, type BrowserDocumentIdentity, type GpcOptOutObservation,
 } from "@certscore/contracts";
 import { KNOWN_CMP_REGISTRY } from "@website-signal-risk-scanner/shared";
 import { parseGpcGppPing } from "./gpc-gpp-parser.js";
@@ -55,6 +55,11 @@ export async function captureGpcOptOutObservation(page: Page, input: {
       ...(c.GpcSegmentType !== undefined ? { GpcSegmentType: number(c.GpcSegmentType) } : {}),
       ...(c.Gpc !== undefined ? { Gpc: typeof c.Gpc === "boolean" ? c.Gpc : null } : {}),
     } : null;
+    // Only recognize reviewed public IAB CMP registrations.
+    const registeredProvider = callbackCount === 1 && callbackSucceeded && p?.gppVersion === "1.1" &&
+      p.cmpStatus === "loaded" && p.signalStatus === "ready"
+      ? p.cmpId === 28 ? "OneTrust" : p.cmpId === 6 ? "Sourcepoint" : undefined
+      : undefined;
     const safePing = p ? { gppVersion: shortString(p.gppVersion), cmpStatus: shortString(p.cmpStatus), signalStatus: shortString(p.signalStatus),
       applicableSections: Array.isArray(p.applicableSections) ? p.applicableSections.slice(0, 4).map(number) : null,
       sectionList: Array.isArray(p.sectionList) ? p.sectionList.slice(0, 33).map(number) : null,
@@ -73,11 +78,36 @@ export async function captureGpcOptOutObservation(page: Page, input: {
       return rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.right > 0 &&
         rect.top < innerHeight && rect.left < innerWidth && rendered(node);
     }
-    const loadedScript = (selector: string, url: RegExp) => {
+    const loadedScript = (selector: string, url: RegExp, origin?: string) => {
       const script = document.querySelector<HTMLScriptElement>(selector);
-      return Boolean(script && url.test(script.src) && performance.getEntriesByName(script.src, "resource")
+      return Boolean(script && url.test(script.src) && (!origin || new URL(script.src).origin === origin) &&
+        performance.getEntriesByName(script.src, "resource")
         .some(entry => (entry as PerformanceResourceTiming).initiatorType === "script"));
     };
+    const oneTrustScript = {
+      script: 'script[src*="//cdn.cookielaw.org/scripttemplates/otSDKStub.js"]',
+      url: /^https:\/\/cdn\.cookielaw\.org\/scripttemplates\/otSDKStub\.js(?:[?#]|$)/,
+    };
+    const sourcepointScripts = 'script[src*="/unified/wrapperMessagingWithoutDetection.js"]';
+    const oneTrustRequested = !registeredProvider && loadedScript(oneTrustScript.script, oneTrustScript.url);
+    const sourcepointRequested = !registeredProvider && (
+      loadedScript('script[src*="//cdn.privacy-mgmt.com/unified/wrapperMessagingWithoutDetection.js"]',
+        /^https:\/\/cdn\.privacy-mgmt\.com\/unified\/wrapperMessagingWithoutDetection\.js(?:[?#]|$)/) ||
+      (() => {
+        // Sourcepoint documents the same path for publisher CNAMEs. Bind it
+        // to its own SDK config, without reading the publisher's account data.
+        try {
+          const sdk = Object.getOwnPropertyDescriptor(window, "_sp_")?.value;
+          const config = sdk && Object.getOwnPropertyDescriptor(sdk, "config")?.value;
+          const endpoint = config && Object.getOwnPropertyDescriptor(config, "baseEndpoint")?.value;
+          return typeof endpoint === "string" && loadedScript(sourcepointScripts,
+            /^https:\/\/[^/]+\/unified\/wrapperMessagingWithoutDetection\.js(?:[?#]|$)/, new URL(endpoint).origin);
+        } catch { return false; }
+      })()
+    );
+    const scriptProvider = oneTrustRequested === sourcepointRequested ? undefined : oneTrustRequested ? "OneTrust" : "Sourcepoint";
+    const passiveCmpIdentity = registeredProvider ? { provider: registeredProvider, source: "gpp_registered_cmp_id" } as const :
+      scriptProvider ? { provider: scriptProvider, source: "cmp_script_request" } as const : undefined;
     if (scopes.length) {
       // Dedicated vendor status nodes also exist as empty or hidden templates.
       const trustarcScript = { script:'script[src*="//consent.trustarc.com/notice"],script[src*="//consent.truste.com/notice"],script[src*="//consent.trustarc.com/asset/notice.js/v/"]',
@@ -87,8 +117,7 @@ export async function captureGpcOptOutObservation(page: Page, input: {
           ...trustarcScript, wording:explicitMessages},
         {cmp:"TrustArc", selector:trustarcBranch, source:"visible_trustarc_gpc_branch", ...trustarcScript, wording:[trustarcSentence]},
         {cmp:"OneTrust", selector:onetrustSelector, source:"visible_onetrust_gpc_notification",
-          script:'script[src*="//cdn.cookielaw.org/scripttemplates/otSDKStub.js"]',
-          url:/^https:\/\/cdn\.cookielaw\.org\/scripttemplates\/otSDKStub\.js(?:[?#]|$)/, wording:["Opt-Out Request Honored"]},
+          ...oneTrustScript, wording:["Opt-Out Request Honored"]},
         {cmp:"Cookiebot", selector:cookiebotSelector, source:"visible_cookiebot_gpc_notification",
           script:'script[src*="//consent.cookiebot.com/uc.js"]', url:/^https:\/\/consent\.cookiebot\.com\/uc\.js(?:[?#]|$)/, wording:["The GPC signal is honored"]},
       ] as const;
@@ -159,12 +188,21 @@ export async function captureGpcOptOutObservation(page: Page, input: {
         }
       }
     }
+    let localCookiebotState: {hasResponse:boolean|null; marketing:boolean|null} | undefined;
+    if (monitor?.localTimeline && loadedScript('script[src*="//consent.cookiebot.com/uc.js"]', /^https:\/\/consent\.cookiebot\.com\/uc\.js(?:[?#]|$)/)) {
+      const own = (o:unknown, k:string) => o && typeof o === "object" ? Object.getOwnPropertyDescriptor(o,k)?.value : undefined;
+      const boolean = (v:unknown) => typeof v === "boolean" ? v : null;
+      try {
+        const sdk = own(window,"Cookiebot");
+        localCookiebotState = { hasResponse:boolean(own(sdk,"hasResponse")),marketing:boolean(own(own(sdk,"consent"),"marketing")) };
+      } catch { /* Unreadable descriptors cannot establish state. */ }
+    }
     const preference = (navigator as Navigator & { globalPrivacyControl?: unknown }).globalPrivacyControl;
     return { startedUrl, finalUrl: location.href, timeOrigin, finalTimeOrigin: performance.timeOrigin,
       capturedAt: Date.now(), navigatorGpc: typeof preference === "boolean" ? preference : null,
-      safePing, present, callbackCount, callbackSucceeded, acknowledgment, hubspotGpcApplied, truncated,
+      safePing, present, callbackCount, callbackSucceeded, acknowledgment, hubspotGpcApplied, passiveCmpIdentity, truncated,
       monitor: monitor ? { policy: monitor.policy, callbacks: monitor.callbacks, dropped: monitor.dropped, registered: monitor.listenerRegistered } : null,
-      history: monitor?.history ?? [] };
+      localCookiebotState, localTimeline: monitor?.localTimeline, history: monitor?.history ?? [] };
   };
   const argumentsJson = JSON.stringify({
     scopes: input.semanticOnly ? [] : KNOWN_CMP_REGISTRY.map(cmp => ({ name: cmp.canonicalName, selectors: cmp.domSelectors ?? [] })),
@@ -188,9 +226,23 @@ export async function captureGpcOptOutObservation(page: Page, input: {
   const limitationKeys = [];
   const after = input.binding?.documentIdentity();
   const bindingStable = before?.token && before.token === after?.token;
+  const sameDocument = sample.startedUrl === sample.finalUrl && sample.timeOrigin === sample.finalTimeOrigin && page.url() === sample.finalUrl;
   if (!bindingStable) limitationKeys.push("semantic_document_identity_unverified");
-  if (sample.startedUrl !== sample.finalUrl || sample.timeOrigin !== sample.finalTimeOrigin || page.url() !== sample.finalUrl) limitationKeys.push("document_changed_during_semantic_readback");
+  if (!sameDocument) limitationKeys.push("document_changed_during_semantic_readback");
   if (sample.truncated) limitationKeys.push("acknowledgment_capture_truncated");
+  const local = sample.localTimeline;
+  const localTimeline = local && Array.isArray(local.samples) && local.samples.length <= 32
+    ? localGpcRequestTimelineSchema.safeParse({
+      ...(Array.isArray(local.cookiebot?.samples) && local.cookiebot.samples.length<=12 ? {cookiebot:{
+        complete:local.cookiebot.complete,samples:local.cookiebot.samples.map((s:{at?:number;source?:string;state?:unknown}|null)=>({
+          atMs:typeof s?.at==="number" ? s.at-input.scanStartedAtMs : null,source:s?.source,state:s?.state
+        }))}} : {}),
+      complete:local.complete, endedAtMs:local.endedAt - input.scanStartedAtMs,
+      samples:local.samples.map((row:{at?:number;source?:string;state?:unknown} | null) => ({
+        atMs:typeof row?.at === "number" ? row.at - input.scanStartedAtMs : null,
+        source:row?.source, state:row?.state,
+      })),
+    }) : undefined;
   return gpcOptOutObservationSchema.parse({
     contractVersion: "certscore.gpc-opt-out-observation.prototype.v1", adapterVersion: GPC_OPT_OUT_ADAPTER_VERSION,
     scanId: input.scanId, documentUrlSha256: gpcDocumentHash(sample.finalUrl),
@@ -206,7 +258,11 @@ export async function captureGpcOptOutObservation(page: Page, input: {
       diagnosticCodes: decoded.diagnosticCodes,
     },
     acknowledgmentCaptureComplete: !sample.truncated,
+    ...(bindingStable && sameDocument && sample.passiveCmpIdentity ? {passiveCmpIdentity: sample.passiveCmpIdentity} : {}),
     stateSha256: (usca ?? usnat) ? createHash("sha256").update(JSON.stringify(usca ?? usnat)).digest("hex") : null,
+    ...(localTimeline?.success && bindingStable && sample.timeOrigin === sample.finalTimeOrigin && sample.startedUrl === sample.finalUrl && page.url() === sample.finalUrl && sample.localCookiebotState ?
+      {localCookiebotState:sample.localCookiebotState} : {}),
+    ...(localTimeline?.success ? {localRequestTimeline:localTimeline.data} : {}),
     stateTransitions: sample.history.map((row: any) => ({ observedAtMs: Math.max(0, row.at - input.scanStartedAtMs),
       status: row.status, state: row.state, stateSha256: row.state ? createHash("sha256").update(JSON.stringify(row.state)).digest("hex") : null,
       diagnosticCodes: row.diagnosticCodes })),
