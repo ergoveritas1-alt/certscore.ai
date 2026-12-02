@@ -89,3 +89,49 @@ test("downgrades explicitly navigational or unverified Options links", () => {
     "unknown",
   );
 });
+
+test("recognizes dedicated same-origin cookie preference destinations for observation", () => {
+  const contextText = "Select your cookie preferences. We use cookies for advertising.";
+  for (const [label, target, source] of [
+    ["Customise", "https://www.abebooks.co.uk/cookie-preferences/", "https://www.abebooks.co.uk/"],
+    ["Cookie settings", "/en-gb/privacy/cookies/settings", "https://example.test/catalogue/"],
+    ["Manage preferences", "cookie_settings", "https://other.test/legal/"],
+  ]) {
+    const linkDestination = classifyConsentControlLinkDestination(target, source);
+    assert.equal(linkDestination, "same_origin_cookie_preferences");
+    assert.equal(consentControlLinkDestinationSchema.parse(linkDestination), linkDestination);
+    const input = { label, contextText, linkDestination };
+    const observation = classifyConsentControlLabel(input);
+    assert.equal(observation.intent, "options", label);
+    assert.ok(observation.reasonCodes.includes("same_origin_cookie_preferences_navigation"));
+    assert.equal(classifyConsentControlLabel({ ...input, usage: "action" }).intent, "unknown", label);
+    assert.equal(classifyConsentControlLabel({ ...input, contextText: "Find books in our catalogue." }).intent, "unknown", label);
+    assert.equal(classifyConsentControlLabel({ ...input, label: "Learn about cookie settings" }).intent, "unknown");
+  }
+});
+
+test("does not promote policy, help, or untrusted cookie settings destinations", () => {
+  const documentUrl = "https://example.test/";
+  for (const [target, source] of [
+    ["/cookie-preferences/?next=elsewhere", documentUrl],
+    ["/cookie-preferences/#details", documentUrl],
+    ["/cookie-preferences/?", documentUrl],
+    ["/privacy/", documentUrl],
+    ["/cookie-policy/", documentUrl],
+    ["/help/cookie-settings/", documentUrl],
+    ["/blog/cookies/settings", documentUrl],
+    ["https://other.test/cookie-preferences/", documentUrl],
+    ["http://example.test/cookie-preferences/", documentUrl],
+    ["https://example.test:444/cookie-preferences/", documentUrl],
+    ["https://user@example.test/cookie-preferences/", documentUrl],
+    ["/cookie-preferences/", "https://example.test/cookie-preferences/"],
+  ]) {
+    const destination = classifyConsentControlLinkDestination(target, source);
+    assert.equal(destination, "other_document", `${source} → ${target}`);
+    assert.equal(classifyConsentControlLabel({
+      label: "Customise",
+      contextText: "Select your cookie preferences. We use cookies for advertising.",
+      linkDestination: destination,
+    }).intent, "unknown");
+  }
+});

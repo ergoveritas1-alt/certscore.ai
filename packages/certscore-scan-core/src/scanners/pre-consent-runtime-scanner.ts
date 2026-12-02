@@ -8841,7 +8841,8 @@ async function readDirectCmpSemanticConsentUiObservation(
         scopeText: normalize(element.closest<HTMLElement>("p,li,[role=dialog],[role=alertdialog],dialog")?.innerText).slice(0, 2_000),
         scopeKind: element.closest("p,li") ? "paragraph" : "dialog",
         adjacentText: element.nextSibling?.nodeType === Node.TEXT_NODE ? (element.nextSibling.textContent || "").replace(/\s+/g, " ").trim().slice(0, 160) : undefined,
-        linkHref: element.tagName.toLowerCase() === "a" ? element.getAttribute("href") ?? "" : undefined,
+        linkHref: element.localName === "a" && element.namespaceURI === "http://www.w3.org/1999/xhtml"
+          ? (element.getAttribute("href")?.trim() && (element as HTMLAnchorElement).href) || "" : undefined,
         cmpScoped: Boolean(cmpContainer),
         role: element.getAttribute("role") || undefined,
         selectorHint: id
@@ -9240,7 +9241,8 @@ async function readRapidFirstLayerConsentUiObservationUnbounded(
         scopeKind: element.closest("p,li") ? "paragraph" : "dialog",
         adjacentText: element.nextSibling?.nodeType === Node.TEXT_NODE ? (element.nextSibling.textContent || "").replace(/\s+/g, " ").trim().slice(0, 160) : undefined,
         cmpScoped: scopedSeen.has(element) || sameSurfaceCanonicalControlCount >= 2,
-        linkHref: element.tagName.toLowerCase() === "a" ? element.getAttribute("href") ?? "" : undefined,
+        linkHref: element.localName === "a" && element.namespaceURI === "http://www.w3.org/1999/xhtml"
+          ? (element.getAttribute("href")?.trim() && element.href) || "" : undefined,
         label,
         role: element.getAttribute("role") || undefined,
         selectorHint: selectorHintFor(element),
@@ -10467,7 +10469,8 @@ function boundedFrameInventoryRead(frame: Frame): Promise<{
             role: element.getAttribute("role") || undefined,
             selectorHint: selectorHintFor(element),
             tagName: element.tagName.toLowerCase(),
-            linkHref: element.tagName.toLowerCase() === "a" ? element.getAttribute("href") ?? "" : undefined,
+            linkHref: element.localName === "a" && element.namespaceURI === "http://www.w3.org/1999/xhtml"
+              ? (element.getAttribute("href")?.trim() && (element as HTMLAnchorElement).href) || "" : undefined,
             visible: true,
             consentContextEvidence: "local_surface" as const,
             nearbyConsentText: localConsentContext(element),
@@ -11449,7 +11452,8 @@ const CONSENT_INVENTORY_PROBE_SCRIPT = String.raw`(() => {
           tagName: element.tagName.toLowerCase(),
           semanticallyInteractive: element.matches(controlSelector + ",[role='link'],summary") ||
             element.hasAttribute("onclick") || element.hasAttribute("tabindex") && Number(element.getAttribute("tabindex")) >= 0,
-          linkHref: element.tagName.toLowerCase() === "a" ? element.getAttribute("href") ?? "" : undefined,
+          linkHref: element.localName === "a" && element.namespaceURI === "http://www.w3.org/1999/xhtml"
+            ? (element.getAttribute("href")?.trim() && element.href) || "" : undefined,
           visible: true,
           consentContextEvidence: "local_surface",
           nearbyConsentText: localConsentContext(element),

@@ -25,6 +25,7 @@ import {
   type ConsentControlInspection,
   type InitialConsentSelection,
   classifyConsentControlLinkDestination,
+  type ConsentControlLinkDestination,
   hasUnresolvedConsentDecision,
   UNRESOLVED_CONSENT_DECISION,
   consentControlTerms,
@@ -198,7 +199,7 @@ export interface ConsentControlCandidateEvidence {
   classifierConfidence: number;
   consentContextConfirmed?: boolean;
   labelBinding?: { version: "adjacent_text_node.v1"; text: string };
-  linkDestination?: "same_document" | "other_document" | "unverified";
+  linkDestination?: ConsentControlLinkDestination;
   diagnosticClassifications?: ConsentControlDiagnosticClassification[];
   effectiveVisibility?: "direct" | "visible_via_actionable_proxy";
   actionableControlCandidateId?: string;
@@ -2055,7 +2056,9 @@ function collectConsentGeometryInPage(input: {
       scopeKind: element.closest("p,li") ? "paragraph" : "dialog",
       adjacentText: element.nextSibling?.nodeType === Node.TEXT_NODE && contextTextIsReadable(element)
         ? compactText(element.nextSibling.textContent || "").slice(0, 160) : undefined,
-      linkHref: element.localName === "a" && !chsPreferences ? element.getAttribute("href") ?? "" : undefined,
+      linkHref: element.localName === "a" && element.namespaceURI === "http://www.w3.org/1999/xhtml" && !chsPreferences
+        ? (element.getAttribute("href")?.trim() && (element as HTMLAnchorElement).href) || ""
+        : undefined,
     };
   }
 

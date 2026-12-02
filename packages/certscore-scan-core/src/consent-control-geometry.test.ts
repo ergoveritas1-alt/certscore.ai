@@ -1643,6 +1643,40 @@ test("geometry keeps cross-document preference links unverified while preserving
   assert.equal(artifact.summary.firstLayerOptions, true);
 });
 
+test("geometry counts AbeBooks Customise as first-layer Options without opening it", async () => {
+  const page = await browser!.newPage({ viewport: { width: 1366, height: 900 } });
+  const url = "https://www.abebooks.co.uk/";
+  const requests: string[] = [];
+  try {
+    await page.route("**/*", route => {
+      const requestUrl = route.request().url();
+      requests.push(requestUrl);
+      return requestUrl === url ? route.fulfill({
+        contentType: "text/html",
+        body: `<!doctype html>
+          <section role="dialog" id="cookie-banner" style="position:fixed;bottom:0">
+            <p>Select your cookie preferences. We use cookies for advertising.</p>
+            <button>Accept</button>
+            <button>Decline</button>
+            <a role="link" href="https://www.abebooks.co.uk/cookie-preferences/">Customise</a>
+          </section>`,
+      }) : route.abort();
+    });
+    await page.goto(url);
+    const artifact = await captureConsentControlGeometry(page);
+    const customise = findCandidate(artifact, "Customise");
+    assert.equal(artifact.summary.firstLayerOptions, true);
+    assert.equal(customise?.actionType, "manage_preferences");
+    assert.equal(customise?.linkDestination, "same_origin_cookie_preferences");
+    assert.equal(customise?.decisionStatus, "confirmed_visible");
+    assert.equal(customise?.layer, "first_layer");
+    assert.equal(page.url(), url);
+    assert.deepEqual(requests, [url]);
+  } finally {
+    await page.close();
+  }
+});
+
 
 test("nested consent containers retain distinct exact selectors", async () => {
   const page = await browser!.newPage();

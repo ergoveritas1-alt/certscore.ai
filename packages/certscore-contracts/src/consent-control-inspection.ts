@@ -127,7 +127,8 @@ export function classifyConsentInspectionRole(c: {
       /^our [1-9][0-9]{0,3} partners$/.test(label)) return {role: "vendor_list", unresolvedIntents: []};
   if ((/didomi-popup-notice-text/.test(scope) && /^nasi partnerzy(?: \(\d+\))?$/.test(label)) ||
       (/qc-cmp2-summary-info/.test(scope) && label === "partners")) return { role: "vendor_list", unresolvedIntents: [] };
-  if (c.actionType === "policy_link" || (c.tagName === "a" && c.linkDestination === "other_document")) {
+  if (c.actionType === "policy_link" || (c.tagName === "a" &&
+      (c.linkDestination === "other_document" || c.linkDestination === "same_origin_cookie_preferences"))) {
     return { role: "information", unresolvedIntents: [] };
   }
   if (["learn more", "more information", "mehr informationen", "più informazioni", "meer informatie", "詳細"].includes(label)) {
