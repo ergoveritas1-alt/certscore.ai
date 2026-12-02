@@ -1696,13 +1696,17 @@ export async function runPostRefusalObserver(
       }
     }
     if (preClickTiming) preClickTiming.storageReadyAtMs = Date.now();
+    const retrySitsBinding = passiveProof && !selectedRecipe.controlFrameUrl &&
+      isScopedSitsBorlabsControl("reject", passiveProof.exactSelector, passiveProof.binding);
     let proofResolution = await buildConsentActionControlProof({
       bindElement: boundControlDispatch,
       retryDiscoveredElementRead: !firstLayerProof && Boolean(input.onWorkerDiscoveredClick),
       workerDiscovered: !firstLayerProof && Boolean(input.onWorkerDiscoveredClick),
       expectedNativeSelector: firstLayerProof?.exactSelector,
       requireDrupalBanner: drupalNoThanks,
-      deadlineAtMs: controlProofDeadlineAtMs,
+      ...(retrySitsBinding ? {assertExactElementRetryScope: () => sourceFrameBinding.assertCurrent()} : {}),
+      deadlineAtMs: retrySitsBinding
+        ? Math.min(controlProofDeadlineAtMs ?? Infinity, passiveProof!.expiresAtMs) : controlProofDeadlineAtMs,
       onLabelInspection: recordResolverSnapshot,
       signal: effectiveSignal,
       action: "reject",

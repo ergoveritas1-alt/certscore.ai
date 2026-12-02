@@ -207,6 +207,8 @@ export type ConsentActionControlProofInput = {
   /** During the final recheck, the recipe must still select this node. */
   exactElement?: ElementHandle<HTMLElement | SVGElement>;
   retryDiscoveredElementRead?: boolean;
+  /** Reacquire one reviewed passive selector in the original document. */
+  assertExactElementRetryScope?: () => void;
   requireUniqueSelector?: boolean;
   workerDiscovered?: boolean;
   /** The passive Reject selector must resolve only to the resolver's bound native button. */
@@ -234,36 +236,50 @@ export async function buildConsentActionControlProof(input: ConsentActionControl
     if (!input.bindElement || input.expectedAccessibleControl?.kind === "closed_shadow_accessible_control" || !("elementHandle" in input.control)) {
       return buildConsentActionControlProofWithinBoundary(input, guard);
     }
-    let element: ElementHandle<HTMLElement | SVGElement> | null = null;
-    let retained = false;
+    const proveBoundElement = async (locator: Locator): Promise<ConsentActionControlProofResolution> => {
+      let element: ElementHandle<HTMLElement | SVGElement> | null = null;
+      let retained = false;
+      try {
+        const readElement = () => guard.read(() => locator.elementHandle({timeout: Math.max(1,
+          Math.min(100, (input.deadlineAtMs ?? Date.now() + 100) - Date.now()))})
+          .then(value => {element = value; return true;}, () => false));
+        let available = await readElement();
+        if (input.retryDiscoveredElementRead && (!available || !element)) {
+          // Re-read only the original scoped locator. The same deadline and
+          // fresh exact-element validation still apply before any input.
+          available = await readElement();
+        }
+        if (!available) return {status: "label_unverifiable", reason: "resolved_control_unavailable"};
+        if (!element) return {status: "label_unverifiable", reason: "resolved_control_detached"};
+        const result = await buildConsentActionControlProofWithinBoundary({
+          ...input, control: element,
+          ...(input.expectedNativeSelector || input.workerDiscovered && input.recipeId === DRUPAL_NO_THANKS_REJECT_CONTROL.recipeId
+            ? {exactElement: element} : {}),
+        }, guard);
+        guard.checkpoint();
+        if (result.status !== "verified") return result;
+        retained = true;
+        return {...result, boundElement: element};
+      } finally {
+        if (element && !retained) {
+          const rejectedElement = element as ElementHandle;
+          // Preserve read backpressure without withholding the known proof result.
+          void guard.track(Promise.resolve().then(() => rejectedElement.dispose()).catch(() => undefined));
+        }
+      }
+    };
+    const first = await proveBoundElement(input.control as Locator);
+    if (!input.assertExactElementRetryScope || !input.expectedNativeSelector || input.controlFrameUrl ||
+        first.status !== "label_unverifiable" ||
+        !["resolved_control_unavailable", "resolved_control_detached",
+          `passive_${input.action}_button_binding_unverified`].includes(first.reason)) return first;
+    guard.checkpoint();
     try {
-      const readElement = () => guard.read(() => (input.control as Locator).elementHandle({timeout: Math.max(1,
-        Math.min(100, (input.deadlineAtMs ?? Date.now() + 100) - Date.now()))})
-        .then(value => {element = value; return true;}, () => false));
-      let available = await readElement();
-      if (input.retryDiscoveredElementRead && (!available || !element)) {
-        // Re-read only the original scoped locator. The same deadline and
-        // fresh exact-element validation still apply before any input.
-        available = await readElement();
-      }
-      if (!available) return {status: "label_unverifiable", reason: "resolved_control_unavailable"};
-      if (!element) return {status: "label_unverifiable", reason: "resolved_control_detached"};
-      const result = await buildConsentActionControlProofWithinBoundary({
-        ...input, control: element,
-        ...(input.expectedNativeSelector || input.workerDiscovered && input.recipeId === DRUPAL_NO_THANKS_REJECT_CONTROL.recipeId
-          ? {exactElement: element} : {}),
-      }, guard);
-      guard.checkpoint();
-      if (result.status !== "verified") return result;
-      retained = true;
-      return {...result, boundElement: element};
-    } finally {
-      if (element && !retained) {
-        const rejectedElement = element as ElementHandle;
-        // Preserve read backpressure without withholding the known proof result.
-        void guard.track(Promise.resolve().then(() => rejectedElement.dispose()).catch(() => undefined));
-      }
+      input.assertExactElementRetryScope();
+    } catch {
+      return first;
     }
+    return proveBoundElement(input.page.locator(input.expectedNativeSelector));
   }); }
   catch (error) {
     if (error instanceof ControlProofStopped) return {status: "label_unverifiable", reason: error.message};

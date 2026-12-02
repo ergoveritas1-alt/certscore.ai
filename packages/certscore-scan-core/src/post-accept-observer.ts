@@ -1386,13 +1386,17 @@ export async function runPostAcceptObserver(
       if (reason) limitations.push(reason);
     }
     stage("control_proof");
+    const retrySitsBinding = firstLayerProof && confirmationScope === page &&
+      isScopedSitsBorlabsControl("accept", firstLayerProof.exactSelector, firstLayerProof);
     let proofResolution = await buildConsentActionControlProof({
       bindElement: boundControlDispatch,
       workerDiscovered: !firstLayerProof && Boolean(input.onWorkerDiscoveredClick),
       retryDiscoveredElementRead: !firstLayerProof && Boolean(input.onWorkerDiscoveredClick),
       expectedNativeSelector: nativeSelectorFor(selectedRecipe),
+      ...(retrySitsBinding ? {assertExactElementRetryScope: () => sourceFrameBinding.assertCurrent()} : {}),
       requireDrupalBanner: firstLayerProof?.drupalOverflow,
-      deadlineAtMs: exactCookieScriptRecipe ? Math.min(resultBudgetDeadlineAtMs ?? Infinity, firstLayerProof!.expiresAtMs) : resultBudgetDeadlineAtMs,
+      deadlineAtMs: exactCookieScriptRecipe || retrySitsBinding
+        ? Math.min(resultBudgetDeadlineAtMs ?? Infinity, firstLayerProof!.expiresAtMs) : resultBudgetDeadlineAtMs,
       onLabelInspection: recordResolverSnapshot,
       signal: effectiveSignal,
       action: "accept",

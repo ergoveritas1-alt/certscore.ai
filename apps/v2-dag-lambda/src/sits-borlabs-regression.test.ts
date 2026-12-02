@@ -19,6 +19,7 @@ import { buildConsentClickCheckpoint, verifyConsentClickCheckpoint, type Verifie
 import { deriveMaterializedConsentControlAssessment } from "../../web/server/scans/consent-control-assessment-projector.js";
 import { projectPostAcceptForms } from "../../web/lib/scans/post-accept-form-projection.js";
 import { proofForReadyAction } from "./dedicated-action-release.js";
+import { buildConsentActionControlProof } from "../../../packages/certscore-scan-core/src/cmp-action-control-proof.js";
 
 const url = "https://sits.com/";
 const target = url + "en/";
@@ -214,4 +215,47 @@ test("SITS mixed-language close, late Borlabs choices and post-choice report evi
   assert.equal(pendingReloads,2);
   t.diagnostic(`EU-IE replay: 1 verified Accept receipt, 1 verified Reject receipt, ${rows.length} after-Accept forms, ${rows.reduce((count, row) => count + row.form.fields.length, 0)} fields`);
   assert.ok(rejectReceipt.completedAtMs <= r.expiresAtMs-200 && rejectReceipt.completedAtMs > r.issuedAtMs+6000);
+});
+
+
+test("SITS final proof reacquires only the retained native button when the resolved control fails", async t => {
+  const browser = await chromium.launch({args:["--disable-background-networking","--host-resolver-rules=MAP * ~NOTFOUND"]});
+  t.after(() => browser.close());
+  const page = await browser.newPage({serviceWorkers:"block"});
+  await page.route("**/*", route => route.request().url() === target
+    ? route.fulfill({contentType:"text/html",body:html.replace('<script src="/borlabs-cookie.js"></script>', "")})
+    : route.abort());
+  await page.goto(target);
+
+  // Accept resolved a visible button, but it did not bind to the retained selector.
+  await page.evaluate(() => {
+    const original = document.querySelector("button.brlbs-btn-accept-all")!;
+    const old = original.cloneNode(true) as HTMLButtonElement;
+    old.className = "";
+    old.id = "old-accept";
+    original.after(old);
+  });
+  for (const [action, selector, label, failure] of [
+    ["accept", "button.brlbs-btn-accept-all", "Accept all", "passive_accept_button_binding_unverified"],
+    ["reject", "button.brlbs-btn-accept-only-essential", "Accept essential cookies", "resolved_control_unavailable"],
+  ] as const) {
+    // A resolver's matched locator can also cease resolving before element capture.
+    const control = page.locator(action === "accept" ? "#old-accept" : "#old-reject");
+    const input = {action,control,page,bindElement:true,cmpId:"Borlabs Cookie",recipeId:"sits-borlabs-replay",
+      expectedNativeSelector:selector,selectorHint:selector,authorizedTargetSha256:hash(target),observedAtMs:0};
+    const before = {status:"label_unverifiable",reason:failure};
+    let rechecks = 0;
+    const after = await buildConsentActionControlProof({...input,deadlineAtMs:Date.now()+1500,
+      assertExactElementRetryScope:()=>{rechecks++;assert.equal(page.url(),target);}});
+    assert.equal(rechecks,1,JSON.stringify(after));
+    assert.equal(after.status,"verified",JSON.stringify(after));
+    if (after.status !== "verified") throw new Error("Missing exact button proof");
+    assert.equal(after.proof.accessibleLabel,label);
+    await after.boundElement?.dispose();
+    const replacedDocument = await buildConsentActionControlProof({...input,deadlineAtMs:Date.now()+1500,
+      assertExactElementRetryScope:()=>{throw new Error("The source document was replaced");}});
+    assert.deepEqual(replacedDocument,before);
+    // Allow the discarded handle's browser-side disposal to settle.
+    await page.evaluate(() => document.readyState);
+  }
 });
