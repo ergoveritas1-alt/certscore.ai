@@ -513,6 +513,8 @@ export function projectFullSiteScoringEvidence(evidence: Record<string, unknown>
         const unifiedFindings = buildUnifiedFindingDisplayPackets({ reviewFindingCandidates, validationFindings: [], validationFindingLookup: new Map(), runtimeArtifacts });
         const coverageOutcomes = deriveGdprEprivacyCoveragePolicyOutcomes({ normalizedConcerns, runtimeArtifacts, coverageLimited: false, scanCompleted: true });
         const pageRows = deriveGdprEprivacyCoverageChecklist({ coverageOutcomes, coverageLimited: false, scanCompleted: true, unifiedFindings });
-        return pageRows;
+        // The crawl runtime and action packets do not supply a first-layer control assessment.
+        // A missing source signal here must not become a page-level review finding.
+        return pageRows.filter(row => row.id !== "accept_consent_control" && row.id !== "options_settings_preferences_control");
 
 }

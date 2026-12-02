@@ -122,6 +122,16 @@ const runtimePacket = {
   cookieEvents: [], networkEvents: [], iframeEvents: [], runtimeTimeline: [], collectionSurfaceObservations: [],
   moduleRun: { moduleName: "preConsentRuntimeScanner", status: "completed", startedAt: "2026-09-06T00:00:00Z", evidenceRefs: [], errors: [] },
 };
+test("crawl runtime evidence cannot create standalone Accept or Options control findings", () => {
+  const pageId = "page-2";
+  const url = runtimeBase.topLevelUrl;
+  const rows = projectFullSiteScoringEvidence(runtimePacket, pageId, "a".repeat(64), url)!;
+  const controls = ["accept_consent_control", "options_settings_preferences_control"];
+  assert.equal(rows.some(row => controls.includes(row.id)), false);
+  const findings = buildSitePriorityReview(rows, [{ id: pageId, url, homepage: false, findingIds: rows.map(row => row.id) }]);
+  assert.equal(findings.some(finding => controls.some(control => finding.id.endsWith(control))), false);
+});
+
 test("retained additional-page replay and embeds pass through canonical policy", () => {
   const packet = { ...runtimePacket,
     networkEvents: [{ ...runtimeBase, eventId: "request", eventType: "network_request", requestId: "request", method: "POST", requestUrl: "https://www.clarity.ms/collect", url: "https://www.clarity.ms/collect", hostname: "www.clarity.ms", thirdParty: true, collectionEndpointObserved: true }],
