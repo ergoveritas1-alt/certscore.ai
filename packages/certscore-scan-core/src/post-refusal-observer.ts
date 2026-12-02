@@ -1898,6 +1898,7 @@ export async function runPostRefusalObserver(
         };
         const click = await dispatchWorkerDiscoveredConsentControl({
           page, requestedUrl: input.url, control: boundControlElement, proof: actionControlProof, deadlineAtMs, signal: effectiveSignal, assertCurrent,
+          onLabelInspection: recordResolverSnapshot,
           commit: () => {
             actionDispatchedAtEpochMs = Date.now();
             actionDispatchedAtMs = elapsed(parentScanStartedAtMs, actionDispatchedAtEpochMs);

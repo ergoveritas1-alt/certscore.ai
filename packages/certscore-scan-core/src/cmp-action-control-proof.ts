@@ -320,17 +320,18 @@ async function buildConsentActionControlProofWithinBoundary(input: ConsentAction
   // round trip. This is a candidate read, never dispatch or registration proof.
   const labelEntries = ([['aria_label', bounded.ariaLabel], ['visible_text', bounded.visibleText],
     ['value', bounded.value], ['title', bounded.title]] as const).filter((entry) => Boolean(entry[1]));
-  guard.checkpoint();
-  input.onLabelInspection?.({
+  const recordLabelInspection = (selector: string) => input.onLabelInspection?.({
     source: "control_proof", state: "candidate_detected",
     selectorMatchCount: 1, visibleCount: 1, enabledCount: 1,
     labelMatchCount: 0, actionableCount: 0,
     cmpIds: input.cmpId ? [input.cmpId.slice(0, 120)] : [],
     controlLabels: labelEntries.map((entry) => entry[1]!.slice(0, 120)),
-    binding: { selectorSha256: sha256(input.selectorHint),
+    binding: { selectorSha256: sha256(selector),
       frameIdentitySha256: sha256(input.controlFrameUrl ?? input.page.url()),
       labelSources: labelEntries.map((entry) => entry[0]) },
   });
+  guard.checkpoint();
+  recordLabelInspection(input.selectorHint);
   guard.checkpoint();
   const registeredOneTrustAccept = input.action === "accept" && !!input.exactElement &&
     !!input.authorizedTargetSha256 && !input.controlFrameUrl && !input.expectedAccessibleControl
@@ -694,6 +695,12 @@ async function buildConsentActionControlProofWithinBoundary(input: ConsentAction
     return { status: "label_unverifiable", reason: "redirect_target_not_authorized" };
   }
   guard.checkpoint();
+  // The exact native selector has now been checked against the same element
+  // and label. Bind the retained Reject read to the selector in the final proof.
+  if (input.action === "reject" && selectorHint === expectedNativeSelector && selectorHint !== input.selectorHint) {
+    recordLabelInspection(selectorHint);
+    guard.checkpoint();
+  }
   return {
     status: "verified",
     proof: {
@@ -959,6 +966,7 @@ export async function dispatchWorkerDiscoveredConsentControl(input: {
   proof: ConsentActionControlProof;
   deadlineAtMs: number;
   signal?: AbortSignal;
+  onLabelInspection?: ConsentActionControlProofInput["onLabelInspection"];
   assertCurrent: () => void;
   commit: () => void;
 }) {
@@ -979,7 +987,7 @@ export async function dispatchWorkerDiscoveredConsentControl(input: {
     expectedNativeSelector: selector,
     action: proof.action, authorizedTargetSha256: proof.authorizedTargetSha256,
     selectorHint: proof.selectorHint, recipeId: proof.recipeId, cmpId: proof.cmpId,
-    observedAtMs: proof.observedAtMs, signal, deadlineAtMs,
+    observedAtMs: proof.observedAtMs, signal, deadlineAtMs, onLabelInspection: input.onLabelInspection,
   });
   const current = verified.status === "verified" ? verified.proof : undefined;
   if (!current || current.accessibleLabel !== proof.accessibleLabel || current.labelSource !== proof.labelSource ||
