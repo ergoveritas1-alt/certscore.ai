@@ -189,6 +189,7 @@ export type ShadowReportData = {
     observedWindow: string;
     origin: string;
     originCode: string;
+    execution?: ReturnType<typeof import("../../../lib/scans/report-scan-execution").reportScanExecution>;
     reportUrl?: string;
     documentOrigin?: string;
     url: string;

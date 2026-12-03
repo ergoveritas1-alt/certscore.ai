@@ -7168,6 +7168,8 @@ test("first-layer inline preference link in body copy is contextual with reduced
   assert.equal(outcome?.criticalEvidence.retainedEvidence.optionsControlProminence, "inline_link_first_layer_body");
   assert.match(outcome?.limitation ?? "", /outside the confirmed accept\/reject action cluster/i);
   assert.match(outcome?.limitation ?? "", /less discoverable within the banner copy/i);
+  assert.deepEqual(outcome?.criticalEvidence.retainedEvidence.missingEvidenceNeeded,
+    ["Keyboard access and purpose-level choices opened by the observed preferences link."]);
   assert.doesNotMatch(outcome?.limitation ?? "", /did not show an options control/i);
 });
 

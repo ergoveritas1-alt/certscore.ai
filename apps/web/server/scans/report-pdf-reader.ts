@@ -1,3 +1,5 @@
+import { reportOriginLabel } from "../../lib/scans/report-review-focus";
+import { LOCAL_SCAN_ORIGIN, localScanOrigin } from "../../lib/scans/report-scan-execution";
 import { pdfPriorityReview, PDF_FINDING_ROW_IDS, pdfPrioritySourceIds } from "./report-pdf-priorities";
 import type { CanonicalReportExport } from "./report-export";
 import { pdfNarrativeFindings } from "./report-pdf-evidence";
@@ -33,6 +35,14 @@ export type PdfReviewGroup = { evidenceGroup?: string; id: string; title: string
 
 export function pdfTestedUrl(report: CanonicalReportExport) {
   return report.scan.requestedUrl ?? report.consentControlAssessment?.scan.requestedUrl ?? report.appendix.dataCollectionSurfaces?.pageUrl ?? null;
+}
+
+export function pdfScanOrigination(report: CanonicalReportExport) {
+  const region = pdfRegionLabel(report.scan.scanFrom);
+  if (report.scan.execution?.mode === "local") {
+    return localScanOrigin(report.scan.execution, reportOriginLabel(report.scan.scanFrom) ?? region);
+  }
+  return report.fullSite?.summary.state.region === "Local" ? LOCAL_SCAN_ORIGIN : `Scan origination: ${region}`;
 }
 
 export function pdfRegionLabel(region: unknown) {

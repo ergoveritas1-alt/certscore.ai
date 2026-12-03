@@ -165,7 +165,7 @@ export default async function MarketingHomePage() {
               <div className="mt-7">
                 <SampleReportButton
                   showArrow
-                  className="group min-h-12 rounded-xl border border-sky-300/50 bg-sky-500 px-6 font-semibold text-white shadow-[0_8px_24px_rgba(14,165,233,0.16)] hover:bg-sky-400 focus-visible:ring-sky-300"
+                  className="group min-h-12 rounded-xl border border-sky-500/50 bg-sky-700 px-6 font-semibold text-white shadow-[0_8px_24px_rgba(14,165,233,0.16)] hover:bg-sky-800 focus-visible:ring-sky-300"
                 />
               </div>
             </div>

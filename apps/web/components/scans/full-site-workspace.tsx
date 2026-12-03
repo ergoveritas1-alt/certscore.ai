@@ -1,4 +1,5 @@
 "use client";
+import { LOCAL_SCAN_ORIGIN } from "../../lib/scans/report-scan-execution";
 import { formatReportSeconds } from "../../lib/scans/report-time";
 import { mergeHomepagePriorityFindings } from "../../lib/scans/report-priority-merge";
 import { trackFullSiteCompletion } from "../../lib/analytics/scan-conversions";
@@ -95,7 +96,7 @@ const button =
 const FullSiteRegionContext = createContext<string | undefined>(undefined);
 export function FullSiteRegion({ children }: { children: ReactNode }) {
   const region = useContext(FullSiteRegionContext);
-  return region === "Local" ? <span className="rounded-md border border-zinc-300 bg-white px-2 py-1">Scanned locally</span> : children;
+  return region ? <span className="rounded-md border border-zinc-300 bg-white px-2 py-1">{region}</span> : children;
 }
 
 const FullSiteReviewFocusContext = createContext<ReactNode>(null);
@@ -140,6 +141,7 @@ export function FullSiteWorkspace({
   homepageUrl,
   initialStartedAt,
   initialNotice,
+  localScanOrigin,
   initialPending = false,
   preConsentPreview,
   identity,
@@ -170,6 +172,7 @@ export function FullSiteWorkspace({
   siteMetadata?: SiteMetadataProjection | null;
   initialStartedAt?: string;
   initialNotice?: FullSiteScanNoticeData | null;
+  localScanOrigin?: string;
   initialPending?: boolean;
   preConsentPreview?: ApiV2PreConsentRuntimePreview | null;
   identity?: ReactNode;
@@ -571,7 +574,7 @@ export function FullSiteWorkspace({
   const comparableScoredPages = reviewScore && reviewScore.scoredPages > 1 &&
     reviewScore.value != null && reviewScore.californiaSiteScore?.score != null ? reviewScore.scoredPages : undefined;
   return (
-    <FullSiteRegionContext.Provider value={state?.region ?? initialNotice?.region}>
+    <FullSiteRegionContext.Provider value={localScanOrigin ?? ((state?.region ?? initialNotice?.region) === "Local" ? LOCAL_SCAN_ORIGIN : undefined)}>
     <FullSiteScanDurationContext.Provider value={scanDuration}>
     <FullSiteTimingContext.Provider value={timing}>
     <ServicesSnapshotContext.Provider value={{ overview: inventoryOverview, navigate: () => { requestDetails("site-resource-inventory"); setInventoryView("services"); setFilters(initialFilters); setOffset(0); document.getElementById("site-resource-table")?.scrollIntoView({ behavior: "smooth", block: "start" }); } }}>

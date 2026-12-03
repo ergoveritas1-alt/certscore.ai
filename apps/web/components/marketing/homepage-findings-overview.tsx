@@ -49,7 +49,7 @@ export function HomepageFindingsOverview() {
         </div>
 
         <div role="group" aria-label={`${group.label} features`} className="mt-5 hidden grid-cols-3 gap-2 sm:grid lg:grid-cols-6">
-          {HOMEPAGE_SHOWCASE.map((item, index) => item.group === slide.group ? <button key={item.id} type="button" aria-pressed={active === index} aria-controls="showcase-content" onClick={() => select(index)} className={`min-h-12 rounded-xl border px-3 py-2 text-left text-xs font-semibold ${focus} ${active === index ? "border-sky-700 bg-sky-50 text-sky-900" : "border-slate-200 bg-white text-slate-600 hover:border-sky-400"}`}><span className="mr-2 font-mono text-sky-600">{String(index + 1).padStart(2, "0")}</span>{item.label}</button> : null)}
+          {HOMEPAGE_SHOWCASE.map((item, index) => item.group === slide.group ? <button key={item.id} type="button" aria-pressed={active === index} aria-controls="showcase-content" onClick={() => select(index)} className={`min-h-12 rounded-xl border px-3 py-2 text-left text-xs font-semibold ${focus} ${active === index ? "border-sky-700 bg-sky-50 text-sky-900" : "border-slate-200 bg-white text-slate-600 hover:border-sky-400"}`}><span className="mr-2 font-mono text-sky-700">{String(index + 1).padStart(2, "0")}</span>{item.label}</button> : null)}
         </div>
 
         <div id="showcase-slide" role="region" aria-roledescription="carousel" aria-label="CertScore.ai product overview" onKeyDown={(event) => {

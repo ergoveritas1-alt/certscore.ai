@@ -1326,6 +1326,16 @@ export function buildCertScoreApiV2OpenApiDocument() {
             resultDisposition: { type: "string", enum: ["no_go"] },
             noGo: { type: "object", additionalProperties: true, description: "Reason-specific public no-go presentation; includes reasonCode, title, explanation, summary, limitationKind, recommendedNextAction, retryLikelyToHelp, and a bounded evidenceExcerpt when available." },
             scanFrom: { type: "string" },
+            scanExecution: {
+              type: "object",
+              description: "Local capture provenance. Verified egress applies to the starting-page evidence.",
+              additionalProperties: false,
+              required: ["mode", "egressVerification"],
+              properties: {
+                mode: { type: "string", const: "local" },
+                egressVerification: { type: "string", enum: ["unverified", "verified_starting_page"] }
+              }
+            },
             createdAt: { type: ["string", "null"] },
             startedAt: { type: ["string", "null"] },
             completedAt: { type: ["string", "null"] },

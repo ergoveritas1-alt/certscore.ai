@@ -12,6 +12,13 @@ const primary = "G-B6TQVX35ZB";
 const preference = "certscore:cookie-preferences:v1";
 const dir = fileURLToPath(new URL(".", import.meta.url));
 const klaro = await readFile(new URL("../../public/vendor/klaro/0.7.22/klaro-no-css.js", import.meta.url));
+const edgeRule = JSON.parse(await readFile(new URL("../../../../config/cloudflare/california-measurement-rule.json", import.meta.url), "utf8"));
+
+test("the regional edge rule excludes Ireland from pre-choice measurement", () => {
+  const geography = edgeRule.expression.match(/ and \(ip\.src\.country eq "([A-Z]{2})" or \(ip\.src\.country eq "([A-Z]{2})" and ip\.src\.region_code in \{[^}]+\}\)\)\)$/);
+  assert.ok(geography, "Expected a closed allowlist of eligible countries");
+  assert.deepEqual(geography.slice(1), ["AU", "US"]);
+});
 const bundle = await build({
   stdin: { contents: 'import {mountKlaroConsent} from "./klaro-consent"; window.controller = mountKlaroConsent(window.klaro);', resolveDir: dir },
   bundle: true, write: false, define: { "process.env.NODE_ENV": '"production"' }
@@ -32,9 +39,13 @@ test("regional collection, explicit choices and cross-tab withdrawal through the
         const url = new URL(route.request().url());
         if (url.hostname === "www.googletagmanager.com") {
           tags.push(url.searchParams.get("id"));
-          return route.fulfill({ contentType: "application/javascript", body: "" });
+          const id = url.searchParams.get("id");
+          const collector = "https://region1.google-analytics.com/g/collect?tid=" + encodeURIComponent(id);
+          return route.fulfill({ contentType: "application/javascript", body: options.simulateCollection
+            ? `fetch(${JSON.stringify(collector)}, {mode:"no-cors"});`
+            : "" });
         }
-        if (url.hostname === "region1.google-analytics.com") {
+        if (url.hostname === "google-analytics.com" || url.hostname.endsWith(".google-analytics.com") || url.hostname === "analytics.google.com") {
           collections.push(url.searchParams.get("tid"));
           return route.fulfill({status:204});
         }
@@ -85,14 +96,43 @@ test("regional collection, explicit choices and cross-tab withdrawal through the
     }
 
     for (const region of [undefined, "DE", "US-NY", "CA"]) {
-      const {ctx, page, tags} = await visit({region, gpc:true});
+      const {ctx, page, tags, collections} = await visit({region, gpc:true});
       await page.waitForFunction(() => performance.getEntriesByType("resource").some(r => r.name.endsWith("/measurement-policy")));
       assert.deepEqual(tags, []);
+      assert.deepEqual(collections, []);
       await page.getByRole("button", {name:"Accept all", exact:true}).click();
       await page.waitForFunction(id => window["ga-disable-" + id] === false, primary);
       assert.deepEqual(tags, [primary]);
       await ctx.close();
     }
+
+    // Ireland receives an unmarked 204 from the edge. Exercise the homepage and
+    // verify the collector can be observed after an explicit choice.
+    for (const gpc of [false, true]) {
+      const ireland = await visit({path: "/", gpc, simulateCollection: true});
+      await ireland.page.waitForFunction(() => performance.getEntriesByType("resource")
+        .some(entry => entry.name.endsWith("/measurement-policy")));
+      await ireland.page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      assert.equal(ireland.lookups(), 1);
+      assert.deepEqual(ireland.tags, [], "Ireland must not load a Google tag before consent");
+      assert.deepEqual(ireland.collections, [], "Ireland must not send a Google Analytics event before consent");
+      if (!gpc) {
+        const collection = ireland.page.waitForResponse(response => response.url().includes("/g/collect?tid=" + primary));
+        await ireland.page.getByRole("button", {name:"Accept all", exact:true}).click();
+        await collection;
+        assert.deepEqual(ireland.tags, [primary]);
+        assert.deepEqual(ireland.collections, [primary]);
+      }
+      await ireland.ctx.close();
+    }
+
+    const settings = await visit({path: "/"});
+    await settings.page.getByRole("link", {name: "Cookie settings", exact: true}).press("Enter");
+    await settings.page.getByText("Google Analytics", {exact: true}).waitFor({state: "visible"});
+    assert.equal(await settings.page.evaluate(key => localStorage.getItem(key), preference), null);
+    assert.deepEqual(settings.tags, []);
+    assert.deepEqual(settings.collections, []);
+    await settings.ctx.close();
 
     let resolveLookup;
     const pending = new Promise(resolve => { resolveLookup = resolve; });

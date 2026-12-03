@@ -1,3 +1,4 @@
+import { reportScanExecution } from "../../lib/scans/report-scan-execution";
 import { retainedConsentAssessment } from "../../lib/scans/after-action-report-eligibility";
 import { projectRetainedAdTechRequestDetails } from "../../lib/scans/adtech-request-details";
 import { projectActionResourceInventory } from "../../lib/scans/action-resource-inventory";
@@ -358,6 +359,7 @@ export function buildCanonicalReportExport(scanRecord: ScanDetailResponse, fullS
   const siteIntegrity = selectSiteIntegrityFinding(canonical.ownerUnifiedFindings);
   const normalizedConcerns = canonical.normalizedConcerns as Array<Record<string, unknown>>;
   const focus = resolveReportReviewFocus(requestedFocus, scanRecord.scan.scanFromValue);
+  const scanExecution = reportScanExecution(scanRecord.scan);
   const privacyAuditEvidence = readPrivacyAuditEvidence(scanRecord.runtimeArtifacts, scanRecord.scan.id);
   const metadata=siteMetadataProjectionSchema.safeParse(scanRecord.runtimeArtifacts?.siteMetadata);
   const pageInformation=metadata.success&&metadata.data.documentUrl===(assessment?.scan.finalUrl??assessment?.scan.requestedUrl)
@@ -400,7 +402,8 @@ export function buildCanonicalReportExport(scanRecord: ScanDetailResponse, fullS
     score,
     reviewFocus: focus,
     reviewFocusLabel: REVIEW_FOCUS_LABELS[focus],
-    reviewScope: reviewFocusScopeNote(focus, scanRecord.scan.scanFromValue),
+    reviewScope: reviewFocusScopeNote(focus, scanRecord.scan.scanFromValue,
+      scanExecution?.egressVerification === "unverified", scanExecution?.egressVerification === "verified_starting_page"),
     californiaScore,
     privacyAuditEvidence,
     accessibilityAudit: projectAccessibilityAuditSummary(scanRecord.runtimeArtifacts?.accessibilityAudit, scanRecord.scan.id),
@@ -415,6 +418,7 @@ export function buildCanonicalReportExport(scanRecord: ScanDetailResponse, fullS
       status: scanRecord.scan.status,
       scanType: scanRecord.scan.scanType,
       scanFrom: scanRecord.scan.scanFromValue,
+      ...(scanExecution ? { execution: scanExecution } : {}),
       createdAt: scanRecord.scan.createdAt,
       startedAt: scanRecord.scan.startedAt,
       completedAt: scanRecord.scan.completedAt,

@@ -1,4 +1,5 @@
 "use server";
+import { verifyLocalStartingPageEgress } from "./local-report-egress";
 import { applyRuntimeGraphPresentationSwitch } from "./runtime-evidence-graph-projection";
 
 import { policyModelReviewArtifactSchema } from "@certscore/contracts";
@@ -144,6 +145,7 @@ export type ScanDetailRecord = {
   pagesRequested: number;
   pagesScanned: number;
   scanConfigJson: Record<string, unknown> | null;
+  localStartingPageEgressVerified?: true;
   scanFromLabel: string;
   scanFromValue: string;
   executionSummary: ScannerExecutionSummary | null;
@@ -1525,6 +1527,10 @@ async function loadScanDetailRecord(input: {
       pagesRequested: scanRow.pages_requested,
       pagesScanned: scanRow.pages_scanned,
       scanConfigJson: scanRow.scan_config_json,
+      localStartingPageEgressVerified: await verifyLocalStartingPageEgress({
+        id: scanRow.id, status: displayState.status, scanConfigJson: scanRow.scan_config_json,
+        scanFromValue: scanFromDisplay.value,
+      }),
       scanFromLabel: scanFromDisplay.label,
       scanFromValue: scanFromDisplay.value,
       executionSummary: getScannerExecutionSummary(scanRow.scan_config_json),

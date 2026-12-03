@@ -164,7 +164,9 @@ function ReportCreatedAt({ scan }: { scan: ShadowReportData["scan"] }) {
 
 function ReviewFocusCoverageNote({ report }: { report: Pick<ShadowReportData, "scan" | "reviewFocus"> }) {
   const focus = report.reviewFocus ?? resolveReportReviewFocus(undefined, report.scan.originCode);
-  const note = reviewFocusMismatchNote(focus, report.scan.originCode);
+  const note = reviewFocusMismatchNote(focus, report.scan.originCode,
+    report.scan.execution?.egressVerification === "unverified",
+    report.scan.execution?.egressVerification === "verified_starting_page");
   if (!note) return null;
   return <span className="mb-1 block max-w-3xl text-xs font-normal leading-5 text-amber-800">
     {note}
@@ -195,7 +197,7 @@ function ReportIdentity({
   if (workspaceIdentity) return <FullSiteIdentity
     scanId={report.scan.id} host={report.scan.host} url={report.scan.url}
     coverageNote={<ReviewFocusCoverageNote report={report} />} createdAt={<ReportCreatedAt scan={report.scan} />} duration={<FullSiteScanDuration />} visualEvidenceHref={visualEvidence}
-    region={<span className="inline-flex items-center gap-2 rounded-md border border-zinc-300 bg-white px-2 py-1"><ScanFromMarker {...getScanFromMarkerInput(report.scan.originCode)} selected />Scanned from {report.scan.origin}</span>}
+    region={<span className="inline-flex items-center gap-2 rounded-md border border-zinc-300 bg-white px-2 py-1">{!report.scan.execution && <ScanFromMarker {...getScanFromMarkerInput(report.scan.originCode)} selected />}{report.scan.execution ? report.scan.origin : `Scanned from ${report.scan.origin}`}</span>}
     reviewFocusControl={<FullSiteReviewFocus />}
     actions={hideShare ? null : <ShadowReportShareMenu fullSite reportUrl={report.scan.reportUrl ?? SHADOW_REPORT_SOURCE_URL} scanId={report.scan.id} siteLabel={report.scan.host} />}
   />;
@@ -214,8 +216,8 @@ function ReportIdentity({
             </div>
           ) : null}
           <FullSiteRegion><span className="inline-flex items-center gap-2 rounded-md border border-zinc-300 bg-white px-2 py-1">
-            <ScanFromMarker {...getScanFromMarkerInput(report.scan.originCode)} selected />
-            Scanned from {report.scan.origin}
+            {!report.scan.execution && <ScanFromMarker {...getScanFromMarkerInput(report.scan.originCode)} selected />}
+            {report.scan.execution ? report.scan.origin : `Scanned from ${report.scan.origin}`}
           </span></FullSiteRegion>
           {report.resultDisposition !== "no_go" && <ReportPostureSelector report={report} />}
           {workspaceIdentity ? <FullSiteTiming /> : null}
@@ -1266,7 +1268,7 @@ function TimelineVariant({ report, phaseInventories, allowRestrictedScanOptions,
         <div><FullSiteIdentity scanId={report.scan.id} host={report.scan.host} url={report.scan.url}
           coverageNote={<ReviewFocusCoverageNote report={report} />} createdAt={<ReportCreatedAt scan={report.scan} />}
           duration={<span className="ml-2 tabular-nums">({report.scan.duration} scan)</span>} visualEvidenceHref={report.scan.visualEvidenceHref}
-          region={<span className="rounded-md border border-zinc-300 bg-white px-2 py-1">Scanned from {report.scan.origin}</span>}
+          region={<span className="rounded-md border border-zinc-300 bg-white px-2 py-1">{report.scan.execution ? report.scan.origin : `Scanned from ${report.scan.origin}`}</span>}
           reviewFocusControl={<ReportPostureSelector report={report} />}
           timing={<ReportCoverageTiming scanId={report.scan.id} duration={report.scan.duration} showDurationInSummary={false}
             groups={[
@@ -1794,7 +1796,7 @@ export function ShadowScanReport({
     </>
   );
 
-  const body = report.resultDisposition !== "no_go" && report.fullSite ? <FullSiteWorkspace homepageOptOut={focus === "ccpa_cpra" ? buildConsentTrackingOverview(report, focus).find(tile => tile.id === "opt-out") : undefined} californiaAssessment={report.californiaPrivacyReview} californiaScore={report.californiaScore} reviewFocus={focus} afterAcceptForms={report.collectionTableRows?.filter(isAfterAcceptForm)} afterAcceptFormsLimited={report.afterAcceptFormsLimited} formDestinationEvidence={<FormDestinationEvidence projection={report.formDestinations} warning={report.formDestinationWarning} />} homepageRuntimeCards={report.executiveRuntimeCards} executiveActions={<ShadowReportShareMenu key="report-actions" fullSite reportUrl={report.scan.reportUrl ?? SHADOW_REPORT_SOURCE_URL} scanId={report.scan.id} siteLabel={report.scan.host} />} homepageTimeline={<ReportPageEventTimeline key="homepage-timeline" events={report.timeline} accept={report.actionTimelines?.accept} reject={report.actionTimelines?.reject} gpc={report.gpcTimeline} />} executiveSnapshot={<SignalSnapshot key="homepage-snapshot" siteOverview report={report} />} evidenceDirectory={<EvidenceDirectory compact report={report} />} homepageVerdict={report.verdict} homepageHighlightLinks={report.assessmentHighlightLinks} homepageHighlightExpansion={report.assessmentHighlightExpansion} initialNotice={fullSiteNotice} scanId={report.scan.id} requested={report.fullSite} homepageGraph={report.runtimeEvidenceGraph} homepageFindings={report.findings} homepageUrl={report.scan.url} siteMetadata={report.siteMetadata} identity={<ReportIdentity compact enhancedActions workspaceIdentity report={report} />} identityWithoutSharing={<ReportIdentity compact enhancedActions workspaceIdentity hideShare report={report} />} scanNext={<ReportScanNext allowRestrictedScanOptions={allowRestrictedScanOptions} defaultScanFrom={defaultScanFrom} mode={mode} report={report} />}>{homepageContent}</FullSiteWorkspace> : homepageContent;
+  const body = report.resultDisposition !== "no_go" && report.fullSite ? <FullSiteWorkspace localScanOrigin={report.scan.execution ? report.scan.origin : undefined} homepageOptOut={focus === "ccpa_cpra" ? buildConsentTrackingOverview(report, focus).find(tile => tile.id === "opt-out") : undefined} californiaAssessment={report.californiaPrivacyReview} californiaScore={report.californiaScore} reviewFocus={focus} afterAcceptForms={report.collectionTableRows?.filter(isAfterAcceptForm)} afterAcceptFormsLimited={report.afterAcceptFormsLimited} formDestinationEvidence={<FormDestinationEvidence projection={report.formDestinations} warning={report.formDestinationWarning} />} homepageRuntimeCards={report.executiveRuntimeCards} executiveActions={<ShadowReportShareMenu key="report-actions" fullSite reportUrl={report.scan.reportUrl ?? SHADOW_REPORT_SOURCE_URL} scanId={report.scan.id} siteLabel={report.scan.host} />} homepageTimeline={<ReportPageEventTimeline key="homepage-timeline" events={report.timeline} accept={report.actionTimelines?.accept} reject={report.actionTimelines?.reject} gpc={report.gpcTimeline} />} executiveSnapshot={<SignalSnapshot key="homepage-snapshot" siteOverview report={report} />} evidenceDirectory={<EvidenceDirectory compact report={report} />} homepageVerdict={report.verdict} homepageHighlightLinks={report.assessmentHighlightLinks} homepageHighlightExpansion={report.assessmentHighlightExpansion} initialNotice={fullSiteNotice} scanId={report.scan.id} requested={report.fullSite} homepageGraph={report.runtimeEvidenceGraph} homepageFindings={report.findings} homepageUrl={report.scan.url} siteMetadata={report.siteMetadata} identity={<ReportIdentity compact enhancedActions workspaceIdentity report={report} />} identityWithoutSharing={<ReportIdentity compact enhancedActions workspaceIdentity hideShare report={report} />} scanNext={<ReportScanNext allowRestrictedScanOptions={allowRestrictedScanOptions} defaultScanFrom={defaultScanFrom} mode={mode} report={report} />}>{homepageContent}</FullSiteWorkspace> : homepageContent;
 
   const reportContent = focus === "ccpa_cpra" && report.resultDisposition !== "no_go" && report.gpcResponse
     ? <GpcInventoryProvider summaryTile={crawlPage ? buildCrawlPageGpcTile(report.gpcResponse.assessment) : undefined} tile={buildGpcTile(report)}>{body}</GpcInventoryProvider> : body;
