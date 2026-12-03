@@ -87,8 +87,11 @@ export async function GET(request: Request, context: { params: Promise<{ scanId:
       url.searchParams.set("downloadTicket", issued.ticket);
       return apiV2JsonResponse({ body: { scanId, format: format.data, reviewFocus, url: url.href, expiresAt: issued.expiresAt }, status: 200, requestId, route, headers: attachmentHeaders });
     }
+    const retainedPolicy = process.env.NODE_ENV === "development"
+      ? await (await import("../../../../../../server/scans/local-historical-notice-report")).localHistoricalNoticeDocumentSection(record, request.headers.get("host"), reviewFocus)
+      : undefined;
     const report = buildCanonicalReportExport(record, fullSite, reviewFocus,
-      reviewFocus === "ccpa_cpra" ? await loadGpcResourceInventory(record) : undefined);
+      reviewFocus === "ccpa_cpra" ? await loadGpcResourceInventory(record) : undefined, retainedPolicy);
     if (!report) return fail(409, "invalid_url", "The canonical report is unavailable.");
     const options = { appUrl: process.env.NEXT_PUBLIC_APP_URL, timeZone };
     const pdf = format.data === "pdf";

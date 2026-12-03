@@ -10,7 +10,7 @@ export function scopeCanonicalReportPdf(report: CanonicalReportExport): Canonica
     gpcResponse:reportSectionInFocus("gpc",report.reviewFocus)?report.gpcResponse:null,
     privacyAuditEvidence:reportSectionInFocus("privacy",report.reviewFocus)?report.privacyAuditEvidence:null,
     gdprEprivacyReview:report.gdprEprivacyReview?{...report.gdprEprivacyReview,rows:report.gdprEprivacyReview.rows.filter(row=>reportRowInFocus(row.id,report.reviewFocus))}:null,
-    appendix:{...report.appendix,gdprTransparency:eu?report.appendix.gdprTransparency:{...report.appendix.gdprTransparency,rows:[]},
+    appendix:{...report.appendix,...(!eu?{retainedPolicy:undefined}:{}),gdprTransparency:eu?report.appendix.gdprTransparency:{...report.appendix.gdprTransparency,rows:[]},
       ...(report.appendix.evidenceDossier?{evidenceDossier:{...report.appendix.evidenceDossier,checklistDetails:(report.appendix.evidenceDossier.checklistDetails??[]).filter(row=>reportRowInFocus(row.id,report.reviewFocus))}}:{})},
   };
 }

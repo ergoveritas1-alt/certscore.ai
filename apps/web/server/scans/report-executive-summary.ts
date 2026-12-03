@@ -59,11 +59,12 @@ export function reportExecutiveSummary(report: CanonicalReportExport): Executive
     if (display) finding.title = display.title;
   }
   const forms = reportFormInventory(report), families = report.californiaScore?.reviewCoverage?.families ?? [];
+  const policyRows = report.appendix.retainedPolicy?.rows ?? report.appendix.gdprTransparency.rows;
   const metrics = v2?.metrics ?? [
     { label: "Top issues", value: String(review.topIssues.length), note: `${findings.length} report findings` },
     { label: "Forms observed", value: String(forms.totalForms), note: `${forms.totalFields} retained fields${forms.limited ? "; limited coverage" : ""}` },
     { label: "Pages scanned", value: String(report.scan.pagesScanned ?? "Unknown"), note: report.fullSite ? "Observed site pages" : "Starting-page visit" },
-    report.reviewFocus === "ccpa_cpra" ? { label: "California review areas", value: String(families.length || "Unknown"), note: `${families.filter(f => f.status === "observed").length} observed; ${families.filter(f => ["review", "assessed_gap"].includes(f.status)).length} review` } : { label: "Disclosure text observed", value: `${report.appendix.gdprTransparency.rows.filter(row => row.status === "Observed").length}/${report.appendix.gdprTransparency.rows.length}`, note: "Starting-page text presence; adequacy is separate." },
+    report.reviewFocus === "ccpa_cpra" ? { label: "California review areas", value: String(families.length || "Unknown"), note: `${families.filter(f => f.status === "observed").length} observed; ${families.filter(f => ["review", "assessed_gap"].includes(f.status)).length} review` } : { label: "Disclosure text observed", value: `${policyRows.filter(row => row.status === "Observed").length}/${policyRows.length}`, note: "Starting-page text presence; adequacy is separate." },
   ];
   const targetMap: Record<string, string> = { "Cookies and storage": "storage", "CMP and consent": "consent", "Privacy policy": "policy", "External services": "external", "Transport security": "security", Accessibility: "accessibility", Forms: "forms" };
   const topics = v2 ? v2.topics.map(topic => ({ title: topic.title, status: reportStatusLabel(topic.status), target: targetMap[topic.title] ?? topic.target }))

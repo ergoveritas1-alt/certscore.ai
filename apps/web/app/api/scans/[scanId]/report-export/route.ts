@@ -81,8 +81,11 @@ export async function GET(request: NextRequest, context: RouteContext) {
     return error(409, "The site scan is still running. Download its report after the crawl finishes.");
   }
   const effectiveFocus = focus ?? (format === "pdf" || format === "docx" ? "gdpr_eprivacy" : resolveReportReviewFocus(undefined, scanRecord.scan.scanFromValue));
+  const retainedPolicy = process.env.NODE_ENV === "development" && !trackingWorkpaper && format !== "csv"
+    ? await (await import("../../../../../server/scans/local-historical-notice-report")).localHistoricalNoticeDocumentSection(scanRecord, request.headers.get("host"), effectiveFocus)
+    : undefined;
   const report = buildCanonicalReportExport(scanRecord, fullSite, effectiveFocus,
-    effectiveFocus === "ccpa_cpra" ? await loadGpcResourceInventory(scanRecord) : undefined);
+    effectiveFocus === "ccpa_cpra" ? await loadGpcResourceInventory(scanRecord) : undefined, retainedPolicy);
   if (!report) return error(409, "The canonical report projection is unavailable for this scan.");
 
   const safeHost = (report.scan.domainHostname ?? "scan-report").replace(/[^a-z0-9.-]+/gi, "-").slice(0, 80);

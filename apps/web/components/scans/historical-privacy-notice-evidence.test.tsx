@@ -5,7 +5,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { HistoricalPrivacyNoticeReportEvidence } from "../../server/scans/local-historical-privacy-notice";
 import { SHADOW_REPORT } from "./report-lab/shadow-report-data";
 import { EvidenceDirectory } from "./report-lab/shadow-scan-report";
-import { historicalPrivacyNoticePassages, historicalPrivacyNoticeRows } from "./historical-privacy-notice-evidence";
+import { historicalPrivacyNoticePassages } from "./historical-privacy-notice-evidence";
+import { historicalPrivacyNoticeRows } from "../../lib/scans/historical-privacy-notice-rows";
+import { buildDetailedEvidenceExport } from "../../lib/scans/detailed-evidence-report";
+import { buildReportDisplayExport } from "../../lib/api-v2/report-display-export";
+import { selectReportEvidenceSection } from "../../lib/api-v2/report-evidence-selection";
 
 const scanId = "retained-notice-fixture";
 const documentId = "privacy-notice";
@@ -88,6 +92,21 @@ test("same-topic passages are shown once and keep their support and unresolved c
   assert.match(passages, /Related wording for Other regulator wording/);
   assert.equal((passages.match(/You may complain to a supervisory authority\./g) ?? []).length, 1);
   assert.equal(historicalPrivacyNoticeRows([], topicEvidence).find(row => row.noticeTopic === "complaint")?.status, "Limited");
+});
+
+test("the selected report export carries the same policy rows and verified quote provenance", () => {
+  const detailed = buildDetailedEvidenceExport(report);
+  const selected = selectReportEvidenceSection({ ...report, ...detailed }, "policy");
+  const displayed = buildReportDisplayExport(selected.report, { scanId });
+  const section = detailed.detailedEvidence.sections.find(section => section.id === "policy");
+  assert.ok(section);
+  const complaint = section.rows.find(row => row.id === "supervisory_authority_complaint_disclosure");
+  assert.equal(complaint?.status, "Observed");
+  assert.ok(complaint?.evidenceRefs.some(ref => ref.endsWith("You may complain to a supervisory authority.") &&
+    ref.includes("policy_surface_text_fixture · UTF-16 offsets 28–92")));
+  assert.deepEqual((displayed as typeof displayed & typeof detailed).detailedEvidence.sections, [section]);
+  const california = buildDetailedEvidenceExport({ ...report, reviewFocus: "ccpa_cpra" });
+  assert.doesNotMatch(JSON.stringify(california), /historical_notice_detected_forms|policy_surface_text_fixture/);
 });
 
 test("another scan, California review and unavailable artifacts cannot surface a verified quote", () => {

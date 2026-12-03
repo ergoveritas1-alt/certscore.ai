@@ -7,7 +7,7 @@ import { signalSnapshotValueClass } from "../signal-snapshot-styles";
 import { GpcProductEvidence } from "../gpc-product-evidence";
 import { GpcVisitInventory } from "./gpc-visit-inventory";
 import { GdprEprivacyCoverageSummary, GdprEprivacyReview } from "../gdpr-eprivacy-review";
-import { historicalPrivacyNoticePassages, historicalPrivacyNoticeRows, HistoricalPrivacyNoticeRowDetails } from "../historical-privacy-notice-evidence";
+import { historicalPrivacyNoticePassages, HistoricalPrivacyNoticeRowDetails } from "../historical-privacy-notice-evidence";
 import { GPC_CUSTOMER_RESULTS_ENABLED } from "../../../lib/scans/gpc-customer-policy";
 import { EVIDENCE_SECTION_TITLES } from "../../../lib/scans/detailed-evidence-presentation";
 import { AssessmentHighlightsText } from "../assessment-highlights-text";
@@ -1570,10 +1570,7 @@ export function EvidenceDirectory({ report, compact = false, additionalEvidence,
     ["Language", report.siteMetadata?.observation.language],
     ["Page title", report.siteMetadata?.observation.title],
   ].filter(([, value]) => value && !/^(unknown|not identified|not captured|not determined)$/i.test(value.trim()));
-  const { cookieRows, policyRows: originalPolicyRows, consentRows, consentLinks, cmpLinks } = detailedEvidenceLayout(report);
-  const historicalNotice = focus === "gdpr_eprivacy" && report.historicalPrivacyNotice?.scanId === report.scan.id
-    ? report.historicalPrivacyNotice : null;
-  const policyRows = historicalPrivacyNoticeRows(originalPolicyRows, historicalNotice);
+  const { cookieRows, policyRows, consentRows, consentLinks, cmpLinks, historicalNotice } = detailedEvidenceLayout(report);
   const trackingRows = [...report.trackingExternalRows, ...report.preConsentRuntimeRows];
   const controlCount = Object.values(report.controls).filter(status => status === "Observed").length;
   const privacy = focus === "ccpa_cpra" ? californiaPrivacyEvidence(report.privacyAuditEvidence, report.scan.id) : null;
