@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import dns from "node:dns/promises";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { createHash } from "node:crypto";
@@ -78,8 +79,14 @@ test("SITS mixed-language close, late Borlabs choices and post-choice report evi
     const previous = process.env[flag]; process.env[flag] = "1";
     t.after(() => { if (previous === undefined) delete process.env[flag]; else process.env[flag] = previous; });
   }
-  // All URLs are fulfilled in-process. The November 25 production geometry
-  // supplied the button names/selectors; the healthy capture supplied field counts.
+  // The observer's Node-side public-target check also resolves the redirected
+  // host. Keep that lookup local to this fixture while exercising address validation.
+  const lookup = t.mock.method(dns, "lookup", async (hostname: string) => {
+    assert.equal(hostname, new URL(url).hostname);
+    return [{ address: "93.184.216.34", family: 4 }];
+  });
+  // The November 25 production geometry supplied the button names and selectors.
+  // The healthy capture supplied field counts. Chromium requests stay in-process.
   const browser = await chromium.launch({args:["--disable-background-networking","--host-resolver-rules=MAP * ~NOTFOUND"]});
   t.after(() => browser.close());
   let passive = true;
@@ -167,7 +174,9 @@ test("SITS mixed-language close, late Borlabs choices and post-choice report evi
   const accepted = await acceptWorker;
   assert.equal(acceptJoined,true);
   const acceptReceipt = acceptCheckpoint.read();
-  assert.ok(acceptReceipt);
+  assert.ok(acceptReceipt, JSON.stringify({
+    click: accepted.interactionDiagnostics?.click, limitations: accepted.limitations, status: accepted.acceptanceRegistration.status,
+  }));
   assert.equal(accepted.interactionDiagnostics?.click.outcome,"completed",JSON.stringify(accepted.limitations));
   assert.equal(accepted.acceptanceRegistration.status,"confirmed");
   const aReport = projectPostAcceptEvidenceForReport({packet:accepted,packetSha256:hash(JSON.stringify(accepted))});
@@ -203,7 +212,9 @@ test("SITS mixed-language close, late Borlabs choices and post-choice report evi
   assert.ok(rejectJoin.maxTailWaitMs > initialTailMs, "The late HubSpot packet must join using the verified click checkpoint");
   t.diagnostic(`Reject join budget ${rejectJoin.maxTailWaitMs} ms, observation ${rejected.timing.observationMs} ms (${rejected.timing.observationExitReason})`);
   const rejectReceipt = rejectCheckpoint.read();
-  assert.ok(rejectReceipt);
+  assert.ok(rejectReceipt, JSON.stringify({
+    click: rejected.interactionDiagnostics?.click, limitations: rejected.limitations, status: rejected.refusalRegistration.status,
+  }));
   assert.equal(rejected.interactionDiagnostics?.click.outcome,"completed",JSON.stringify(rejected.limitations));
   assert.equal(rejected.refusalRegistration.status,"confirmed");
   const rReport = projectPostRefusalEvidenceForReport({packet:rejected,packetSha256:hash(JSON.stringify(rejected))});
@@ -213,6 +224,7 @@ test("SITS mixed-language close, late Borlabs choices and post-choice report evi
   t.diagnostic(`Accept receipt at ${acceptReceipt.completedAtMs - a.issuedAtMs} ms, Reject receipt at ${rejectReceipt.completedAtMs - r.issuedAtMs} ms`);
   assert.deepEqual(clicks,["/clicked/accept","/clicked/reject"]);
   assert.equal(pendingReloads,2);
+  assert.ok(lookup.mock.callCount() >= 2, "Both redirected choice observers should exercise the fixture DNS resolver.");
   t.diagnostic(`EU-IE replay: 1 verified Accept receipt, 1 verified Reject receipt, ${rows.length} after-Accept forms, ${rows.reduce((count, row) => count + row.form.fields.length, 0)} fields`);
   assert.ok(rejectReceipt.completedAtMs <= r.expiresAtMs-200 && rejectReceipt.completedAtMs > r.issuedAtMs+6000);
 });
