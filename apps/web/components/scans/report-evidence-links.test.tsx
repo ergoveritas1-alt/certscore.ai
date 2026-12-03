@@ -14,6 +14,9 @@ test('MCP evidence targets stay aligned with the report finding navigation', () 
     assert.equal(reportEvidenceIdFromHash(`#${target.anchor}`), target.anchor);
   }
   assert.equal(reportEvidenceIdFromHash('#page-event-timeline'), 'page-event-timeline');
+  assert.equal(reportEvidenceIdFromHash('#evidence-row-privacy_notice_availability'), 'evidence-row-privacy_notice_availability');
+  assert.equal(reportEvidenceIdFromHash('#evidence-row-retention_disclosure_present'), 'evidence-row-retention_disclosure_present');
+  assert.equal(reportEvidenceIdFromHash('#historical-privacy-notice-source'), 'historical-privacy-notice-source');
   for (const hash of ['#unknown', '#%E0%A4%A', '#__proto__', '#<script>']) assert.equal(reportEvidenceIdFromHash(hash), null);
 });
 

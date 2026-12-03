@@ -100,6 +100,7 @@ export function historicalPrivacyNoticeReportEvidence(
       artifact: artifact ? { id: artifact.id, sha256: artifact.sha256, sizeBytes: artifact.sizeBytes } : null,
     })),
     results: replay.results,
+    dpoContacts: replay.contactContext.dpo,
     serviceComparisonScope: replay.serviceComparisonScope,
     recipientComparisonScope: replay.recipientComparisonScope,
     formCoverage: {

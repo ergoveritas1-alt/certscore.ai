@@ -5,7 +5,7 @@ import type { SharedEvidenceLink } from "./report-lab/detailed-evidence-layout";
 import { DisclosureChevron, EvidenceTools } from "./report-finding-row";
 
 /** Shared presentation of already assessed findings; never assigns a status. */
-export function DetailedEvidenceFinding({ id, title, summary, badge, headerActions, children, sharedEvidence, assessmentStatus, ...tools }: {
+export function DetailedEvidenceFinding({ id, title, summary, badge, headerActions, children, sharedEvidence, assessmentStatus, showEvidenceTools = true, ...tools }: {
   id?: string;
   title: ReactNode;
   summary?: ReactNode;
@@ -14,6 +14,7 @@ export function DetailedEvidenceFinding({ id, title, summary, badge, headerActio
   children?: ReactNode;
   sharedEvidence?: SharedEvidenceLink;
   assessmentStatus?: string;
+  showEvidenceTools?: boolean;
 } & ComponentProps<typeof EvidenceTools>) {
   const copy = typeof title === "string" && (summary === undefined || typeof summary === "string")
     ? detailedEvidenceCopy({ id, status: assessmentStatus, title, summary }) : { title, summary };
@@ -25,7 +26,7 @@ export function DetailedEvidenceFinding({ id, title, summary, badge, headerActio
     </summary>
     <div className="mx-2.5 my-2 min-w-0 space-y-3 border-l border-zinc-200 pl-2.5">
       {children}
-      {sharedEvidence ? <EvidenceJumpLink targetId={sharedEvidence.targetId} className="inline-block text-xs">{sharedEvidence.label} ↓</EvidenceJumpLink> : <EvidenceTools {...tools} />}
+      {sharedEvidence ? <EvidenceJumpLink targetId={sharedEvidence.targetId} className="inline-block text-xs">{sharedEvidence.label} ↓</EvidenceJumpLink> : showEvidenceTools ? <EvidenceTools {...tools} /> : null}
     </div>
   </details>;
 }
