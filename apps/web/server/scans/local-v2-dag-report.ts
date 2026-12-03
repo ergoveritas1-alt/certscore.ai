@@ -14,7 +14,9 @@ import { deriveConsentScreenshotCrops } from "./consent-banner-crop";
 import { createVerifiedPolicyTextCache } from "./verified-policy-text-cache";
 import { decodeBoundedPolicyText } from "./policy-text-decoding";
 import { postAcceptEvidencePacketSchema } from "@certscore/contracts";
-import { projectPostAcceptForms } from "../../lib/scans/post-accept-form-projection";
+import { projectPostAcceptForms, projectVerifiedPostAcceptForms } from "../../lib/scans/post-accept-form-projection";
+import type { CollectionSurfaceTableRow } from "../../lib/scans/collection-surface-table-row";
+import { buildHistoricalPrivacyNoticeReview, type HistoricalNoticeDocument } from "./historical-privacy-notice-review";
 import { checkOutdatedTransferDisclosure, OUTDATED_TRANSFER_DISCLOSURE_POLICY } from "../../lib/scans/outdated-transfer-disclosure-policy";
 import { POLICY_SUPPLEMENT_DISPOSITION, TRANSFER_FRAMEWORK_REASON, type TransferFrameworkAssessment } from "../../../../packages/certscore-contracts/src/audit-policy-provenance";
 import { projectPrivacyAuditEvidenceForMaterialization } from "./privacy-audit-projection";
@@ -42,7 +44,7 @@ import { GetObjectCommand, S3Client, type GetObjectCommandOutput } from "@aws-sd
 import { createHash } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { verifiedPostAcceptFormSnapshotForRow, verifyPostAcceptPacketFormImages, verifiedFormSnapshots } from "./form-snapshot-evidence";
-import { readFile } from "node:fs/promises";
+import { lstat, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { getDomain as getTldtsDomain } from "tldts";
@@ -868,6 +870,7 @@ type RetainedPolicyTextArtifactEvidence = {
   sha256?: string;
   sizeBytes?: number;
   uri?: string;
+  localPath?: string;
   verificationStatus:
     | "verified"
     | "local_unverified"
@@ -879,6 +882,7 @@ type RetainedPolicyTextArtifactEvidence = {
 
 type PolicyTextEvidenceContext = {
   artifactsById?: ReadonlyMap<string, RetainedPolicyTextArtifactEvidence>;
+  verifiedReplayOnly?: boolean;
   generatedAt: string;
   localOutDir?: string | null;
   scanId: string;
@@ -1358,7 +1362,7 @@ function resolvePolicySurfaceTextEvidence(
     }
     return retained;
   }
-  const resolved = resolvePolicyTextArtifactPath(reference.artifactPath, context?.localOutDir);
+  const resolved = context?.verifiedReplayOnly ? null : resolvePolicyTextArtifactPath(reference.artifactPath, context?.localOutDir);
   if (resolved) {
     try {
       const text = decodeBoundedPolicyText(readFileSync(resolved));
@@ -2055,6 +2059,7 @@ async function loadVerifiedLocalPolicyTextArtifacts(input: {
   bundle: CanonicalEvidenceBundle;
   localOutDir: string;
   manifest: Record<string, unknown> | null;
+  archiveReplay?: boolean;
 }) {
   const references = [...new Map(input.bundle.policySurfaceObservations.flatMap((surface) => {
     const reference = policySurfaceTextArtifactReference(surface);
@@ -2074,7 +2079,24 @@ async function loadVerifiedLocalPolicyTextArtifacts(input: {
       if (pointer.sizeBytes === null || pointer.sizeBytes <= 0 || pointer.sizeBytes > 1_000_000 || !pointer.sha256) {
         throw new Error("Policy text artifact metadata is missing or outside the retained size bound.");
       }
-      const resolved = resolvePolicyTextArtifactPath(reference.artifactPath, input.localOutDir);
+      let resolved = input.archiveReplay ? null : resolvePolicyTextArtifactPath(reference.artifactPath, input.localOutDir);
+      if (input.archiveReplay) {
+        const manifestUri = getString(getRecord(input.manifest, "pointers")?.manifestUri);
+        const base = manifestUri?.slice(0, manifestUri.lastIndexOf("/") + 1);
+        const matches = Array.isArray(input.manifest?.auxiliaryArtifacts)
+          ? input.manifest.auxiliaryArtifacts.filter(row => isRecord(row) && row.fileName === reference.fileName).length : 0;
+        if (!base || matches !== 1 || pointer.uri !== `${base}auxiliary/${reference.fileName}`) {
+          throw new Error("Retained policy text pointer metadata is missing or has ambiguous scan binding.");
+        }
+        const auxiliaryPath = path.join(input.localOutDir, "auxiliary", reference.fileName);
+        const archivedFile = await lstat(auxiliaryPath).catch((error: NodeJS.ErrnoException) => {
+          if (error.code !== "ENOENT") throw error;
+          return null;
+        });
+        resolved = archivedFile ? auxiliaryPath : path.join(input.localOutDir, reference.fileName);
+        const file = archivedFile ?? await lstat(resolved);
+        if (!file.isFile() || file.size !== pointer.sizeBytes) throw new Error("Local retained policy text artifact size mismatch.");
+      }
       if (!resolved) {
         throw new Error("Verified local policy text artifact is unavailable.");
       }
@@ -2086,10 +2108,11 @@ async function loadVerifiedLocalPolicyTextArtifacts(input: {
       return [reference.artifactId, {
         artifactId: reference.artifactId,
         fileName: reference.fileName,
-        text: decodeBoundedPolicyText(body),
+        text: decodeBoundedPolicyText(body, { preserveWhitespace: input.archiveReplay }),
         sha256: pointer.sha256,
         sizeBytes: body.byteLength,
         uri: pointer.uri,
+        ...(input.archiveReplay ? { localPath: resolved } : {}),
         verificationStatus: "verified",
       } satisfies RetainedPolicyTextArtifactEvidence] as const;
     } catch (error) {
@@ -2100,7 +2123,9 @@ async function loadVerifiedLocalPolicyTextArtifacts(input: {
         sizeBytes: pointer.sizeBytes ?? undefined,
         uri: pointer.uri,
         verificationStatus: "verification_failed",
-        failureReason: classifyPolicyTextArtifactVerificationFailure(error, "local_mirror"),
+        failureReason: input.archiveReplay && (error as NodeJS.ErrnoException)?.code === "ENOENT"
+          ? "policy_text_local_mirror_unavailable"
+          : classifyPolicyTextArtifactVerificationFailure(error, "local_mirror"),
       } satisfies RetainedPolicyTextArtifactEvidence] as const;
     }
   }));
@@ -2144,6 +2169,189 @@ export type LocalV2DagVisualEvidencePointer = {
   mimeType: "image/png" | "image/jpeg";
   status: "available";
 };
+
+type RetainedReportPointer = { uri: string; sha256: string; sizeBytes: number };
+
+/** Operator-only replay of local copies referenced by a retained completed result. */
+export async function replayLocalHistoricalPrivacyNotice(input: {
+  scanId: string;
+  bundlePath: string;
+  manifestPath: string;
+  bundlePointer: RetainedReportPointer;
+  manifestPointer: RetainedReportPointer;
+  customerProfile?: "sits";
+}) {
+  const { scanId, bundlePath, manifestPath, bundlePointer, manifestPointer } = input;
+  const readVerified = async (file: string, pointer: RetainedReportPointer, name: string) => {
+    if (!pointer.uri.endsWith(`/${scanId}/${name}`) || !/^[a-f0-9]{64}$/.test(pointer.sha256) ||
+        !Number.isSafeInteger(pointer.sizeBytes) || pointer.sizeBytes <= 0 ||
+        (await stat(file)).size !== pointer.sizeBytes) throw new Error(`Invalid retained ${name} size or scan binding.`);
+    return parseCanonicalEvidenceArtifact(verifyLocalV2DagLambdaArtifactBody({
+      body: await readFile(file), expectedSha256: pointer.sha256, expectedSizeBytes: pointer.sizeBytes,
+    }));
+  };
+  const [parsed, manifest] = await Promise.all([
+    readVerified(bundlePath, bundlePointer, "CanonicalEvidenceBundle.json"),
+    readVerified(manifestPath, manifestPointer, "LocalV2DagLambdaManifest.json"),
+  ]);
+  if (!isRecord(parsed) || !isRecord(manifest) || parsed.scanId !== scanId || manifest.scanId !== scanId ||
+      !["certscore.v2.canonical-evidence-bundle.v1", "certscore.v2.alpha.1"].includes(String(parsed.schemaVersion)) ||
+      !Array.isArray(parsed.policySurfaceObservations) ||
+      getRecord(manifest, "pointers")?.scanArtifactUri !== bundlePointer.uri ||
+      getRecord(manifest, "pointers")?.manifestUri !== manifestPointer.uri) {
+    throw new Error("The retained manifest and bundle do not bind to this completed scan.");
+  }
+  const bundle = parsed as CanonicalEvidenceBundle;
+  const archiveDir = path.dirname(path.resolve(manifestPath));
+  const sourceBundle = { schemaVersion: bundle.schemaVersion, ...bundlePointer, verificationStatus: "verified" as const };
+  const context: PolicyTextEvidenceContext = {
+    scanId, generatedAt: bundle.completedAt, sourceBundle, verifiedReplayOnly: true,
+    artifactsById: await loadVerifiedLocalPolicyTextArtifacts({ bundle, localOutDir: archiveDir, manifest, archiveReplay: true }),
+  };
+  const discovered = bundle.policySurfaceObservations;
+  const finalUrl = getLocalV2FinalDocumentUrl(bundle) ?? bundle.normalizedUrl;
+  const rootDomain = registrableDomain(new URL(finalUrl).hostname);
+  const governing = { surfaces: [] as LocalV2PolicySurface[], unresolvedSupplementIds: [] as string[] };
+  const policyModules = (bundle.modulesRun ?? []).filter(row => /policySurfaceScanner/i.test(row.moduleName));
+  const policyLane = bundle.scanLaneRuns?.find(row => row.laneId === "policy_evidence");
+  const laneComplete = policyModules.some(row => row.status === "completed") &&
+    policyModules.every(row => row.status === "completed") &&
+    (!policyLane || policyLane.executionOutcome === "success");
+  const homepageNoGo = bundle.scanNoGoAssessment?.decision === "no_go";
+  const primaryLanguage = getLocalV2PrimaryLanguage(bundle);
+  const summary = summarizePolicySurfaces(dedupePolicySurfaces(discovered, finalUrl), rootDomain, {
+    discoveredPolicySurfaces: discovered, policyTextEvidenceContext: context, targetUrl: finalUrl,
+    primaryLanguage, homepageNoGo, scanStartedAt: bundle.startedAt,
+    policyEvidenceLaneStatus: laneComplete ? "complete" : "degraded",
+    onGoverningPolicyReview: value => Object.assign(governing, value),
+  });
+
+  const primaryId = summary.selectedPrivacyPolicyDocument?.observationId;
+  const possible = governing.surfaces.filter(surface => surface.documentRole === "policy_document" &&
+    ["target_controller", "first_party_brand"].includes(surface.targetRelationship ?? ""));
+  const primary = possible.find(surface => surface.observationId === primaryId) ??
+    (possible.length === 1 ? possible[0] : undefined);
+  const coverageIssues: string[] = [];
+  if (!primary || homepageNoGo) coverageIssues.push("governing_scope_unverified");
+  if (!laneComplete) coverageIssues.push("policy_lane_coverage_unverified");
+  coverageIssues.push(...governing.unresolvedSupplementIds.map(id => `material_supplement_unavailable:${id}`));
+  const documents: HistoricalNoticeDocument[] = possible.map(surface => {
+    const retained = resolvePolicySurfaceTextEvidence(surface, context);
+    const language = surface.documentLanguage?.toLowerCase().split("-")[0];
+    // A supporting notice can be a different audience or language. Restrict
+    // positive answers to the selected notice and explicitly applicable supplements.
+    const applicable = !homepageNoGo && !!primary && (surface === primary ||
+      surface.selectionReasonCodes?.includes("material_gdpr_notice_supplement") === true &&
+      !!language && language === primary.documentLanguage?.toLowerCase().split("-")[0]);
+    const projected = summary.policyTextEvidenceProjection.documents.find(row => row.observationId === surface.observationId);
+    const limitations = [...(projected?.limitationKeys ?? []),
+      ...(language !== "en" || (primaryLanguage && primaryLanguage.split("-")[0] !== "en") || surface.translationApplied
+        ? ["applicable_english_language_unverified"] : []),
+      ...(applicable ? [] : ["supporting_document_applicability_unverified"])];
+    if (applicable && (limitations.length || projected?.extractionStatus !== "complete" ||
+        surface.governingPolicyBodyAssessment?.state !== "substantive" ||
+        surface.contentCoverage?.status !== "complete")) coverageIssues.push(`document_coverage_limited:${surface.observationId}`);
+    if (surface !== primary && surface.selectionReasonCodes?.includes("material_gdpr_notice_supplement") && !applicable)
+      coverageIssues.push(`material_supplement_applicability_unverified:${surface.observationId}`);
+    const artifact = retained?.sha256 && retained.uri && retained.sizeBytes ? {
+      id: retained.artifactId, path: retained.localPath ?? path.join(archiveDir, retained.fileName), sha256: retained.sha256,
+      uri: retained.uri, sizeBytes: retained.sizeBytes,
+    } : null;
+    return { surface, applicable, artifact, limitations, artifactVerificationStatus: retained?.verificationStatus ?? "missing_reference",
+      text: retained?.verificationStatus === "verified" && !surface.translationApplied &&
+        !["blocked", "low_quality", "thin"].includes(projected?.extractionStatus ?? "") ? retained.text ?? null : null };
+  });
+
+  const passive = deriveCollectionSurfaceAssessment({ bundle, canonicalDocumentUrl: finalUrl, scanId, assessedAt: bundle.completedAt });
+  const postAcceptMetadata = getRecord(getRecord(manifest, "artifactMetadata"), "postAcceptPacketUri");
+  const packetUri = getString(getRecord(manifest, "pointers")?.postAcceptPacketUri);
+  const packetSha256 = getString(postAcceptMetadata?.sha256);
+  const packetSize = postAcceptMetadata?.sizeBytes;
+  const packetSuffix = "lanes/accept_observation/PostAcceptEvidencePacket.json";
+  let afterAcceptPacketPath: string | null = null;
+  let afterAcceptRegistration: string | null = null;
+  let postAccept: ReturnType<typeof projectVerifiedPostAcceptForms> | null = null;
+  if (packetUri && packetSha256 && typeof packetSize === "number") {
+    // Result exports use a short basename. Lambda parity retains the lane path.
+    const location = path.join(archiveDir, path.basename(manifestPath) === "manifest.json" ? "accept.json" : packetSuffix);
+    try {
+      const verified = await readVerified(location, { uri: packetUri, sha256: packetSha256, sizeBytes: packetSize }, packetSuffix);
+      const retained = postAcceptEvidencePacketSchema.safeParse(verified);
+      if (retained.success && retained.data.parentScanId === scanId &&
+          (retained.data.scanId === scanId || retained.data.scanId === `${scanId}:accept_observation`) &&
+          [finalUrl, bundle.normalizedUrl].includes(retained.data.normalizedUrl)) {
+        afterAcceptPacketPath = location;
+        afterAcceptRegistration = retained.data.acceptanceRegistration.status;
+        postAccept = projectVerifiedPostAcceptForms(projectPostAcceptEvidenceForReport({
+          packet: verifyPostAcceptPacketFormImages(retained.data), packetSha256,
+        }), scanId);
+      }
+    } catch {
+      // The notice and independently verified baseline inventory remain usable.
+    }
+  }
+  const forms = {
+    rows: [...passive.forms.map((form): CollectionSurfaceTableRow => ({
+      id: form.formRef, form, capturedAt: "", snapshot: { status: "unavailable" },
+    })), ...(postAccept?.rows ?? [])],
+    passiveStatus: passive.assessmentStatus,
+    afterAcceptStatus: !postAccept ? "unavailable" : postAccept.limited ? "limited"
+      : postAccept.rows.length ? "observed" : "unavailable",
+    passiveEvidenceRef: passive.evidenceRefs[0] ?? null,
+    passiveInventorySha256: passive.sourceHash,
+    afterAcceptPacketPath, afterAcceptRegistration,
+  };
+  const isStartingPageVisit = (scenario?: string) =>
+    scenario === "fresh_pre_consent" || scenario === "pre_consent";
+  const events = new Map((bundle.networkEvents ?? [])
+    .filter(event => event.documentUrl === finalUrl && isStartingPageVisit(event.scenario))
+    .map(event => [event.eventId, event]));
+  const services = (bundle.normalizedVendorObservations ?? []).map(vendor => {
+    const uses = [...new Set([
+      ...(vendor.matchedEvidenceIds ?? []), ...(vendor.matchSources ?? []).flatMap(row => row.sourceEventId ? [row.sourceEventId] : []),
+    ])].flatMap(eventId => {
+      const event = events.get(eventId);
+      return event ? [{ evidenceRef: `networkEvent:${eventId}`, pageUrl: finalUrl, phase: event.scenario ?? null }] : [];
+    });
+    return {
+      label: vendor.product ?? vendor.vendor,
+      aliases: uniqueStrings([vendor.product, vendor.vendor, vendor.entity]),
+      purpose: vendor.servicePurpose ?? resolveCanonicalServicePurpose(vendor),
+      evidenceRef: `normalizedVendorObservation:${vendor.observationId}`, uses,
+      ...(!uses.length ? { unboundEvidenceRefs: (vendor.matchedEvidenceRefs ?? []).map(ref => ref.refId) } : {}),
+    };
+  });
+  const complaintCoverage = summary.article13CoverageAssessments.some(row =>
+    row.topic === "supervisory_authority" && row.coverageStatus === "sufficient");
+  const review = buildHistoricalPrivacyNoticeReview({
+    scanId, documents, forms, services, coverageIssues, customerProfile: input.customerProfile,
+    completeTopicIds: complaintCoverage ? ["DSE-017"] : [],
+  });
+  return {
+    version: "certscore.historical-privacy-notice-review.v1",
+    scanId, startingPageUrl: finalUrl, capturedAt: bundle.completedAt, sourceBundle: { ...sourceBundle, path: path.resolve(bundlePath) },
+    sourceManifest: { ...manifestPointer, path: path.resolve(manifestPath) },
+    governingDocumentId: primary?.observationId ?? null, coverageIssues,
+    unresolvedSupplementCandidates: discovered.filter(surface => governing.unresolvedSupplementIds.includes(surface.observationId))
+      .map(surface => ({ id: surface.observationId, url: surface.normalizedUrl ?? surface.url,
+        finalUrl: surface.finalUrl ?? null, status: surface.status, selectionReasons: surface.selectionReasonCodes ?? [] })),
+    offsetBasis: "zero-based UTF-16 offsets in the verified UTF-8 artifact; end is exclusive",
+    recipientComparisonScope: "Named recipients and categories are notice statements. The starting-page baseline network service inventory is a separate comparison aid and does not establish recipient status or completeness.",
+    serviceComparisonScope: "Canonical service identities retained in the bundle. Positive joins require a request bound to the starting-page document in the baseline visit. Frame-only or later observations can require additional evidence.",
+    documents: documents.map(({ surface, text, applicable, artifact, limitations, artifactVerificationStatus }) => ({
+      id: surface.observationId, selection: surface.governingPolicySelection, applicable, artifact,
+      textVerified: text !== null, artifactVerificationStatus, textCoverage: surface.documentTextCoverage ?? null, limitations,
+      sourceUrl: surface.url, sourcePageUrl: surface.linkSourcePageUrl ?? null,
+      finalUrl: surface.finalUrl ?? null, retrievedAt: surface.retrievedAt ?? null,
+      language: surface.documentLanguage ?? null, ownership: surface.targetRelationship ?? null,
+    })),
+    services, formCoverage: { ...forms, rows: forms.rows.map(row => ({
+      id: row.id, formRef: row.form.formRef, label: row.form.title ?? null, surfaceType: row.form.surfaceType,
+      pageUrl: row.form.pageUrl, phase: row.capturePhase ?? "pre_consent", captureProvenance: row.captureProvenance,
+      evidenceRefs: row.form.evidenceRefs.map(ref => ref.refId),
+    })) }, ...review,
+  };
+}
 
 export async function resolveLocalV2DagVisualEvidencePointer(
   scanRecord: ScanDetailResponse,
@@ -2968,6 +3176,10 @@ export function summarizePolicySurfaces(
     privacyPolicyObserved?: boolean | null;
     scanStartedAt?: string | null;
     targetUrl?: string | null;
+    onGoverningPolicyReview?: (review: {
+      surfaces: LocalV2PolicySurface[];
+      unresolvedSupplementIds: string[];
+    }) => void;
   } = {}
 ) {
   const gdprTransparencyEvidenceProfile = normalizeGdprTransparencyProductionEvidenceProfile(
@@ -3290,6 +3502,10 @@ export function summarizePolicySurfaces(
     }
     const canonicalUrl = canonicalPolicySurfaceUrl(surface, null);
     return !canonicalUrl || !completeOwnedPolicyUrls.has(canonicalUrl);
+  });
+  options.onGoverningPolicyReview?.({
+    surfaces: article13Surfaces.map(row => row.surface),
+    unresolvedSupplementIds: unresolvedMaterialPolicyChildren.map(surface => surface.observationId),
   });
   const policyIndexRetainedAsGoverningDocument = policyTextEvidenceProjection.documents.some((document) =>
     document.documentRole === "policy_index"

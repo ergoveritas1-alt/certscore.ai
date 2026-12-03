@@ -1,0 +1,407 @@
+import "server-only";
+import { createHash } from "node:crypto";
+import {
+  classifyGdprTransparencyTopics,
+  findBoundedRetentionCriterion,
+  type PolicySurfaceObservation,
+} from "@certscore/contracts";
+import type { CollectionSurfaceTableRow } from "../../lib/scans/collection-surface-table-row";
+
+const RULE_IDS = [
+  "DSE-002", "DSE-003", "DSE-004", "DSE-005", "DSE-006", "DSE-008",
+  "DSE-009", "DSE-013", "DSE-014", "DSE-015", "DSE-016", "DSE-017",
+] as const;
+type RuleId = typeof RULE_IDS[number];
+type Status = "passage_supported" | "ambiguous_association" | "artifact_unavailable" |
+  "insufficient_retained_evidence" | "not_observed_with_sufficient_coverage" |
+  "no_applicable_activity_established" | "reviewer_input_required";
+
+export type HistoricalNoticeDocument = {
+  surface: PolicySurfaceObservation;
+  applicable: boolean;
+  artifact: { id: string; path: string; sha256: string; sizeBytes: number; uri: string } | null;
+  artifactVerificationStatus?: string;
+  text: string | null;
+  limitations: string[];
+};
+export type HistoricalNoticeService = {
+  label: string;
+  aliases: string[];
+  purpose: string;
+  evidenceRef: string;
+  unboundEvidenceRefs?: string[];
+  uses: { evidenceRef: string; pageUrl: string; phase: string | null }[];
+};
+type Passage = { documentId: string; start: number; end: number; text: string; section?: string };
+type Answer = {
+  subject: string;
+  status: Status;
+  reason: string;
+  passages: Passage[];
+  evidenceRefs?: string[];
+  contactRole?: "controller" | "processor" | "dpo";
+};
+type Answers = Record<RuleId, Answer[]>;
+type ActivityPassage = { subject: string; passage: Passage; fields?: Partial<Record<RuleId, string>> };
+type ReviewDocument = { source: HistoricalNoticeDocument; passages: Passage[]; sections: Passage[]; tableRows: ActivityPassage[] };
+
+const PROCESSING = /\b(?:we (?:use|process|collect|store|retain|share|disclose|transfer|send)|(?:your|the|personal) (?:data|details|information) (?:is|are|will be|that we)|(?:cookies|personal data) to)\b/i;
+const PURPOSE = /\b(?:for the (?:sole )?purpose of|in order to|processed (?:solely |only )?to|(?:use|used|process|collect)\b[^.!?]{1,170}\b(?:to|for) (?:[a-z]+ing\b|(?:send|provide|respond|measure|deliver|protect|manage|analyse|analyze|record|personalize|operate|fulfil)\b)|for (?:marketing|analytics|advertising|security) purposes)\b/i;
+const BASIS = /\b(?:legal basis|lawful basis|based on|acts? under|rel(?:y|ies) on|art(?:icle)?\.?\s*6\s*\(1\)(?=\s))\b|\b(?:consent|performance of a contract|legitimate interests?|legal obligation) is (?:our|the) (?:legal|lawful) basis\b/i;
+const BASIS_VALUE = /\b(?:consent|contract|legitimate interests?|legal obligation|vital interests?|public (?:interest|task)|art(?:icle)?\.?\s*6\s*\(1\)\s*(?:1\s*)?(?:lit\.?\s*)?\(?[a-f]\b)/i;
+const INTEREST = /\b(?:our (?:specific )?legitimate interest (?:is|in)|(?:our|the) legitimate interests?\b.{0,160}\b(?:as we|consists? in|namely))\s+.{8,}/i;
+const LEGITIMATE_BASIS = /\b(?:based on|rely on|(?:legal|lawful) basis\s*(?:is|:)?)\s+(?:our\s+)?legitimate interests?\b|\bart(?:icle)?\.?\s*6\s*\(1\)\s*(?:1\s*)?(?:lit\.?\s*)?\(?f\b/i;
+const CONSENT_BASIS = /\b(?:based on|rely on|(?:legal|lawful) basis\s*(?:is|:)?)\s+(?:your\s+)?(?:express\s+)?consent\b|\bart(?:icle)?\.?\s*6\s*\(1\)\s*(?:1\s*)?(?:lit\.?\s*)?\(?a\b/i;
+const RECIPIENT = /\b(?:(?:we (?:share|disclose|transfer|send|provide)|(?:shared|disclosed|transferred|sent|passed|provided))\b[^.!?]{1,135}\b(?:with|to)\s+[\p{L}]|(?:employees|providers|processors|authorities|recipients)\b[^.!?]{0,90}\b(?:have access|receive|process)\b|we (?:engage|use) (?:the |a |an )?(?:order |data )?processor\s+[\p{L}][^.!?]{1,80}\bto\s+[\p{L}])/iu;
+const WITHDRAWAL = /\b(?:(?:withdraw|revoke)\s+(?:your |the )?consent\b[^.!?]{0,100}\bat any time|at any time\b[^.!?]{0,100}\b(?:withdraw|revoke)\s+(?:your |the )?consent)\b/i;
+const COMPLAINT = /\bright to (?:lodge|file|submit|make|bring) (?:a |your )?complaint\b[^.!?]{0,140}\bsupervisory authority\b/i;
+const EMAIL = /[\w.+%-]+@[\w.-]+\.[a-z]{2,}\b/gi;
+const CONTACT = /\b(?:e-?mail|phone|tel\.?\s*:|postal address)\b|[\w.+%-]+@[\w.-]+\.[a-z]{2,}\b/i;
+const DPO = /\b(?:data protection officer|dpo)\b/i;
+const PROCESSOR = /\b(?:data |order )?processors?\b/i;
+const CONTROLLER = /\b(?:data controller|controller pursuant to|controller (?:is|contact)|joint controllers?)\b/i;
+const RIGHTS = {
+  access: /\b(?:right (?:of|to) access|right to (?:obtain|receive) (?:a copy of|information about)|request access to)\b/i,
+  rectification: /\b(?:right (?:of|to) rectification|right to (?:request )?(?:the )?correction|request (?:the )?(?:correction|rectification))\b/i,
+  erasure: /\b(?:right (?:of|to) erasure|right to (?:request )?(?:the )?(?:deletion|erasure)|(?:correction|rectification) or (?:deletion|erasure) of)\b/i,
+  restriction: /\b(?:right to (?:request )?(?:the )?restriction|right to restrict processing)\b/i,
+  objection: /\bright to object\s+to\s+(?:the |our )?(?:processing|collection|direct marketing)\b/i,
+  portability: /\b(?:right to (?:data )?portability|right to have data.{0,145}(?:handed over|transmitted|transferred))\b/i,
+};
+const TRUNCATION = /\s*\[Policy surface text truncated by (?:CertScore(?:\.ai)? )?artifact retention budget\.\]\s*$/i;
+const digest = (value: string) => createHash("sha256").update(value).digest("hex");
+
+function passage(documentId: string, text: string, start: number, end: number, section?: string): Passage {
+  return { documentId, start, end, text: text.slice(start, end), ...(section ? { section } : {}) };
+}
+
+function locateUnique(text: string, part: string) {
+  const start = text.indexOf(part);
+  return start >= 0 && text.indexOf(part, start + 1) === -1 ? start : -1;
+}
+
+function readDocument(source: HistoricalNoticeDocument): ReviewDocument {
+  const { surface } = source;
+  const text = (source.text ?? "").replace(TRUNCATION, "");
+  const documentId = surface.observationId;
+  const truncated = surface.documentTextCoverage?.status === "truncated" || text !== source.text;
+  const passages = [...text.matchAll(/\S[\s\S]*?(?:(?<!\b(?:Art|Dr|Mr|Ms|No|Tel|e\.g))\.(?=\s+(?:[A-Z]|\d+\.))|[!?](?=\s)|(?=\r?\n)|$)/g)]
+    .filter(match => !truncated || match.index + match[0].length < text.length)
+    .map(match => passage(documentId, text, match.index, match.index + match[0].trimEnd().length));
+  const retainedSections = (surface.retainedPolicySections ?? []).filter(section =>
+    [surface.finalUrl, surface.normalizedUrl, surface.url].includes(section.sourceUrl) &&
+    !!section.evidenceTextSha256 && digest(section.textExcerpt) === section.evidenceTextSha256 && !!section.textExcerpt);
+  const sections = retainedSections.flatMap(section => {
+    const start = locateUnique(text, section.textExcerpt);
+    const end = start + section.textExcerpt.length;
+    if (start < 0 || (truncated && end >= text.length)) return [];
+    return [passage(documentId, text, start, end, section.heading)];
+  });
+  const tableRows = retainedSections.flatMap(section => {
+    if (section.extractionMethod !== "html_table_row" || section.extractionState !== "complete") return [];
+    const cells = [...section.textExcerpt.matchAll(/(?:^|\. )(Activity|Processing activity|Purpose\/activity|Purpose|Legal basis|Lawful basis|Retention(?: period)?|Storage period|Recipients?|Recipient categories|Legitimate interest|Consent withdrawal):\s*(.*?)(?=\. (?:Activity|Processing activity|Purpose\/activity|Purpose|Legal basis|Lawful basis|Retention(?: period)?|Storage period|Recipients?|Recipient categories|Legitimate interest|Consent withdrawal):|$)/gi)];
+    const activity = cells[0]?.[1]?.toLowerCase();
+    const subject = cells[0]?.[2];
+    if (!subject || !activity || !["activity", "processing activity", "purpose/activity"].includes(activity) || cells.length < 2) return [];
+    const headings = new Set(cells.map(cell => cell[1]!.toLowerCase()));
+    if (headings.size !== cells.length) return [];
+    // Verify the ordered cell contents against the retained flattened artifact.
+    // Column labels injected by the HTML extractor stay in the structural record.
+    const rowText = cells.map(cell => cell[2]).join(" ");
+    const exact = locateUnique(text, rowText);
+    const labeled = locateUnique(text, section.textExcerpt);
+    const start = exact < 0 ? labeled : exact;
+    const end = start + (exact < 0 ? section.textExcerpt : rowText).length;
+    if (start < 0 || (truncated && end >= text.length)) return [];
+    const fields: ActivityPassage["fields"] = {};
+    const fieldNames: [RuleId, RegExp][] = [
+      ["DSE-004", /^purpose$/i], ["DSE-005", /^(?:legal|lawful) basis$/i],
+      ["DSE-006", /retention|storage period/i], ["DSE-014", /^recipient/i],
+      ["DSE-015", /^legitimate interest$/i], ["DSE-016", /^consent withdrawal$/i],
+    ];
+    for (const [id, rule] of fieldNames) {
+      const cell = cells.find(candidate => rule.test(candidate[1]!));
+      if (cell?.[2]) fields[id] = cell[2];
+    }
+    return [{ subject, fields, passage: passage(documentId, text, start, end, section.heading) }];
+  });
+  return { source, passages, sections, tableRows };
+}
+
+function answer(subject: string, status: Status, reason: string, passages: Passage[] = [], evidenceRefs?: string[]): Answer {
+  return { subject, status, reason, passages, ...(evidenceRefs?.length ? { evidenceRefs } : {}) };
+}
+
+function references(passages: Passage[]) {
+  return [...new Map(passages.map(row => [`${row.documentId}:${row.start}:${row.end}`, row])).values()];
+}
+
+function containsName(text: string, name: string) {
+  if (name.trim().length < 3) return false;
+  const literal = name.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(?<![\\p{L}\\p{N}])${literal}(?![\\p{L}\\p{N}])`, "iu").test(text);
+}
+
+function excludesAssertion(text: string) {
+  return /\b(?:do(?:es)? not|never|is not|are not|no right|not entitled to|not (?:processed|used|kept|shared|retained)|refuse|whether)\b/i.test(text);
+}
+
+function activitySections(document: ReviewDocument): ActivityPassage[] {
+  const { surface } = document.source;
+  const htmlHeadings = new Set((surface.retainedPolicySections ?? [])
+    .filter(section => section.extractionMethod === "html_heading_hierarchy").map(section => section.heading));
+  const headings = document.sections.filter(row => row.section && htmlHeadings.has(row.section) &&
+    !/\b(?:right|access|data privacy|data protection|controller|overview|general|policy|miscellaneous)\b/i.test(row.section) &&
+    /\b(?:contact|requests?|enquir(?:y|ies)|newsletter|appointment|tracking|analytics|host(?:ing)?|server logs?|recruitment|registration|applications?|orders?|payment|account|form|subscription|download|cookies?|advertising)\b/i.test(row.section));
+  const explicit = document.passages.flatMap(row => {
+    const subject = row.text.match(/^(?:For|When you use) (?:the |our |your )?([^,.:;]{3,90}),\s+(?=(?:we|your|the)\b)/i)?.[1];
+    return subject && !/^(?:these|those|such|this|all other)\b/i.test(subject) ? [{ ...row, section: subject }] : [];
+  });
+  return [...headings, ...explicit].flatMap(row => row.section ? [{ subject: row.section, passage: row }] : [])
+    .concat(document.tableRows);
+}
+
+function retainedDpoContacts(docs: ReviewDocument[]) {
+  return docs.flatMap(({ source }) => {
+    const text = (source.text ?? "").replace(TRUNCATION, "");
+    return [...text.matchAll(/\b(?:data protection officer|dpo)\b/gi)].flatMap(role => {
+      // Only a direct role label followed by an endpoint or a named contact.
+      const lead = text.slice(Math.max(0, role.index - 45), role.index);
+      if (/\b(?:not (?:the |our )?|former |example of (?:a |the )?)$/i.test(lead)) return [];
+      const after = text.slice(role.index + role[0].length, role.index + role[0].length + 150);
+      const address = after.match(/^\s*(?:(?:is|contact)\s+|[:–-]\s*)?(?:(?:Dr\.?\s+)?[\p{Lu}][\p{L}'’-]+(?:\s+[\p{Lu}][\p{L}'’-]+){0,3},\s*)?(?:[Ee]-?[Mm]ail\s*:\s*)?([\w.+%-]+@[\w.-]+\.[A-Za-z]{2,})\b/u);
+      if (!address?.[1] || /\b(?:sales|support|processor|controller)\b/i.test(address[0].split("@")[0] ?? "")) return [];
+      const end = role.index + role[0].length + address[0].length;
+      if (source.surface.documentTextCoverage?.status === "truncated" && end >= text.length) return [];
+      return [{ address: address[1], passage: passage(source.surface.observationId, text,
+        role.index, end, "DPO contact") }];
+    });
+  });
+}
+
+export function buildHistoricalPrivacyNoticeReview(input: {
+  scanId: string;
+  documents: HistoricalNoticeDocument[];
+  coverageIssues: string[];
+  completeTopicIds: RuleId[];
+  services: HistoricalNoticeService[];
+  forms: { rows: CollectionSurfaceTableRow[]; passiveStatus: string; afterAcceptStatus: string };
+  customerProfile?: "sits";
+}) {
+  const docs = input.documents.filter(row => row.applicable && row.text).map(readDocument);
+  const passages = docs.flatMap(doc => doc.passages);
+  const sections = docs.flatMap(doc => doc.sections);
+  const all = [...sections, ...passages];
+  const topics = docs.flatMap(({ source, passages }) => {
+    const matches = classifyGdprTransparencyTopics({ text: source.text, maxMatches: 64 }).matches;
+    return matches.flatMap(match => {
+      const excerpt = match.evidenceExcerpt.trim();
+      const exact = excerpt && locateUnique(source.text!, excerpt);
+      const located = typeof exact === "number" && exact >= 0
+        ? passages.find(row => row.start <= exact && row.end >= exact + excerpt.length) ??
+          sections.find(row => row.start <= exact && row.end >= exact + excerpt.length)
+        : undefined;
+      return located ? [{ topic: match.topic, matchedLocale: match.matchedLocale,
+        strength: match.matchStrength, passage: located }] : [];
+    });
+  });
+  const results = Object.fromEntries(RULE_IDS.map(id => [id, []])) as unknown as Answers;
+  const fallback = (id: RuleId, subject: string, candidates: Passage[] = [], reason?: string) => {
+    if (candidates.length) return answer(subject, "ambiguous_association",
+      reason ?? "The retained wording leaves the required relationship unresolved.", references(candidates));
+    if (input.documents.some(row => row.applicable && !row.text && row.artifactVerificationStatus !== "verified"))
+      return answer(subject, "artifact_unavailable", "An applicable governing text artifact could not be retrieved or verified.");
+    if (input.coverageIssues.length === 0 && input.completeTopicIds.includes(id))
+      return answer(subject, "not_observed_with_sufficient_coverage", "No matching passage was found in the adequately covered retained text for this check.",
+        [], docs.map(doc => `policy-surface:${doc.source.surface.observationId}`));
+    return answer(subject, "insufficient_retained_evidence", "The retained capture cannot establish the absence of this wording.");
+  };
+  const positive = (subject: string, why: string, found: Passage[], refs?: string[]) =>
+    answer(subject, "passage_supported", why, references(found), refs);
+
+  const controllerSections = sections.filter(row => CONTROLLER.test(row.section ?? "") && CONTACT.test(row.text) &&
+    !DPO.test(row.text) && !PROCESSOR.test(row.text));
+  const explicitControllers = passages.filter(row => /\b(?:the |our )?(?:data )?controller (?:is|:)\s*\w/i.test(row.text) &&
+    CONTACT.test(row.text) && !DPO.test(row.text) && !PROCESSOR.test(row.text) && !excludesAssertion(row.text));
+  const controllers = references([...controllerSections, ...explicitControllers]);
+  results["DSE-002"] = [controllers.length
+    ? { ...positive("Controller identity and stated contact details", "The retained controller wording identifies the party and contact details in the same clause or structural section.", controllers), contactRole: "controller" }
+    : fallback("DSE-002", "Controller identity and stated contact details", all.filter(row => CONTROLLER.test(row.text)).slice(0, 6))];
+  const roleContacts = [
+    ...all.filter(row => PROCESSOR.test(row.text) && CONTACT.test(row.text))
+      .map(row => ({ role: "processor" as const, passage: row })),
+  ].filter(row => !CONTROLLER.test(row.passage.text) && !DPO.test(row.passage.text));
+
+  for (const [right, pattern] of Object.entries(RIGHTS)) {
+    const supporting = passages.filter(row => pattern.test(row.text) && !excludesAssertion(row.text) &&
+      /\b(?:you|your|data subjects?|personal data|information about)\b/i.test(row.text));
+    const related = all.filter(row => pattern.test(row.text)).slice(0, 8);
+    results["DSE-003"].push(supporting.length
+      ? positive(right, "The text grants or describes this right in the quoted context.", supporting)
+      : fallback("DSE-003", right, related));
+  }
+
+  const activities = new Map<string, { subject: string; rows: ActivityPassage[] }>();
+  for (const row of docs.flatMap(activitySections)) {
+    const key = `${row.passage.documentId}:${row.subject.toLowerCase()}`;
+    const existing = activities.get(key);
+    if (existing) existing.rows.push(row);
+    else activities.set(key, { subject: row.subject, rows: [row] });
+  }
+  const activityRules = [
+    ["DSE-004", "Processing purpose", PURPOSE],
+    ["DSE-005", "Legal basis", BASIS],
+    ["DSE-006", "Retention period or criterion", /\b(?:retain\w*|stored|kept|delet\w*|retention)\b/i],
+    ["DSE-014", "Recipients or recipient categories", RECIPIENT],
+    ["DSE-015", "Article 6(1)(f) interest", INTEREST],
+    ["DSE-016", "At-any-time consent withdrawal", WITHDRAWAL],
+  ] as const;
+  for (const [id, label, pattern] of activityRules) {
+    const eligible = [...activities.values()].filter(activity => {
+      if (id === "DSE-015") return activity.rows.some(({ passage, fields }) => LEGITIMATE_BASIS.test(fields?.["DSE-005"] ?? passage.text) ||
+        Boolean(fields?.["DSE-005"] && /\blegitimate interests?\b/i.test(fields["DSE-005"])));
+      if (id === "DSE-016") return activity.rows.some(({ passage, fields }) => CONSENT_BASIS.test(fields?.["DSE-005"] ?? passage.text) ||
+        Boolean(fields?.["DSE-005"] && /\bconsent\b/i.test(fields["DSE-005"])));
+      return true;
+    });
+    const matches = (row: Passage) => {
+      if (!pattern.test(row.text)) return false;
+      if (id === "DSE-005") return BASIS_VALUE.test(row.text) && !/\b(?:following|possible|various) (?:legal bases|lawful bases|legal basis)\b/i.test(row.text);
+      if (id === "DSE-006") return Boolean(findBoundedRetentionCriterion(row.text) ||
+        /\b(?:retain\w*|stor\w*|kept|keep|delet\w*|remain with us)\b[^.!?]{0,140}\b(?:\d+\s+(?:days?|weeks?|months?|years?)|until\b[^.!?]{4,100})\b/i.test(row.text));
+      return true;
+    };
+    const matchingActivity = ({ passage, fields }: ActivityPassage) => {
+      if (!fields) {
+        // Test each sentence inside a source-bound activity section. One broad
+        // section may contain a negated transfer alongside an affirmative one.
+        return passage.text.split(/(?<=[.!?])\s+(?=[A-Z])/).some(clause =>
+          matches({ ...passage, text: clause }) && (id !== "DSE-014" || !excludesAssertion(clause)));
+      }
+      const value = fields[id];
+      if (!value || /^(?:-|—|none|n\/?a|not applicable)$/i.test(value)) return false;
+      if (id === "DSE-005") return BASIS_VALUE.test(value);
+      if (id === "DSE-006") return /\b(?:\d+\s+(?:days?|weeks?|months?|years?)|until\s+[\p{L}]|as long as\s+[\p{L}])/iu.test(value);
+      if (id === "DSE-015") return /\b(?:protect\w*|prevent\w*|secur\w*|operat\w*|respond\w*|detect\w*|defend\w*|enforc\w*|maintain\w*|ensur\w*|improv\w*)\b\s+.{4,}/i.test(value);
+      if (id === "DSE-016") return WITHDRAWAL.test(value);
+      return true;
+    };
+    const unmatched = references(all.filter(row => {
+      if (!matches(row)) return false;
+      return !eligible.some(activity => activity.rows.some(candidate =>
+        candidate.passage.documentId === row.documentId && candidate.passage.start <= row.start &&
+        candidate.passage.end >= row.end && matchingActivity(candidate)));
+    })).slice(0, 12);
+    results[id] = eligible.map(activity => {
+      const supporting = activity.rows.filter(matchingActivity).map(row => row.passage);
+      if (supporting.length) return positive(activity.subject,
+        `${label} appears in the same explicit activity clause or in a verified retained heading or table row.`, supporting);
+      return answer(activity.subject, "ambiguous_association", `The retained activity does not have a uniquely bound ${label.toLowerCase()} passage.`,
+        references([...activity.rows.map(row => row.passage), ...unmatched]));
+    });
+    if (id === "DSE-016") {
+      const general = passages.filter(row => WITHDRAWAL.test(row.text) && !excludesAssertion(row.text));
+      if (general.length) results[id].push(positive("General consent withdrawal wording",
+        "The text states withdrawal at any time. Check which consent-based processing it covers using the activity rows.", general));
+    }
+    if (!eligible.length && (id === "DSE-015" || id === "DSE-016")) {
+      const trigger = id === "DSE-015" ? LEGITIMATE_BASIS : CONSENT_BASIS;
+      const candidates = all.filter(row => trigger.test(row.text)).slice(0, 8);
+      if (candidates.length || docs.length) results[id].push(candidates.length
+        ? fallback(id, label, candidates, "The legal basis appears in the text but could not be assigned to a specific activity.")
+        : answer(label, "no_applicable_activity_established", "No applicable activity could be established from the retained evidence. Applicability is open."));
+    } else if (!results[id].length) {
+      results[id].push(fallback(id, label, unmatched));
+    }
+    if (eligible.length && unmatched.length && id !== "DSE-016")
+      results[id].push(answer(`Other ${label.toLowerCase()} wording`, "ambiguous_association",
+        "These passages have no verified activity or table-row association.", unmatched));
+  }
+  const explicitProcessor = passages.filter(row =>
+    /^we (?:engage|use) (?:the |a |an )?(?:order |data )?processor\s+[\p{L}][^.!?]{1,80}\bto\s+[\p{L}]/iu.test(row.text) &&
+    !excludesAssertion(row.text));
+  if (explicitProcessor.length) results["DSE-014"].push(positive("Named processor and stated service",
+    "The same statement explicitly identifies the processor and the service for which it is used.", explicitProcessor));
+
+  const complaint = passages.filter(row => COMPLAINT.test(row.text) && !excludesAssertion(row.text));
+  results["DSE-017"] = [complaint.length
+    ? positive("Right to complain to a supervisory authority", "The clause expressly describes the right and identifies the type of authority.", complaint)
+    : fallback("DSE-017", "Right to complain to a supervisory authority",
+      topics.filter(row => row.topic === "supervisory_authority").map(row => row.passage))];
+
+  const dpoContacts = retainedDpoContacts(docs);
+  if (input.customerProfile === "sits") {
+    const expected = "dataprivacy@sits.com";
+    const supporting = dpoContacts.filter(row => row.address.toLowerCase() === expected);
+    const exactEmail = all.filter(row => [...row.text.matchAll(EMAIL)].some(match => match[0].toLowerCase() === expected));
+    results["DSE-013"] = [supporting.length
+      ? { ...positive(expected, "The configured SITS address is expressly presented as the DPO contact.", supporting.map(row => row.passage)), contactRole: "dpo" }
+      : fallback("DSE-013", expected, exactEmail.length ? exactEmail : dpoContacts.map(row => row.passage),
+        exactEmail.length ? "The specified address appears without a verified DPO role." : "The notice identifies a different DPO address. Check the customer requirement and applicable historical notice scope.")];
+  } else {
+    results["DSE-013"] = [answer("Customer-specific DPO address", "reviewer_input_required", "Confirm the customer requirement applies to this scan before comparing a specific address.")];
+  }
+
+  for (const service of input.services) {
+    const named = passages.filter(row => service.aliases.some(alias => containsName(row.text, alias)));
+    const processing = named.filter(row => PROCESSING.test(row.text) && PURPOSE.test(row.text) &&
+      !excludesAssertion(row.text) && compatibleServicePurpose(service.purpose, row.text) &&
+      service.aliases.some(alias => boundServiceName(row.text, alias)));
+    const refs = [service.evidenceRef, ...service.uses.map(use => use.evidenceRef)];
+    if (!service.uses.length) {
+      results["DSE-008"].push(answer(service.label, "insufficient_retained_evidence",
+        "The canonical service label has no retained request bound to the starting-page document in the compared visit.", named,
+        [...refs, ...(service.unboundEvidenceRefs ?? [])]));
+      continue;
+    }
+    results["DSE-008"].push(processing.length
+      ? positive(service.label, `The notice names the observed service in the same processing clause as its retained service function (${service.purpose}).`, processing, refs)
+      : { ...fallback("DSE-008", service.label, named, "The name appears without an unambiguous processing description matching the observed service."), evidenceRefs: refs });
+  }
+  if (!input.services.length) results["DSE-008"].push(answer("Observed services", "no_applicable_activity_established",
+    "No source-bound service was established in the retained comparison scope. Service inventory completeness is open."));
+
+  for (const row of input.forms.rows) {
+    const form = row.form;
+    const label = form.title?.trim() || form.surfaceType.replaceAll("_", " ");
+    const uniqueType = input.forms.rows.filter(candidate => candidate.form.surfaceType === form.surfaceType).length === 1;
+    const formName = uniqueType && /^(?:contact|newsletter|registration|application|search|booking)(?:_form)?$/.test(form.surfaceType)
+      ? `${form.surfaceType.replace(/_form$/, "")} form` : null;
+    const uniqueTitle = form.title && input.forms.rows.filter(candidate => candidate.form.title === form.title).length === 1;
+    const aliases = [uniqueTitle ? form.title?.trim() : null, formName].filter((value): value is string => Boolean(value && !/^(?:form|generic form|submit)$/i.test(value)));
+    const refs = [row.id, ...form.evidenceRefs.map(ref => ref.refId)];
+    const named = passages.filter(candidate => aliases.some(alias => containsName(candidate.text, alias)));
+    const linked = named.filter(candidate => PROCESSING.test(candidate.text) && PURPOSE.test(candidate.text) && !excludesAssertion(candidate.text) &&
+      aliases.some(alias => boundFormName(candidate.text, alias)));
+    results["DSE-009"].push(linked.length
+      ? positive(label, "The notice describes processing and purpose for the same explicit form name or form type.", linked, refs)
+      : { ...fallback("DSE-009", label, named.length ? named : passages.filter(candidate => /\bcontact form\b/i.test(candidate.text)).slice(0, 3),
+        "The retained form identity does not support a unique processing match to the notice wording."), evidenceRefs: refs });
+  }
+  if (!input.forms.rows.length) results["DSE-009"].push(answer("Observed forms", "no_applicable_activity_established",
+    "No applicable form could be established within the retained inventory and capture phases. Check the inventory coverage before treating this as absence."));
+
+  return { results, topics, contactContext: { dpo: dpoContacts, processorCandidates: roleContacts } };
+}
+
+function boundServiceName(text: string, name: string) {
+  return containsName(text, name) && text.split(/\b(?:whereas|however|while|whereby)\b|[;]/i).some(clause =>
+    containsName(clause, name) && /\b(?:we (?:use|engage|retain)|cookies? (?:from|by)|(?:operated|provided) by)\b/i.test(clause) && PURPOSE.test(clause));
+}
+
+function boundFormName(text: string, name: string) {
+  return text.split(/\b(?:whereas|however|while)\b|[;]/i).some(clause => containsName(clause, name) &&
+    /\b(?:via|through|using|from|submit(?:ted)? (?:via|through|using|to))\b/i.test(clause) &&
+    PROCESSING.test(clause) && PURPOSE.test(clause));
+}
+
+function compatibleServicePurpose(purpose: string, text: string) {
+  const functionTerms: readonly [RegExp, RegExp][] = [
+    [/consent/i, /\b(?:manage|record|remember|store|obtain)\b[^.!?]{0,75}\b(?:consent|privacy|cookie preferences|choices)\b/i],
+    [/analytics|measurement/i, /\b(?:analytics|measure|analy[sz]e|statistics)\b/i],
+    [/advertising/i, /\b(?:advertising|ads|campaigns|retargeting)\b/i],
+    [/session replay/i, /\b(?:session replay|record\w* (?:user )?sessions)\b/i],
+    [/maps/i, /\b(?:display|embed|show|provide)\b[^.!?]{0,60}\bmaps?\b/i],
+  ];
+  return functionTerms.some(([type, wording]) => type.test(purpose) && wording.test(text));
+}

@@ -1,0 +1,123 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import test from "node:test";
+import { policySurfaceObservationSchema } from "@certscore/contracts";
+import type { CollectionSurfaceTableRow } from "../../lib/scans/collection-surface-table-row";
+import { buildHistoricalPrivacyNoticeReview, type HistoricalNoticeDocument } from "./historical-privacy-notice-review";
+
+const URL = "https://fixture.test/privacy";
+const documentId = "fixture-policy";
+
+function fixtureDocument(text: string | null, options: {
+  truncated?: boolean;
+  tableRows?: { heading: string; textExcerpt: string }[];
+} = {}): HistoricalNoticeDocument {
+  return {
+    surface: policySurfaceObservationSchema.parse({
+      observationId: documentId, surfaceType: "privacy_policy", url: URL, finalUrl: URL, status: "fetched",
+      documentRole: "policy_document", documentLanguage: "en", targetRelationship: "target_controller",
+      confidence: 1, artifactRefs: [],
+      documentTextCoverage: {
+        status: options.truncated ? "truncated" : "complete", retainedTextChars: text?.length ?? 0,
+        sourceTextChars: (text?.length ?? 0) + (options.truncated ? 100 : 0), limitationKeys: [],
+      },
+      retainedPolicySections: options.tableRows?.map(section => ({
+        ...section, sourceUrl: URL, extractionMethod: "html_table_row", extractionState: "complete",
+        evidenceTextSha256: createHash("sha256").update(section.textExcerpt).digest("hex"),
+      })),
+    }),
+    applicable: true, artifact: null, text, limitations: [],
+  };
+}
+
+function review(document: HistoricalNoticeDocument, options: Partial<Parameters<typeof buildHistoricalPrivacyNoticeReview>[0]> = {}) {
+  return buildHistoricalPrivacyNoticeReview({
+    scanId: "fixture-scan", documents: [document], completeTopicIds: [],
+    coverageIssues: [], services: [],
+    forms: { rows: [], passiveStatus: "limited", afterAcceptStatus: "unavailable" }, ...options,
+  });
+}
+
+function assertExact(text: string, result: ReturnType<typeof review>) {
+  for (const row of Object.values(result.results).flat()) {
+    for (const passage of row.passages) {
+      assert.equal(passage.documentId, documentId);
+      assert.equal(text.slice(passage.start, passage.end), passage.text);
+    }
+  }
+}
+
+test("separate activities keep their own purposes, bases, periods and conditional context", () => {
+  const newsletter = "For newsletter subscriptions, we process your email to send our newsletter; the legal basis is consent and we retain email for 30 days.";
+  const invoices = "For invoice processing, we process your data to provide invoices; the legal basis is a legal obligation and we retain the records for 7 years.";
+  const text = [newsletter, invoices, "You can withdraw your consent at any time."].join("\n");
+  const result = review(fixtureDocument(text));
+  for (const id of ["DSE-004", "DSE-005", "DSE-006"] as const) {
+    assert.deepEqual(result.results[id].map(row => [row.subject, row.status, row.passages[0]?.text]), [
+      ["newsletter subscriptions", "passage_supported", newsletter],
+      ["invoice processing", "passage_supported", invoices],
+    ]);
+  }
+  assert.deepEqual(result.results["DSE-016"].map(row => row.status), ["ambiguous_association", "passage_supported"]);
+  assertExact(text, result);
+});
+
+test("only verified ordered HTML cells recover a flattened table relationship", () => {
+  const text = "Activity Legal basis Retention Order fulfilment Contract 7 years Newsletter Consent 30 days";
+  const rows = [
+    { heading: "Processing — Order fulfilment", textExcerpt: "Activity: Order fulfilment. Legal basis: Contract. Retention: 7 years" },
+    { heading: "Processing — Newsletter", textExcerpt: "Activity: Newsletter. Legal basis: Consent. Retention: 30 days" },
+  ];
+  const result = review(fixtureDocument(text, { tableRows: rows }));
+  assert.deepEqual(result.results["DSE-005"].filter(row => row.status === "passage_supported").map(row => row.passages[0]?.text), [
+    "Order fulfilment Contract 7 years", "Newsletter Consent 30 days",
+  ]);
+  assert.deepEqual(result.results["DSE-006"].filter(row => row.status === "passage_supported").map(row => row.subject), ["Order fulfilment", "Newsletter"]);
+  const scrambled = "Activity Legal basis Retention Order fulfilment Newsletter Contract Consent 7 years 30 days";
+  const unresolved = review(fixtureDocument(scrambled, { tableRows: rows }));
+  assert.ok(unresolved.results["DSE-005"].every(row => row.status !== "passage_supported"));
+  assertExact(text, result);
+});
+
+test("truncation preserves earlier positives and precludes an absence finding", () => {
+  const text = "You have the right to request correction of your personal data.\nYou have the right to lodge a complaint with the\n\n[Policy surface text truncated by CertScore artifact retention budget.]";
+  const result = review(fixtureDocument(text, { truncated: true }), {
+    coverageIssues: ["text_truncated"], completeTopicIds: ["DSE-017"],
+  });
+  assert.equal(result.results["DSE-003"].find(row => row.subject === "rectification")?.status, "passage_supported");
+  assert.equal(result.results["DSE-017"][0]?.status, "insufficient_retained_evidence");
+  assert.equal(review(fixtureDocument(null)).results["DSE-017"][0]?.status, "artifact_unavailable");
+  assert.equal(review(fixtureDocument("The notice describes contact details."), { completeTopicIds: ["DSE-017"] })
+    .results["DSE-017"][0]?.status, "not_observed_with_sufficient_coverage");
+  assertExact(text, result);
+});
+
+test("a service, form or address mention cannot supply the missing relationship", () => {
+  const form = {
+    id: "form_01", form: { formRef: "form_01", title: "Newsletter form", surfaceType: "generic_form",
+      evidenceRefs: [{ refId: "form-ref-01" }] }, capturedAt: "", snapshot: { status: "unavailable" },
+  } as CollectionSurfaceTableRow;
+  const options: NonNullable<Parameters<typeof review>[1]> = {
+    customerProfile: "sits",
+    services: [{ label: "MetricsCo", aliases: ["MetricsCo"], purpose: "Analytics", evidenceRef: "vendor:metrics",
+      uses: [{ evidenceRef: "networkEvent:net_1", pageUrl: URL, phase: "fresh_pre_consent" }] }],
+    forms: { rows: [form], passiveStatus: "observed", afterAcceptStatus: "unavailable" },
+  };
+  const text = "MetricsCo is listed. We use FirstMetrics for analytics to measure visits.\nNewsletter form. We process contact requests to respond to enquiries.\nData Protection Officer: dpo@fixture.test. Billing queries: dataprivacy@sits.com.";
+  const result = review(fixtureDocument(text), options);
+  for (const id of ["DSE-008", "DSE-009", "DSE-013"] as const) {
+    assert.equal(result.results[id][0]?.status, "ambiguous_association");
+    assert.ok(result.results[id][0]?.passages.length);
+  }
+  assert.deepEqual(result.results["DSE-008"][0]?.evidenceRefs, ["vendor:metrics", "networkEvent:net_1"]);
+  assert.deepEqual(result.results["DSE-009"][0]?.evidenceRefs, ["form_01", "form-ref-01"]);
+  assertExact(text, result);
+
+  const bound = "We use MetricsCo to measure visits.\nWe process your email from the Newsletter form to send our newsletter.\nData Protection Officer: dataprivacy@sits.com.";
+  const matched = review(fixtureDocument(bound), options);
+  for (const id of ["DSE-008", "DSE-009", "DSE-013"] as const) {
+    assert.equal(matched.results[id][0]?.status, "passage_supported");
+  }
+  assert.equal(review(fixtureDocument(bound)).results["DSE-013"][0]?.status, "reviewer_input_required");
+  assertExact(bound, matched);
+});
