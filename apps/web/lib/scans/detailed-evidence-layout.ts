@@ -1,7 +1,8 @@
 import { cmpDetailsExperience } from "./cmp-audit-projection";
 import type { ShadowReportData } from "../../components/scans/report-lab/shadow-report-data";
 import { evidenceRowAnchor, HIDDEN_DETAILED_EVIDENCE_ROW_IDS } from "./report-evidence-navigation";
-import { scopeReportPresentation } from "./report-framework-scope";
+import { reportPresentationFocus, scopeReportPresentation } from "./report-framework-scope";
+import { historicalPrivacyNoticeRows } from "./historical-privacy-notice-rows";
 
 export type SharedEvidenceLink = { targetId: string; label: string; showLink?: boolean };
 /** Route already-projected rows to one full evidence view. No assessment changes. */
@@ -13,7 +14,9 @@ export function detailedEvidenceLayout(report: ShadowReportData) {
     ...row, title: "Cookie disclosure available",
     summary: row.status === "Observed" && !row.policyEvidence ? "A cookie policy or disclosure notice was found." : row.summary,
   }));
-  const policyRows = [...report.gdprTransparencyRows, ...cookieRows];
+  const historicalNotice = reportPresentationFocus(report) === "gdpr_eprivacy" && report.historicalPrivacyNotice?.scanId === report.scan.id
+    ? report.historicalPrivacyNotice : null;
+  const policyRows = historicalPrivacyNoticeRows([...report.gdprTransparencyRows, ...cookieRows], historicalNotice);
   const rejectActivityCaptured = report.cmpAudit?.version === "cmp_audit_report.v3" &&
     report.cmpAudit.rows.find(row => row.id === "implementation")?.supportingEvidence?.inventory?.choiceActivity?.some(activity => activity.action === "reject");
   const consentRows = report.consentRows.filter(row => !platformRows.includes(row) && !cookieRows.some(cookie => cookie.id === row.id) &&
@@ -42,5 +45,5 @@ export function detailedEvidenceLayout(report: ShadowReportData) {
   const privacy = cmp?.find(row => row.id === "privacy_link");
   const privacySource = policyRows.find(row => privacy?.sourceIds.includes(row.id));
   if (privacySource) cmpLinks.privacy_link = { targetId: evidenceRowAnchor(privacySource.id), label: "View privacy-policy discovery evidence" };
-  return { platformRows, cookieRows, policyRows, consentRows, consentLinks, cmpLinks };
+  return { platformRows, cookieRows, policyRows, consentRows, consentLinks, cmpLinks, historicalNotice };
 }

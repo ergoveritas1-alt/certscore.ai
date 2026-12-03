@@ -77,7 +77,11 @@ export async function GET(request: Request, context: { params: Promise<{ scanId:
         return reply(buildApiV2Error({ code: "invalid_url", message: "Full-site capture is still in progress. Wait for the full-site report to finish before starting its export." }), 409);
       }
       const siteAssessment = fullSite ? projectSiteAssessment(fullSite) : baseReport.resultDisposition !== "no_go" ? await loadScanSiteAssessment(record) : undefined;
-      const report = { ...baseReport, ...(reviewFocus ? { reviewFocus } : {}), ...(siteAssessment ? { siteAssessment } : {}) };
+      const historicalPrivacyNotice = process.env.NODE_ENV === "development" && (!section || section === "policy") && baseReport.resultDisposition !== "no_go"
+        ? await (await import("../../../../../../server/scans/local-historical-notice-report")).localHistoricalNoticeEvidence(scanId, request.headers.get("host"))
+        : undefined;
+      const report = { ...baseReport, ...(reviewFocus ? { reviewFocus } : {}), ...(siteAssessment ? { siteAssessment } : {}),
+        ...(historicalPrivacyNotice ? { historicalPrivacyNotice } : {}) };
       if (!section && report.resultDisposition !== "no_go") {
         displayReport = buildFullEvidencePackage(record, report, fullSite ? fullSiteEvidenceExport(scanId, fullSite) : undefined);
       } else {

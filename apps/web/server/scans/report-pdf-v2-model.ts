@@ -202,7 +202,9 @@ export function buildReportPdfV2Model(report: CanonicalReportExport, options: {
     const preStorage = preCounts.find(m => m.label === "Cookies & storage");
     const preNonEssential = inventory.presentationStatus !== "insufficient_evidence" && typeof preStorage?.counts?.nonEssential === "number" ? preStorage.counts.nonEssential : null;
     const preServiceRows = inventory.rows.filter(r => r.preConsent && r.type !== "cookie" && r.type !== "storage");
-    const policyRows = report.appendix.gdprTransparency.rows;
+    const policyRows = report.appendix.retainedPolicy
+        ? report.appendix.retainedPolicy.rows.map(row => ({ id: row.id, label: row.title, status: row.status, rationale: row.summary ?? "" }))
+        : report.appendix.gdprTransparency.rows;
     const priorityReview = pdfPriorityReview(report);
     const priorities = priorityReview.topIssues;
     const narrativeIssues = [...issues];

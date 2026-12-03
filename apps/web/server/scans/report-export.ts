@@ -339,7 +339,8 @@ function buildDataCollectionSurfacesAppendix(
   };
 }
 
-export function buildCanonicalReportExport(scanRecord: ScanDetailResponse, fullSite?: FullSiteReportExport, requestedFocus?: unknown, gpcInventory?: import("../../lib/scans/action-resource-inventory").ActionResourceInventory | null) {
+export function buildCanonicalReportExport(scanRecord: ScanDetailResponse, fullSite?: FullSiteReportExport, requestedFocus?: unknown, gpcInventory?: import("../../lib/scans/action-resource-inventory").ActionResourceInventory | null,
+  retainedPolicy?: import("@certscore/api-contracts").DetailedEvidenceSection) {
   const canonical = getPersistedCanonicalReportProjection(scanRecord);
   if (!canonical) return null;
   const noGo = projectScanReportNoGo(scanRecord);
@@ -461,6 +462,7 @@ export function buildCanonicalReportExport(scanRecord: ScanDetailResponse, fullS
       })),
     ],
     appendix: {
+      ...(focus === "gdpr_eprivacy" && retainedPolicy?.id === "policy" ? { retainedPolicy } : {}),
       ...(requestDetails.length ? { requestDetails } : {}),
       ...(gpcInventory && focus === "ccpa_cpra" ? {gpcResourceInventory:gpcInventory} : {}),
       evidenceDossier: buildReportAppendixEvidence(scanRecord, canonical, assessment),

@@ -17,6 +17,7 @@ import { CMP_AUDIT_CRITERIA, cmpDetailsExperience, cmpDetailsRecap } from "./cmp
 import { cmpCorrectionSteps } from "./cmp-correction-steps";
 import { getCorrectionGuidance } from "./checklist-correction-guidance";
 import { detailedEvidenceLayout, type SharedEvidenceLink } from "./detailed-evidence-layout";
+import { historicalPrivacyNoticeEvidenceRefs } from "./historical-privacy-notice-rows";
 import { evidenceRowAnchor, HIDDEN_DETAILED_EVIDENCE_ROW_IDS } from "./report-evidence-navigation";
 import {
   EVIDENCE_SECTION_TITLES, EVIDENCE_SECTION_ORDER, accessibilityEvidenceRecap, technologyEvidenceRecap, cmsEvidenceVersionLabel,
@@ -116,6 +117,15 @@ export function buildDetailedEvidenceExport(report: ShadowReportData) {
   // Cookie disclosures are displayed in Policies but retain their canonical consent-row identity.
   const policy = sections.find(item => item.id === "policy")!;
   for (const row of policy.rows) if (layout.cookieRows.some(cookie => cookie.id === row.id)) row.source.field = "consentRows";
+  for (const [index, row] of layout.policyRows.entries()) {
+    if (!row.noticeTopic || !layout.historicalNotice) continue;
+    const display = policy.rows[index];
+    if (display?.id !== row.id) continue;
+    const refs = historicalPrivacyNoticeEvidenceRefs(row.noticeTopic, layout.historicalNotice);
+    display.summary = row.summary || null;
+    display.source.field = "detailedEvidence.sections.policy";
+    display.evidenceRefs = refs.length <= 200 ? refs : [...refs.slice(0, 199), "Additional retained references were omitted at the report evidence limit."];
+  }
   if (report.accessibilityAudit) {
     const a = report.accessibilityAudit;
     const issues = a.failedRuleCount ?? 0, review = a.reviewRuleCount ?? 0;
