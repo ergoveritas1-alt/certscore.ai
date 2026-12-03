@@ -7,7 +7,7 @@ import { signalSnapshotValueClass } from "../signal-snapshot-styles";
 import { GpcProductEvidence } from "../gpc-product-evidence";
 import { GpcVisitInventory } from "./gpc-visit-inventory";
 import { GdprEprivacyCoverageSummary, GdprEprivacyReview } from "../gdpr-eprivacy-review";
-import { HistoricalPrivacyNoticeEvidence } from "../historical-privacy-notice-evidence";
+import { historicalPrivacyNoticePassages, historicalPrivacyNoticeRows, HistoricalPrivacyNoticeRowDetails } from "../historical-privacy-notice-evidence";
 import { GPC_CUSTOMER_RESULTS_ENABLED } from "../../../lib/scans/gpc-customer-policy";
 import { EVIDENCE_SECTION_TITLES } from "../../../lib/scans/detailed-evidence-presentation";
 import { AssessmentHighlightsText } from "../assessment-highlights-text";
@@ -1570,7 +1570,10 @@ export function EvidenceDirectory({ report, compact = false, additionalEvidence,
     ["Language", report.siteMetadata?.observation.language],
     ["Page title", report.siteMetadata?.observation.title],
   ].filter(([, value]) => value && !/^(unknown|not identified|not captured|not determined)$/i.test(value.trim()));
-  const { cookieRows, policyRows, consentRows, consentLinks, cmpLinks } = detailedEvidenceLayout(report);
+  const { cookieRows, policyRows: originalPolicyRows, consentRows, consentLinks, cmpLinks } = detailedEvidenceLayout(report);
+  const historicalNotice = focus === "gdpr_eprivacy" && report.historicalPrivacyNotice?.scanId === report.scan.id
+    ? report.historicalPrivacyNotice : null;
+  const policyRows = historicalPrivacyNoticeRows(originalPolicyRows, historicalNotice);
   const trackingRows = [...report.trackingExternalRows, ...report.preConsentRuntimeRows];
   const controlCount = Object.values(report.controls).filter(status => status === "Observed").length;
   const privacy = focus === "ccpa_cpra" ? californiaPrivacyEvidence(report.privacyAuditEvidence, report.scan.id) : null;
@@ -1585,19 +1588,24 @@ export function EvidenceDirectory({ report, compact = false, additionalEvidence,
   const sameSiteMeasurement = report.adTechDetails?.filter(row => row.kind === "same_site_measurement");
   const inventoryLink = hasResourceInventory ? <EvidenceJumpLink targetId="report-resource-inventory">View Services &amp; Resources</EvidenceJumpLink> : null;
   const policyUrls = report.verifiedPolicyDocumentUrls ?? [...new Set(policyRows.flatMap(row => row.policyEvidence?.sourceUrl ? [row.policyEvidence.sourceUrl] : []))];
-  const historicalNotice = focus === "gdpr_eprivacy" && report.historicalPrivacyNotice?.scanId === report.scan.id
-    ? report.historicalPrivacyNotice : null;
   const policyEvidence = policyRows.length ? (
-    <div className="mt-3 divide-y divide-zinc-200 border-t border-zinc-200">
-      {policyRows.map((row) => (
-        <DetailedEvidenceFinding key={row.id} id={evidenceRowAnchor(row.id)} title={row.title}
-          summary={policyFindingSummary({ ...row, hasSupportingEvidence: Boolean(row.policyEvidence?.sections.length) })} assessmentStatus={row.status}
+    <div className="mt-3 divide-y divide-zinc-200 border-t border-zinc-200" data-historical-notice={historicalNotice?.scanId}>
+      {policyRows.map(row => {
+        const topic = row.noticeTopic;
+        const retainedPassages = topic && historicalNotice ? historicalPrivacyNoticePassages(topic, historicalNotice) : null;
+        const legacyPassages = row.policyEvidence ?? (row.id === "privacy-notice-surface" && report.scan.id === SHADOW_REPORT.scan.id ? SHADOW_PRIVACY_NOTICE_EVIDENCE : null);
+        return <DetailedEvidenceFinding key={row.id} id={evidenceRowAnchor(row.id)} title={row.title}
+          summary={topic ? row.summary : policyFindingSummary({ ...row, hasSupportingEvidence: Boolean(row.policyEvidence?.sections.length) })} assessmentStatus={row.status}
           badge={<StatusBadge status={row.status} />}
-          headerActions={(row.policyEvidence || (row.id === "privacy-notice-surface" && report.scan.id === SHADOW_REPORT.scan.id)) ?
-            <ShadowPolicyEvidenceViewer evidence={row.policyEvidence ?? SHADOW_PRIVACY_NOTICE_EVIDENCE} findingLabel={row.title} /> : null}
+          headerActions={retainedPassages ? <ShadowPolicyEvidenceViewer findingLabel={row.title}>{retainedPassages}</ShadowPolicyEvidenceViewer>
+            : !topic && legacyPassages ? <ShadowPolicyEvidenceViewer evidence={legacyPassages} findingLabel={row.title} /> : null}
+          showEvidenceTools={!topic}
           canonicalEvidenceJson={row.canonicalEvidenceJson} correctionSteps={row.correctionSteps}
-          evidenceJson={row.evidenceJson} evidenceRefs={row.evidenceRefs} />
-      ))}
+          evidenceJson={row.evidenceJson} evidenceRefs={row.evidenceRefs}>
+          {row.aliases?.map(alias => <span key={alias} hidden id={evidenceRowAnchor(alias)} data-shared-evidence-target={evidenceRowAnchor(row.id)} />)}
+          {topic && historicalNotice ? <HistoricalPrivacyNoticeRowDetails topic={topic} evidence={historicalNotice} /> : null}
+        </DetailedEvidenceFinding>;
+      })}
     </div>
   ) : !notices.length && !hasRightsWording ? <EvidenceCoverageNote>Detailed policy and disclosure checks are unavailable for this visit.</EvidenceCoverageNote> : null;
   return (
@@ -1656,8 +1664,7 @@ export function EvidenceDirectory({ report, compact = false, additionalEvidence,
                   homepage={Boolean(report.fullSite)} gpcAvailable={Boolean(report.gpcResponse)}
                   coverage={report.californiaScore?.reviewCoverage} rightsAssessment={rightsAssessment}
                   collectionNoticeAssessment={report.californiaScore?.collectionNoticeAssessment} saleSharingAssessment={report.californiaScore?.saleSharingAssessment} />
-              </> : <GdprEprivacyReview rows={policyRows} policyUrls={policyUrls}>
-                {historicalNotice ? <HistoricalPrivacyNoticeEvidence evidence={historicalNotice} /> : null}
+              </> : <GdprEprivacyReview rows={policyRows} policyUrls={policyUrls} showCaptureSummary={!historicalNotice}>
                 {policyEvidence}
               </GdprEprivacyReview>}
             </details>

@@ -21,15 +21,17 @@ export function GdprEprivacyCoverageSummary(props: ReviewProps) {
   </details>;
 }
 
-export function GdprEprivacyReview({ children, ...props }: ReviewProps & { children: ReactNode }) {
-  const evidence = capturedEvidence(props);
+export function GdprEprivacyReview({ children, showCaptureSummary = true, ...props }: ReviewProps & { children: ReactNode; showCaptureSummary?: boolean }) {
+  const evidence = showCaptureSummary ? capturedEvidence(props) : null;
   return <div className="mt-4 space-y-3 text-xs leading-5 text-zinc-700">
-    <dl className="space-y-2" data-gdpr-eprivacy-review-summary>
-      {evidence.sources.length ? <div><dt className="font-semibold text-zinc-800">Policy sources captured</dt><dd>{evidence.sources.join(" · ")}</dd></div> : null}
-      {evidence.disclosures.length ? <div><dt className="font-semibold text-zinc-800">Disclosures captured</dt><dd>{evidence.disclosures.join(" · ")}</dd></div> : null}
-      {evidence.rights.length ? <div><dt className="font-semibold text-zinc-800">Rights and contact wording</dt><dd>{evidence.rights.join(" · ")}</dd></div> : null}
-    </dl>
-    {!evidence.sources.length && !evidence.topicCount ? <p>Capture details are available below.</p> : null}
+    {evidence ? <>
+      <dl className="space-y-2" data-gdpr-eprivacy-review-summary>
+        {evidence.sources.length ? <div><dt className="font-semibold text-zinc-800">Policy sources captured</dt><dd>{evidence.sources.join(" · ")}</dd></div> : null}
+        {evidence.disclosures.length ? <div><dt className="font-semibold text-zinc-800">Disclosures captured</dt><dd>{evidence.disclosures.join(" · ")}</dd></div> : null}
+        {evidence.rights.length ? <div><dt className="font-semibold text-zinc-800">Rights and contact wording</dt><dd>{evidence.rights.join(" · ")}</dd></div> : null}
+      </dl>
+      {!evidence.sources.length && !evidence.topicCount ? <p>Capture details are available below.</p> : null}
+    </> : null}
     <details className="rounded-md border border-zinc-200" data-gdpr-eprivacy-review-details>
       <summary className="cursor-pointer rounded-md px-3 py-2 font-medium text-zinc-800 hover:bg-slate-50">Evidence &amp; assessment details</summary>
       <div className="px-3 pb-2">{children}</div>

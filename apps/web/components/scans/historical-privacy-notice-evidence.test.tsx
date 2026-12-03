@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { HistoricalPrivacyNoticeReportEvidence } from "../../server/scans/local-historical-privacy-notice";
 import { SHADOW_REPORT } from "./report-lab/shadow-report-data";
 import { EvidenceDirectory } from "./report-lab/shadow-scan-report";
+import { historicalPrivacyNoticePassages, historicalPrivacyNoticeRows } from "./historical-privacy-notice-evidence";
 
 const scanId = "retained-notice-fixture";
 const documentId = "privacy-notice";
@@ -13,6 +14,7 @@ const unavailable = { subject: "Retained text", status: "insufficient_retained_e
 const evidence: HistoricalPrivacyNoticeReportEvidence = {
   scanId, startingPageUrl: "https://fixture.test/", governingDocumentId: documentId,
   coverageIssues: ["document_coverage_limited:privacy-notice"], unresolvedSupplementCandidates: [],
+  dpoContacts: [],
   documents: [{ id: documentId, applicable: true, artifact, textVerified: true, textCoverage: "truncated", language: "en",
     sourceUrl: "https://fixture.test/privacy", finalUrl: "https://fixture.test/privacy", retrievedAt: "2026-10-06T06:39:01.677Z" }],
   results: {
@@ -43,21 +45,49 @@ const report = {
   historicalPrivacyNotice: evidence,
 };
 
-test("the existing policy details display workbook checks alongside the existing assessment", () => {
-  const baseline = renderToStaticMarkup(<EvidenceDirectory report={{ ...report, historicalPrivacyNotice: undefined }} />);
+test("the existing policy details use one set of report rows backed by retained evidence", () => {
   const html = renderToStaticMarkup(<EvidenceDirectory report={report} />);
   assert.match(html, /Policies &amp; disclosures/);
   assert.match(html, /data-gdpr-eprivacy-review-details[^>]*>.*Evidence &amp; assessment details.*data-historical-notice="retained-notice-fixture"/);
   assert.equal((html.match(/data-historical-notice-check=/g) ?? []).length, 12);
-  assert.match(html, /You may complain to a supervisory authority\./);
-  assert.match(html, /href="#historical-notice-privacy-notice"/);
-  assert.match(html, /Offsets 28–92/);
+  assert.match(html, /Review captured privacy policy for Complaints to a regulator/);
   assert.match(html, /policy_surface_text_fixture/);
-  assert.match(html, /Association unresolved/);
+  assert.match(html, /The vendor is named without a processing description/);
   assert.match(html, /networkEvent:net_1/);
-  const policyHeader = /<summary[^>]*>(?:(?!<\/summary>).)*Policies &amp; disclosures(?:(?!<\/summary>).)*<\/summary>/;
-  assert.ok(baseline.match(policyHeader));
-  assert.equal(html.match(policyHeader)?.[0], baseline.match(policyHeader)?.[0]);
+  assert.doesNotMatch(html, /Historical privacy notice checks|Policy sources captured/);
+
+  const legacy = (id: string) => ({
+    id, title: id, summary: "Legacy assessment", status: "Observed" as const, evidenceJson: {}, correctionSteps: [],
+  });
+  const merged = historicalPrivacyNoticeRows([
+    legacy("privacy-notice-surface"), legacy("legal_basis_disclosure_observed"),
+    legacy("retention_disclosure"), legacy("retention_disclosure_present"),
+    legacy("international_transfers_disclosure"), legacy("cookie_notice_policy_availability"),
+    legacy("automated_decision_making_profiling_disclosure"),
+  ], evidence);
+  assert.equal(merged.filter(row => row.title === "Legal basis").length, 1);
+  assert.equal(merged.find(row => row.title === "Legal basis")?.status, "Not confirmed");
+  const retention = merged.filter(row => row.title === "Data retention");
+  assert.equal(retention.length, 1);
+  assert.ok(retention[0]?.aliases?.includes("retention_disclosure_present"));
+  for (const id of ["international_transfers_disclosure", "cookie_notice_policy_availability", "automated_decision_making_profiling_disclosure"]) {
+    assert.equal(merged.find(row => row.id === id)?.summary, "Legacy assessment");
+  }
+});
+
+test("same-topic passages are shown once and keep their support and unresolved context", () => {
+  const [positive] = evidence.results["DSE-017"];
+  assert.ok(positive);
+  const topicEvidence = { ...evidence, results: { ...evidence.results, "DSE-017": [positive, {
+    ...positive, status: "ambiguous_association" as const, subject: "Other regulator wording",
+  }] } };
+  const passages = renderToStaticMarkup(historicalPrivacyNoticePassages("complaint", topicEvidence));
+  assert.match(passages, /policy_surface_text_fixture/);
+  assert.match(passages, /UTF-16 offsets 28–92/);
+  assert.match(passages, /Supports Complaint right/);
+  assert.match(passages, /Related wording for Other regulator wording/);
+  assert.equal((passages.match(/You may complain to a supervisory authority\./g) ?? []).length, 1);
+  assert.equal(historicalPrivacyNoticeRows([], topicEvidence).find(row => row.noticeTopic === "complaint")?.status, "Limited");
 });
 
 test("another scan, California review and unavailable artifacts cannot surface a verified quote", () => {
@@ -72,6 +102,7 @@ test("another scan, California review and unavailable artifacts cannot surface a
       reason: "The original text artifact is unavailable.", passages: [] }] },
   } }} />);
   assert.match(missing, /Artifact unavailable/);
-  assert.match(missing, /Verified text unavailable/);
+  assert.match(missing, /href="#historical-privacy-notice-source"[^>]*>View the notice capture limitation/);
   assert.doesNotMatch(missing, /You may complain to a supervisory authority\./);
+  assert.doesNotMatch(missing, /Review captured privacy policy for Complaints to a regulator/);
 });

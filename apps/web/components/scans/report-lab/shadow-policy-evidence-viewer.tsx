@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type MouseEvent } from "react";
+import { useEffect, useId, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 type ShadowPolicyEvidence = {
@@ -32,25 +32,34 @@ function CloseIcon() {
 }
 
 export function ShadowPolicyEvidenceViewer({
+  children,
   evidence,
   findingLabel
 }: {
-  evidence: ShadowPolicyEvidence;
   findingLabel: string;
-}) {
+} & ({ evidence: ShadowPolicyEvidence; children?: never } | { evidence?: never; children: ReactNode })) {
   const [isOpen, setIsOpen] = useState(false);
+  const [ready, setReady] = useState(false);
+  const titleId = useId();
+  const button = useRef<HTMLButtonElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => setReady(true), []);
 
   useEffect(() => {
     if (!isOpen) return;
+    const opener = button.current;
     const previousOverflow = document.body.style.overflow;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") setIsOpen(false);
     };
     document.body.style.overflow = "hidden";
+    closeButton.current?.focus();
     window.addEventListener("keydown", handleKeyDown);
     return () => {
       document.body.style.overflow = previousOverflow;
       window.removeEventListener("keydown", handleKeyDown);
+      opener?.focus();
     };
   }, [isOpen]);
 
@@ -63,6 +72,8 @@ export function ShadowPolicyEvidenceViewer({
   return (
     <>
       <button
+        ref={button}
+        disabled={!ready}
         aria-haspopup="dialog"
         aria-label={`Review captured privacy policy for ${findingLabel}`}
         className="inline-flex h-[1.625rem] w-[1.625rem] items-center justify-center rounded-md border border-sky-200 bg-sky-50 text-sky-700 transition hover:border-sky-300 hover:bg-sky-100 hover:text-sky-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
@@ -79,7 +90,7 @@ export function ShadowPolicyEvidenceViewer({
               onClick={() => setIsOpen(false)}
             >
               <div
-                aria-labelledby="shadow-policy-evidence-title"
+                aria-labelledby={titleId}
                 aria-modal="true"
                 className="flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-lg border border-zinc-200 bg-[#fcfcfb] shadow-2xl"
                 onClick={(event) => event.stopPropagation()}
@@ -88,10 +99,11 @@ export function ShadowPolicyEvidenceViewer({
                 <header className="flex items-start justify-between gap-4 border-b border-zinc-200 bg-white px-5 py-4">
                   <div className="min-w-0">
                     <p className="text-xs font-semibold uppercase text-sky-700">Retained policy evidence</p>
-                    <h2 className="mt-1 text-xl font-semibold text-zinc-950" id="shadow-policy-evidence-title">Captured privacy policy</h2>
-                    <p className="mt-1 text-sm text-zinc-600"><span className="font-semibold text-zinc-800">Finding:</span> {findingLabel}</p>
+                    <h2 className="mt-1 text-xl font-semibold text-zinc-950" id={titleId}>{evidence ? "Captured privacy policy" : findingLabel}</h2>
+                    {evidence ? <p className="mt-1 text-sm text-zinc-600"><span className="font-semibold text-zinc-800">Finding:</span> {findingLabel}</p> : null}
                   </div>
                   <button
+                    ref={closeButton}
                     aria-label="Close captured privacy policy"
                     className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-zinc-200 bg-white text-zinc-500 hover:border-zinc-300 hover:text-zinc-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
                     onClick={() => setIsOpen(false)}
@@ -101,7 +113,7 @@ export function ShadowPolicyEvidenceViewer({
                   </button>
                 </header>
                 <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">
-                  <div className="mx-auto max-w-4xl">
+                  {evidence ? <div className="mx-auto max-w-4xl">
                     <div className="grid gap-3 border-b border-zinc-200 pb-5 text-sm text-zinc-600 sm:grid-cols-2">
                       <div><span className="block text-xs font-semibold uppercase text-zinc-400">Document</span><span className="mt-1 block font-medium text-zinc-900">{evidence.documentTitle}</span></div>
                       <div><span className="block text-xs font-semibold uppercase text-zinc-400">Captured</span><span className="mt-1 block font-mono text-xs text-zinc-700">{evidence.capturedAt}</span></div>
@@ -119,7 +131,7 @@ export function ShadowPolicyEvidenceViewer({
                         </section>
                       ))}
                     </div>
-                  </div>
+                  </div> : <div className="mx-auto max-w-4xl space-y-5">{children}</div>}
                 </div>
               </div>
             </div>,
