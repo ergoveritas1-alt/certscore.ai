@@ -389,8 +389,12 @@ export function isGpcRequestFindingId(id: string): id is GpcRequestFindingId {
 /** Select factual finding evidence from an already verified bounded observation. */
 export function gpcRequestFindingEvidence(o: Pick<GpcBoundedObservation, "requests">) {
   const {requestLevelProof: proof, advertisingCollectionQualification: qualified, collectionReview: review} = o.requests;
-  const collection = [];
-  const contradictions = [];
+  const collection: GpcRequestLevelProofRow[] = [];
+  const contradictions: {
+    row: GpcRequestLevelProofRow;
+    sectionId: number;
+    fields: ("sale" | "sharing")[];
+  }[] = [];
   for (const row of proof?.rows ?? []) {
     const role = qualified?.rows.find(q => q.evidenceId === row.evidenceId) ?? review?.rows.find(q => q.evidenceId === row.evidenceId)?.qualification;
     if (!role || !row.priorGpp || row.cmpRequestStartMs === undefined || row.priorGpp.sampleAtMs >= row.cmpRequestStartMs) continue;

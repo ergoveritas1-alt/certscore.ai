@@ -3334,12 +3334,12 @@ test("deriveConcernPolicy promotes RTB cookie sync only with concrete request-le
       preconsent_tracking_detected: true,
       rtb_cookie_sync_evidence: [
         {
-          hostname: "sync-t1.taboola.com",
-          pathSample: "/sg/pubmatic-network/1/rtb-h/",
+          hostname: "sync.example.test",
+          pathSample: "/idsync",
           queryKeysSample: ["gdpr", "uid"],
           reason: "sync_path",
           runtimePhase: "pre_consent",
-          urlSample: "https://sync-t1.taboola.com/sg/pubmatic-network/1/rtb-h/"
+          urlSample: "https://sync.example.test/idsync"
         }
       ],
       rtb_cookie_sync_vendors: ["PubMatic"]
