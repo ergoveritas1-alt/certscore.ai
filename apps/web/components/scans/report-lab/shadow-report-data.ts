@@ -150,6 +150,7 @@ export type GpcResponseReportProjection = {
 };
 
 export type ShadowReportData = {
+  historicalPrivacyNotice?: import("../../../server/scans/local-historical-privacy-notice").HistoricalPrivacyNoticeReportEvidence;
   adTechDetails?: import("@certscore/api-contracts").ReportRequestDetail[];
   optOutSurfaces?: import("../../../lib/scans/public-first-layer-consent-evidence").PublicOptOutSurfaces;
   californiaOptOutPresence?: import("../../../lib/scans/california-choice-presence").CaliforniaOptOutPresence;

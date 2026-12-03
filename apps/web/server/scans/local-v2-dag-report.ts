@@ -2172,15 +2172,21 @@ export type LocalV2DagVisualEvidencePointer = {
 
 type RetainedReportPointer = { uri: string; sha256: string; sizeBytes: number };
 
-/** Operator-only replay of local copies referenced by a retained completed result. */
-export async function replayLocalHistoricalPrivacyNotice(input: {
+type LocalHistoricalPrivacyNoticeInput = {
   scanId: string;
   bundlePath: string;
   manifestPath: string;
   bundlePointer: RetainedReportPointer;
   manifestPointer: RetainedReportPointer;
   customerProfile?: "sits";
-}) {
+};
+
+/** Operator-only replay of local copies referenced by a retained completed result. */
+export async function replayLocalHistoricalPrivacyNotice(input: LocalHistoricalPrivacyNoticeInput) {
+  return (await loadLocalHistoricalPrivacyNoticeReplay(input)).review;
+}
+
+export async function loadLocalHistoricalPrivacyNoticeReplay(input: LocalHistoricalPrivacyNoticeInput) {
   const { scanId, bundlePath, manifestPath, bundlePointer, manifestPointer } = input;
   const readVerified = async (file: string, pointer: RetainedReportPointer, name: string) => {
     if (!pointer.uri.endsWith(`/${scanId}/${name}`) || !/^[a-f0-9]{64}$/.test(pointer.sha256) ||
@@ -2327,7 +2333,7 @@ export async function replayLocalHistoricalPrivacyNotice(input: {
     scanId, documents, forms, services, coverageIssues, customerProfile: input.customerProfile,
     completeTopicIds: complaintCoverage ? ["DSE-017"] : [],
   });
-  return {
+  const replay = {
     version: "certscore.historical-privacy-notice-review.v1",
     scanId, startingPageUrl: finalUrl, capturedAt: bundle.completedAt, sourceBundle: { ...sourceBundle, path: path.resolve(bundlePath) },
     sourceManifest: { ...manifestPointer, path: path.resolve(manifestPath) },
@@ -2351,6 +2357,7 @@ export async function replayLocalHistoricalPrivacyNotice(input: {
       evidenceRefs: row.form.evidenceRefs.map(ref => ref.refId),
     })) }, ...review,
   };
+  return { bundle, policyTextEvidenceContext: context, review: replay };
 }
 
 export async function resolveLocalV2DagVisualEvidencePointer(
