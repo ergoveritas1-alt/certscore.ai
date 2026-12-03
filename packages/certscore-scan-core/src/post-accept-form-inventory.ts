@@ -1,3 +1,4 @@
+import { withFormReviewCapture } from "./form-review-capture.js";
 import type { Page } from "playwright";
 import { randomUUID } from "node:crypto";
 import { PRIVACY_EVIDENCE_LOCALE_REGISTRY } from "@certscore/contracts";
@@ -49,7 +50,7 @@ export async function capturePostAcceptFormInventory(page: Page, scanStartedAtMs
       deliver(snapshot);
     });
   }
-  const evaluation = page.evaluate(({ selectors, deadlineAtMs, privacyHints, bindingName, detectionId }) => {
+  const evaluation = page.evaluate(withFormReviewCapture(({ selectors, deadlineAtMs, privacyHints, bindingName, detectionId }, createReview) => {
     const scope = globalThis as typeof globalThis & { __name?: <T>(target: T) => T };
     scope.__name ??= function(target) { return target; };
     const read = () => {
@@ -74,6 +75,7 @@ export async function capturePostAcceptFormInventory(page: Page, scanStartedAtMs
       const rect = element.getBoundingClientRect(), style = getComputedStyle(element);
       return rect.width > 0 && rect.height > 0 && style.display !== "none" && style.visibility !== "hidden" && Number(style.opacity || "1") > 0;
     };
+    const formReview = createReview(excluded);
     // Public notice text only: never read entered values or page-wide footer text.
     let disclosureBytes = 0;
     let disclosureRemainingMs = 5;
@@ -149,7 +151,8 @@ export async function capturePostAcceptFormInventory(page: Page, scanStartedAtMs
               if (url.href.length <= 500 && links.length < 2) links.push({ label, url: url.href });
             } catch {}
           }
-          const excerpt = { text, association, links };
+          const submitDomPosition = formReview.noticePosition(group, node, disclosureDeadline);
+          const excerpt = { text, association, links, ...(submitDomPosition ? { submitDomPosition } : {}) };
           const previousSize = new TextEncoder().encode(JSON.stringify(result)).length;
           const next = { ...result, excerpts: [...result.excerpts, excerpt], truncated: result.truncated || original.length > 600 || visited >= 80 };
           const nextSize = new TextEncoder().encode(JSON.stringify(next)).length;
@@ -210,6 +213,7 @@ export async function capturePostAcceptFormInventory(page: Page, scanStartedAtMs
         disabled: input.disabled === true || element.getAttribute("aria-disabled") === "true",
         readOnly: "readOnly" in input && input.readOnly === true,
         domOrder: index,
+        ...formReview.field(element, group, deadline),
       });
     }
     return { pageUrl: location.href, documentReadyState: document.readyState,
@@ -246,7 +250,7 @@ export async function capturePostAcceptFormInventory(page: Page, scanStartedAtMs
       observer.observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ["class", "style", "hidden", "aria-hidden"] });
       poll();
     });
-  }, { selectors: cmpSelectors, deadlineAtMs, bindingName, detectionId, privacyHints: [...new Set(PRIVACY_EVIDENCE_LOCALE_REGISTRY.flatMap(entry => [...entry.privacyPolicyLabels, ...entry.contextHints]).map(hint => hint.toLocaleLowerCase()))] });
+  }), { selectors: cmpSelectors, deadlineAtMs, bindingName, detectionId, privacyHints: [...new Set(PRIVACY_EVIDENCE_LOCALE_REGISTRY.flatMap(entry => [...entry.privacyPolicyLabels, ...entry.contextHints]).map(hint => hint.toLocaleLowerCase()))] });
   const snapshot = await (detection ? Promise.race([evaluation, detected, cancelled]) : evaluation);
   if (detection && !delivered && "detectedAtEpochMs" in snapshot && typeof snapshot.detectedAtEpochMs === "number" &&
     snapshot.detectedAtEpochMs < deadlineAtMs && !detection.signal.aborted) {

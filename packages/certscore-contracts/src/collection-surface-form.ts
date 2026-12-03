@@ -40,6 +40,8 @@ export const collectionSurfaceEvidenceRefSchema = z.object({
   eventType: z.string().min(1).max(80).optional(),
 }).strict();
 
+const requiredMarkerSchema = z.enum(["*", "†", "‡"]);
+
 export const collectionSurfaceFieldSchema = z.object({
   controlKind: z.enum(["checkbox", "switch", "radio"]).optional(),
   checkedState: z.enum(["checked", "unchecked", "mixed", "unknown"]).optional(),
@@ -52,6 +54,16 @@ export const collectionSurfaceFieldSchema = z.object({
   label: z.string().min(1).max(120).optional(),
   autocompleteToken: z.string().min(1).max(80).optional(),
   required: z.boolean(),
+  requiredIndicator: z.object({
+    nativeRequired: z.boolean(),
+    ariaRequired: z.enum(["true", "false"]).optional(),
+    visibleLabelMarker: requiredMarkerSchema.optional(),
+  }).strict().optional(),
+  uploadDeclaration: z.object({
+    enforcement: z.literal("not_tested"),
+    accept: z.array(z.string().min(1).max(48)).min(1).max(8).optional(),
+    describedByText: z.string().min(1).max(160).optional(),
+  }).strict().optional(),
   disabled: z.boolean(),
   readOnly: z.boolean(),
   evidenceRefs: z.array(collectionSurfaceEvidenceRefSchema).max(2).default([]),
@@ -69,6 +81,7 @@ export const formPrivacyDisclosureSchema = z.object({
   excerpts: z.array(z.object({
     text: z.string().min(1).max(600),
     association: z.enum(["inside_form", "adjacent_notice", "described_by"]),
+    submitDomPosition: z.enum(["immediately_before", "immediately_after"]).optional(),
     links: z.array(z.object({
       label: z.string().min(1).max(100),
       url: z.string().url().max(500).refine(value => /^https?:\/\//i.test(value)),
@@ -90,6 +103,11 @@ export const collectionSurfaceFormSchema = z.object({
   retainedFieldCount: z.number().int().nonnegative().max(MAX_COLLECTION_SURFACE_FIELDS_PER_FORM),
   fieldsTruncated: z.boolean(),
   fields: z.array(collectionSurfaceFieldSchema).max(MAX_COLLECTION_SURFACE_FIELDS_PER_FORM),
+  requiredLegend: z.object({
+    marker: requiredMarkerSchema,
+    text: z.string().min(1).max(100),
+    source: z.literal("direct_form_instruction"),
+  }).strict().optional(),
   privacyDisclosure: formPrivacyDisclosureSchema.optional(),
   evidenceRefs: z.array(collectionSurfaceEvidenceRefSchema).max(4).default([]),
   confidence: z.number().min(0).max(1),

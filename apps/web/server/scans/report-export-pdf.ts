@@ -1,3 +1,4 @@
+import { formNoticePlacement, formRequiredIndicator, formRequiredInstruction, formUploadDetails } from "../../lib/scans/form-review-details";
 import { formatReportSeconds, formatScanDurationSeconds, formatRetainedReportTiming } from "../../lib/scans/report-time";
 import { reportBrandDisplayName } from "../../lib/scans/report-brand-display-name";
 import {documentGpcDetails,readDocumentGpc} from './report-document-choice-details';
@@ -191,13 +192,14 @@ function ascii(value: unknown) {
   return String(value ?? "")
     .normalize("NFC")
     .replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/[–—]/g, "-")
-    .replace(/[^\x20-\x7e\xa0-\xff]/g, "-")
+    .replace(/[^\x20-\x7e\xa0-\xff†‡]/g, "-")
     .replace(/\s+/g, " ")
     .trim();
 }
 
 function pdfString(value: string) {
-  return value.replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
+  return value.replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)")
+    .replaceAll("†", "\\206").replaceAll("‡", "\\207");
 }
 
 function titleCase(value: unknown) {
@@ -613,12 +615,23 @@ function reportLines(report: CanonicalReportExport, image: PdfImage | null, appU
         lines.push(...wrappedLines(`Form snapshot reference: ${href}`,{indent:10,size:8}).map(line=>({...line,href})));
       }
     }
+    const instruction = formRequiredInstruction(form);
+    if (instruction) lines.push(...wrappedLines(instruction, { indent: 10, size: 9 }));
+    for (const excerpt of form.privacyDisclosure?.excerpts ?? []) {
+      lines.push(...wrappedLines(`Privacy disclosure: ${excerpt.text} ${formNoticePlacement(excerpt)}`, { indent: 10, size: 9 }));
+    }
     form.fields.forEach((field, fieldIndex) => {
       const state = field.disabled ? "disabled" : field.readOnly ? "read-only" : "available";
+      const indicator = formRequiredIndicator(field);
+      const details = [...(indicator ? [indicator] : []), ...formUploadDetails(field)];
+      const flowGroup = details.length ? `form-${formIndex}-field-${fieldIndex}` : undefined;
       lines.push(...wrappedLines(
-        `Field ${fieldIndex + 1}: ${field.label ?? "Label not retained"}; element ${titleCase(field.elementType)}; input type ${titleCase(field.inputType)}; category ${titleCase(field.semanticCategory)}; required ${yesNo(field.required)}; state ${state}; disabled ${yesNo(field.disabled)}; read-only ${yesNo(field.readOnly)}; autocomplete ${field.autocompleteToken ?? "not retained"}; confidence ${formatConfidence(field.confidence)}; basis ${titleCase(field.directVsInferred)}.`,
-        { indent: 18, size: 8, gapAfter: 1 },
+        `Field ${fieldIndex + 1}: ${field.label ?? "Label not retained"}; element ${titleCase(field.elementType)}; input type ${titleCase(field.inputType)}; category ${titleCase(field.semanticCategory)}; required ${yesNo(field.required)};${field.checkedState ? ` selection ${field.checkedState};` : ""} state ${state}; disabled ${yesNo(field.disabled)}; read-only ${yesNo(field.readOnly)}; autocomplete ${field.autocompleteToken ?? "not retained"}; confidence ${formatConfidence(field.confidence)}; basis ${titleCase(field.directVsInferred)}.`,
+        { indent: 18, size: 8, gapAfter: 1, flowGroup },
       ));
+      for (const detail of details) {
+        lines.push(...wrappedLines(detail, { indent: 22, size: 8, flowGroup }));
+      }
     });
     lines.push({ text: "", gapAfter: 3 });
   });

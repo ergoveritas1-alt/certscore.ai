@@ -175,8 +175,14 @@ export function projectPostAcceptFormInventory(
         form.fields.filter(item => item.controlIndex === field.controlIndex &&
           item.elementType === field.elementType && item.inputType === field.inputType &&
           item.label === field.label).length === 1)) return form;
-    return { ...form, privacyDisclosure: earlier.privacyDisclosure };
+    return { ...form, privacyDisclosure: disclosureFromEarlierSample(earlier.privacyDisclosure) };
   }) };
+}
+
+/** The earlier text can supplement a verified match. Submit placement is
+ * specific to the sample that observed both nodes together. */
+export function disclosureFromEarlierSample(disclosure: NonNullable<z.output<typeof collectionSurfaceFormSchema>["privacyDisclosure"]>): typeof disclosure {
+  return { ...disclosure, excerpts: disclosure.excerpts.map(({ submitDomPosition: _position, ...excerpt }) => excerpt) };
 }
 function validateBinding(value: PostAcceptFormSnapshotProjection, ctx: z.RefinementCtx) {
   const anchorAtMs = value.contractVersion === "certscore.post_accept_form_snapshots.v7"

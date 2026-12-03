@@ -1,3 +1,4 @@
+import { withFormReviewCapture } from "../form-review-capture.js";
 import { exactNativeConsentButtonSelector, exactAcceptSelectorCaptureEnabled, exactRejectSelectorCaptureEnabled } from "../exact-native-consent-button-selector.js";
 import { browserPolicyLinkSchema, ENSIGHTEN_FOOTER_REVEAL_MAX_MS, ONETRUST_CUSTOM_FOOTER_REVEAL_MAX_MS, type BrowserPolicyLink } from "@certscore/contracts";
 import { createGpcNavigationRecovery } from "../gpc-navigation-recovery";
@@ -6721,7 +6722,7 @@ async function capturePostSettlePageEvidence(input: {
 export async function captureConsolidatedPageEvidenceSnapshot(page: Page, captureSiteIntegrity: false | "starting_page_main_document" | "additional_page_main_document" = false, captureRenderedPolicyLinks = true): Promise<ConsolidatedPageEvidenceSnapshot> {
   const before = currentBrowserDocumentIdentity(page);
   const cmpSelectors = KNOWN_CMP_REGISTRY.flatMap((definition) => definition.formExclusionSelectors ?? definition.domSelectors ?? []).slice(0, 100);
-  const snapshot = await page.evaluate(({ cmpSelectors, maxFieldCandidates, captureSiteIntegrity, captureRenderedPolicyLinks, integrityLimits, privacyHints, workLimits, workPolicyVersion }) => {
+  const snapshot = await page.evaluate(withFormReviewCapture(({ cmpSelectors, maxFieldCandidates, captureSiteIntegrity, captureRenderedPolicyLinks, integrityLimits, privacyHints, workLimits, workPolicyVersion }, createReview) => {
     // tsx/esbuild can preserve nested browser-callback names by emitting calls to
     // its module-scoped __name helper. Playwright serializes only this callback,
     // so provide the no-op helper in the page before any nested callback runs.
@@ -6851,6 +6852,7 @@ export async function captureConsolidatedPageEvidenceSnapshot(page: Page, captur
         120,
       );
     };
+    const formReview = createReview(isCmpOwned);
     // Public notice text only: never read entered values or page-wide footer text.
     let disclosureBytes = 0;
     let disclosureRemainingMs = 5;
@@ -6914,7 +6916,8 @@ export async function captureConsolidatedPageEvidenceSnapshot(page: Page, captur
               if (url.href.length <= 500 && links.length < 2) links.push({ label, url: url.href });
             } catch {}
           }
-          const excerpt = { text, association, links };
+          const submitDomPosition = formReview.noticePosition(group, node, disclosureDeadline);
+          const excerpt = { text, association, links, ...(submitDomPosition ? { submitDomPosition } : {}) };
           const previousSize = new TextEncoder().encode(JSON.stringify(result)).length;
           const next = { ...result, excerpts: [...result.excerpts, excerpt], truncated: result.truncated || original.length > 600 || visited >= 80 };
           const nextSize = new TextEncoder().encode(JSON.stringify(next)).length;
@@ -6996,6 +6999,7 @@ export async function captureConsolidatedPageEvidenceSnapshot(page: Page, captur
         disabled: input.disabled === true || element.getAttribute("aria-disabled") === "true",
         readOnly: "readOnly" in input && input.readOnly === true,
         domOrder,
+        ...formReview.field(element, group, fieldDeadline),
       }];
     });
     const collectionCapture = {
@@ -7228,7 +7232,7 @@ export async function captureConsolidatedPageEvidenceSnapshot(page: Page, captur
       links: renderedLinks,
       sessionStorageEntries,
     };
-  }, { cmpSelectors, maxFieldCandidates: MAX_COLLECTION_SURFACE_INSPECTED_FIELDS, captureSiteIntegrity, captureRenderedPolicyLinks, workLimits: EVIDENCE_WORK_POLICY.runtimeSnapshot, workPolicyVersion: EVIDENCE_WORK_POLICY.version, integrityLimits: SITE_INTEGRITY_LIMITS, privacyHints: [...new Set(PRIVACY_EVIDENCE_LOCALE_REGISTRY.flatMap(entry => [...entry.privacyPolicyLabels, ...entry.contextHints]).map(hint => hint.toLocaleLowerCase()))] });
+  }), { cmpSelectors, maxFieldCandidates: MAX_COLLECTION_SURFACE_INSPECTED_FIELDS, captureSiteIntegrity, captureRenderedPolicyLinks, workLimits: EVIDENCE_WORK_POLICY.runtimeSnapshot, workPolicyVersion: EVIDENCE_WORK_POLICY.version, integrityLimits: SITE_INTEGRITY_LIMITS, privacyHints: [...new Set(PRIVACY_EVIDENCE_LOCALE_REGISTRY.flatMap(entry => [...entry.privacyPolicyLabels, ...entry.contextHints]).map(hint => hint.toLocaleLowerCase()))] });
   const identity = stableBrowserDocumentIdentity(before, currentBrowserDocumentIdentity(page));
   const { integrityCapture, ...evidence } = snapshot;
   if (!captureSiteIntegrity || !identity || snapshot.pageUrl !== page.url()) return evidence;
