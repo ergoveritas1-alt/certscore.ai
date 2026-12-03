@@ -7,6 +7,7 @@ import { FullSiteReportContinuity } from "../../../../components/scans/full-site
 import { loadFullSiteNotice } from "../../../../server/scans/full-site-notice";
 import { readFullSiteOptions } from "../../../../server/scans/full-site-options";
 import { notFound, redirect } from "next/navigation";
+import { headers } from "next/headers";
 import { PendingScanStartedEvent } from "../../../../components/analytics/data-layer-events";
 import { PendingScanDetailView } from "../../../../components/scans/pending-scan-detail-view";
 import { ShadowScanReport } from "../../../../components/scans/report-lab/shadow-scan-report";
@@ -16,6 +17,7 @@ import { isPlatformAdminEmail } from "../../../../server/admin/platform-admin";
 import { getDashboardContext } from "../../../../server/auth";
 import { withServerTiming } from "../../../../server/performance/log-server-timing";
 import { loadPersistedScanReportProjection } from "../../../../server/scans/scan-report-projection";
+import { historicalPrivacyNoticeReportEvidence, loadConfiguredHistoricalPrivacyNotice } from "../../../../server/scans/local-historical-privacy-notice";
 import {
   getOrganizationScanStatusProjection,
   getPublicScanStatusProjection,
@@ -142,6 +144,13 @@ export default async function ScanDetailPage({ params, searchParams }: ScanDetai
     redirect(legacyScanHref(scanId));
   }
   const { report, phaseInventories } = completedReport;
+  const replay = process.env.NODE_ENV === "development" && report.resultDisposition !== "no_go" &&
+    resolveReportReviewFocus(requestedFocus, statusProjection.scanFrom) === "gdpr_eprivacy"
+    ? await loadConfiguredHistoricalPrivacyNotice(scanId, (await headers()).get("host")).catch(() => null)
+    : null;
+  const reportWithLocalEvidence = replay && report.resultDisposition !== "no_go" && replay.review.scanId === report.scan.id
+    ? { ...report, historicalPrivacyNotice: historicalPrivacyNoticeReportEvidence(replay.review) }
+    : report;
 
   const content = (
     <FullSiteReportContinuity scanId={scanId} cacheScope={reportCacheScope}>
@@ -157,7 +166,7 @@ export default async function ScanDetailPage({ params, searchParams }: ScanDetai
         })}
         defaultScanFrom={organizationSettings?.defaultScanFrom ?? "eu_ie"}
         mode="authenticated"
-        report={fullSiteAllowed && !selected ? report : { ...report, fullSite: undefined }}
+        report={fullSiteAllowed && !selected ? reportWithLocalEvidence : { ...reportWithLocalEvidence, fullSite: undefined }}
         crawlPage={Boolean(selected)}
         phaseInventories={phaseInventories}
         variant="timeline"

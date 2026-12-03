@@ -1,4 +1,5 @@
 export const evidenceRowAnchor = (rowId: string) => `evidence-row-${rowId}`;
+export const HISTORICAL_POLICY_SOURCE_ANCHOR = "historical-privacy-notice-source";
 
 /** Owner-removed legacy presentation; preserve its assessment and navigation alias. */
 export const HIDDEN_DETAILED_EVIDENCE_ROW_IDS: readonly string[] = ["reject_all_path_availability"];

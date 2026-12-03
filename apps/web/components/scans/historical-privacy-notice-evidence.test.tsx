@@ -1,0 +1,128 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { HistoricalPrivacyNoticeReportEvidence } from "../../server/scans/local-historical-privacy-notice";
+import { SHADOW_REPORT } from "./report-lab/shadow-report-data";
+import { EvidenceDirectory } from "./report-lab/shadow-scan-report";
+import { historicalPrivacyNoticePassages } from "./historical-privacy-notice-evidence";
+import { historicalPrivacyNoticeRows } from "../../lib/scans/historical-privacy-notice-rows";
+import { buildDetailedEvidenceExport } from "../../lib/scans/detailed-evidence-report";
+import { buildReportDisplayExport } from "../../lib/api-v2/report-display-export";
+import { selectReportEvidenceSection } from "../../lib/api-v2/report-evidence-selection";
+
+const scanId = "retained-notice-fixture";
+const documentId = "privacy-notice";
+const artifact = { id: "policy_surface_text_fixture", sha256: "a".repeat(64), sizeBytes: 420 };
+const unavailable = { subject: "Retained text", status: "insufficient_retained_evidence", reason: "Capture was limited.", passages: [] } as const;
+const evidence: HistoricalPrivacyNoticeReportEvidence = {
+  scanId, startingPageUrl: "https://fixture.test/", governingDocumentId: documentId,
+  coverageIssues: ["document_coverage_limited:privacy-notice"], unresolvedSupplementCandidates: [],
+  dpoContacts: [],
+  documents: [{ id: documentId, applicable: true, artifact, textVerified: true, textCoverage: "truncated", language: "en",
+    sourceUrl: "https://fixture.test/privacy", finalUrl: "https://fixture.test/privacy", retrievedAt: "2026-10-06T06:39:01.677Z" }],
+  results: {
+    "controller_details": [{ ...unavailable, passages: [] }],
+    "individual_rights": [{ ...unavailable, passages: [] }],
+    "processing_purposes": [{ ...unavailable, passages: [] }],
+    "legal_bases": [{ ...unavailable, passages: [] }],
+    "retention": [{ ...unavailable, passages: [] }],
+    "detected_services": [{ subject: "Example service", status: "ambiguous_association", reason: "The vendor is named without a processing description.",
+      passages: [], evidenceRefs: ["networkEvent:net_1"] }],
+    "detected_forms": [{ ...unavailable, passages: [] }],
+    "dpo_address": [{ ...unavailable, passages: [] }],
+    "recipients": [{ ...unavailable, passages: [] }],
+    "legitimate_interests": [{ ...unavailable, passages: [] }],
+    "consent_withdrawal": [{ ...unavailable, passages: [] }],
+    "complaint_right": [{ subject: "Complaint right", status: "passage_supported", reason: "The notice names the supervisory authority.",
+      passages: [{ documentId, start: 28, end: 92, text: "You may complain to a supervisory authority.", section: "Your rights" }] }],
+  },
+  serviceComparisonScope: "Starting-page baseline requests only.",
+  recipientComparisonScope: "Notice wording and runtime attribution are separate.",
+  formCoverage: { passiveStatus: "limited", afterAcceptStatus: "unavailable", afterAcceptRegistration: null },
+};
+
+const report = {
+  ...SHADOW_REPORT,
+  reviewFocus: "gdpr_eprivacy" as const,
+  scan: { ...SHADOW_REPORT.scan, id: scanId },
+  historicalPrivacyNotice: evidence,
+};
+
+test("the existing policy details use one set of report rows backed by retained evidence", () => {
+  const html = renderToStaticMarkup(<EvidenceDirectory report={report} />);
+  assert.doesNotMatch(html + JSON.stringify(evidence), /\b(?:FORM|DSE|CM|CO|WSEC-HDR)-\d+\b/);
+  assert.match(html, /Policies &amp; disclosures/);
+  assert.match(html, /data-gdpr-eprivacy-review-details[^>]*>.*Evidence &amp; assessment details.*data-historical-notice="retained-notice-fixture"/);
+  assert.equal((html.match(/data-historical-notice-check=/g) ?? []).length, 12);
+  assert.match(html, /Review captured privacy policy for Complaints to a regulator/);
+  assert.match(html, /policy_surface_text_fixture/);
+  assert.match(html, /The vendor is named without a processing description/);
+  assert.match(html, /networkEvent:net_1/);
+  assert.doesNotMatch(html, /Historical privacy notice checks|Policy sources captured/);
+
+  const legacy = (id: string) => ({
+    id, title: id, summary: "Legacy assessment", status: "Observed" as const, evidenceJson: {}, correctionSteps: [],
+  });
+  const merged = historicalPrivacyNoticeRows([
+    legacy("privacy-notice-surface"), legacy("legal_basis_disclosure_observed"),
+    legacy("retention_disclosure"), legacy("retention_disclosure_present"),
+    legacy("international_transfers_disclosure"), legacy("cookie_notice_policy_availability"),
+    legacy("automated_decision_making_profiling_disclosure"),
+  ], evidence);
+  assert.equal(merged.filter(row => row.title === "Legal basis").length, 1);
+  assert.equal(merged.find(row => row.title === "Legal basis")?.status, "Not confirmed");
+  const retention = merged.filter(row => row.title === "Data retention");
+  assert.equal(retention.length, 1);
+  assert.ok(retention[0]?.aliases?.includes("retention_disclosure_present"));
+  for (const id of ["international_transfers_disclosure", "cookie_notice_policy_availability", "automated_decision_making_profiling_disclosure"]) {
+    assert.equal(merged.find(row => row.id === id)?.summary, "Legacy assessment");
+  }
+});
+
+test("same-topic passages are shown once and keep their support and unresolved context", () => {
+  const [positive] = evidence.results["complaint_right"];
+  assert.ok(positive);
+  const topicEvidence = { ...evidence, results: { ...evidence.results, "complaint_right": [positive, {
+    ...positive, status: "ambiguous_association" as const, subject: "Other regulator wording",
+  }] } };
+  const passages = renderToStaticMarkup(historicalPrivacyNoticePassages("complaint", topicEvidence));
+  assert.match(passages, /policy_surface_text_fixture/);
+  assert.match(passages, /UTF-16 offsets 28–92/);
+  assert.match(passages, /Supports Complaint right/);
+  assert.match(passages, /Related wording for Other regulator wording/);
+  assert.equal((passages.match(/You may complain to a supervisory authority\./g) ?? []).length, 1);
+  assert.equal(historicalPrivacyNoticeRows([], topicEvidence).find(row => row.noticeTopic === "complaint")?.status, "Limited");
+});
+
+test("the selected report export carries the same policy rows and verified quote provenance", () => {
+  const detailed = buildDetailedEvidenceExport(report);
+  const selected = selectReportEvidenceSection({ ...report, ...detailed }, "policy");
+  const displayed = buildReportDisplayExport(selected.report, { scanId });
+  const section = detailed.detailedEvidence.sections.find(section => section.id === "policy");
+  assert.ok(section);
+  const complaint = section.rows.find(row => row.id === "supervisory_authority_complaint_disclosure");
+  assert.equal(complaint?.status, "Observed");
+  assert.ok(complaint?.evidenceRefs.some(ref => ref.endsWith("You may complain to a supervisory authority.") &&
+    ref.includes("policy_surface_text_fixture · UTF-16 offsets 28–92")));
+  assert.deepEqual((displayed as typeof displayed & typeof detailed).detailedEvidence.sections, [section]);
+  const california = buildDetailedEvidenceExport({ ...report, reviewFocus: "ccpa_cpra" });
+  assert.doesNotMatch(JSON.stringify(california), /historical_notice_detected_forms|policy_surface_text_fixture/);
+});
+
+test("another scan, California review and unavailable artifacts cannot surface a verified quote", () => {
+  const mismatched = renderToStaticMarkup(<EvidenceDirectory report={{ ...report, scan: { ...report.scan, id: "other-scan" } }} />);
+  const california = renderToStaticMarkup(<EvidenceDirectory report={{ ...report, reviewFocus: "ccpa_cpra" }} />);
+  assert.doesNotMatch(mismatched, /data-historical-notice=/);
+  assert.doesNotMatch(california, /data-historical-notice=/);
+
+  const missing = renderToStaticMarkup(<EvidenceDirectory report={{ ...report, historicalPrivacyNotice: {
+    ...evidence, documents: evidence.documents.map(document => ({ ...document, textVerified: false })),
+    results: { ...evidence.results, "complaint_right": [{ subject: "Complaint right", status: "artifact_unavailable",
+      reason: "The original text artifact is unavailable.", passages: [] }] },
+  } }} />);
+  assert.match(missing, /Artifact unavailable/);
+  assert.match(missing, /href="#historical-privacy-notice-source"[^>]*>View the notice capture limitation/);
+  assert.doesNotMatch(missing, /You may complain to a supervisory authority\./);
+  assert.doesNotMatch(missing, /Review captured privacy policy for Complaints to a regulator/);
+});

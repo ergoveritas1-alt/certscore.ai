@@ -1,5 +1,5 @@
 import type { PostAcceptFormCapture } from "./post-accept-form-capture";
-import { postAcceptFormInventorySchema, postAcceptImageInventoryMatchesLaterInventory,
+import { disclosureFromEarlierSample, postAcceptFormInventorySchema, postAcceptImageInventoryMatchesLaterInventory,
   projectPostAcceptFormInventory, type PostAcceptFormSnapshotProjection } from "./post-accept-form-snapshots";
 
 /** Reconcile only new producer-bound samples. Historical captures retain their
@@ -40,7 +40,7 @@ export function reconcilePostAcceptFormInventory(images: PostAcceptFormSnapshotP
   const forms = original.forms.map(form => {
     const later = candidate.data.forms.find(item=>item.formRef===form.formRef)!;
     return {...later, ...(!later.privacyDisclosure?.excerpts.length && form.privacyDisclosure?.excerpts.length
-      ? {privacyDisclosure:form.privacyDisclosure} : {})};
+      ? {privacyDisclosure:disclosureFromEarlierSample(form.privacyDisclosure)} : {})};
   });
   const enriched = forms.some((form,index)=>form.fields.length>original.forms[index]!.fields.length ||
     form.privacyDisclosure?.excerpts.length && JSON.stringify(form.privacyDisclosure)!==JSON.stringify(original.forms[index]!.privacyDisclosure));

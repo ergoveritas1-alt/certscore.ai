@@ -1,0 +1,205 @@
+import type { HistoricalPrivacyNoticeReportEvidence } from "../../server/scans/local-historical-privacy-notice";
+import type { ShadowEvidenceRow } from "../../components/scans/report-lab/shadow-report-data";
+
+export type CheckId = keyof HistoricalPrivacyNoticeReportEvidence["results"];
+type Answer = HistoricalPrivacyNoticeReportEvidence["results"][CheckId][number];
+type Passage = Answer["passages"][number];
+type Topic = {
+  ids: readonly string[];
+  title: string;
+  checks: readonly CheckId[];
+  observed: string;
+  limited: string;
+  unconfirmed: string;
+};
+
+export const TOPICS = {
+  source: {
+    ids: ["privacy_notice_availability", "privacy-notice-surface"], title: "Privacy policy or link", checks: [],
+    observed: "The scan retained the governing privacy notice and verified its text.",
+    limited: "The governing notice was verified. Some notice coverage is limited.",
+    unconfirmed: "The original governing notice text could not be verified for this scan.",
+  },
+  legalBasis: {
+    ids: ["legal_basis_disclosure_observed"], title: "Legal basis", checks: ["legal_bases", "legitimate_interests"],
+    observed: "The notice links legal bases to described activities.",
+    limited: "Some activities have a stated basis. Other assignments or legitimate interests need review.",
+    unconfirmed: "A legal basis could not be linked to an activity in the saved notice.",
+  },
+  retention: {
+    ids: ["retention_disclosure_observed", "retention_disclosure", "retention_disclosure_present"], title: "Data retention", checks: ["retention"],
+    observed: "The notice ties retention periods or criteria to described activities.",
+    limited: "Some retention periods or criteria are linked to activities. Other wording is unresolved.",
+    unconfirmed: "A retention period or criterion could not be linked to an activity in the saved notice.",
+  },
+  controller: {
+    ids: ["controller_contact_disclosure"], title: "Controller and contact details", checks: ["controller_details"],
+    observed: "The notice identifies the controller and gives contact details.",
+    limited: "Some controller or contact details need clarification.",
+    unconfirmed: "The controller and its contact details could not be confirmed from the saved notice.",
+  },
+  purposes: {
+    ids: ["processing_purposes_disclosure"], title: "Data use purposes", checks: ["processing_purposes"],
+    observed: "The notice ties purposes to described activities.",
+    limited: "Some purposes are linked to activities. Other wording is unresolved.",
+    unconfirmed: "A purpose could not be linked to an activity in the saved notice.",
+  },
+  recipients: {
+    ids: ["recipients_vendor_categories_disclosure"], title: "Recipients and vendor categories", checks: ["recipients"],
+    observed: "The notice names recipients or categories and explains their role.",
+    limited: "The notice names some recipients. Other roles or activities remain unresolved.",
+    unconfirmed: "Recipient roles could not be confirmed from the saved notice.",
+  },
+  rights: {
+    ids: ["data_subject_rights_disclosure"], title: "Privacy rights", checks: ["individual_rights", "consent_withdrawal"],
+    observed: "The notice describes individual rights over personal data.",
+    limited: "Some rights wording was retained. Review the unresolved rights or withdrawal scope.",
+    unconfirmed: "Individual rights could not be confirmed from the saved notice.",
+  },
+  dpo: {
+    ids: ["dpo_contact_point_disclosure"], title: "DPO contact (if applicable)", checks: ["dpo_address"],
+    observed: "The notice identifies a contact for the data protection officer.",
+    limited: "A DPO contact was retained. Review the required address for this scan.",
+    unconfirmed: "A DPO contact could not be confirmed from the saved notice.",
+  },
+  complaint: {
+    ids: ["supervisory_authority_complaint_disclosure"], title: "Complaints to a regulator", checks: ["complaint_right"],
+    observed: "The notice describes the right to complain to a supervisory authority.",
+    limited: "Complaint wording needs further review.",
+    unconfirmed: "The right to complain to a supervisory authority could not be confirmed.",
+  },
+  services: {
+    ids: ["historical_notice_detected_services"], title: "Detected services in the notice", checks: ["detected_services"],
+    observed: "The notice describes processing for the matched observed services.",
+    limited: "Some observed services lack a verified match to processing in the notice.",
+    unconfirmed: "Observed services could not be matched to processing in the saved notice.",
+  },
+  forms: {
+    ids: ["historical_notice_detected_forms"], title: "Detected forms in the notice", checks: ["detected_forms"],
+    observed: "The notice describes processing for the matched observed forms.",
+    limited: "Some observed forms lack a verified match to processing in the notice.",
+    unconfirmed: "Observed forms could not be matched to processing in the saved notice.",
+  },
+} as const satisfies Record<string, Topic>;
+
+export const CHECK_LABELS = {
+  "controller_details": "Controller details",
+  "individual_rights": "Individual rights",
+  "processing_purposes": "Processing purposes",
+  "legal_bases": "Legal bases",
+  "retention": "Retention",
+  "detected_services": "Detected services",
+  "detected_forms": "Detected forms",
+  "dpo_address": "Required DPO address",
+  "recipients": "Recipients",
+  "legitimate_interests": "Legitimate interests",
+  "consent_withdrawal": "Consent withdrawal",
+  "complaint_right": "Complaint right",
+} satisfies Record<CheckId, string>;
+
+export type TopicId = keyof typeof TOPICS;
+type PolicyRow = ShadowEvidenceRow & { noticeTopic?: TopicId; aliases?: string[] };
+const topicIds = Object.keys(TOPICS) as TopicId[];
+
+export function verifiedDocument(evidence: HistoricalPrivacyNoticeReportEvidence, documentId: string) {
+  return evidence.documents.find(document => document.id === documentId && document.textVerified && document.applicable);
+}
+
+function replayRow(topicId: TopicId, evidence: HistoricalPrivacyNoticeReportEvidence, legacyId: string | undefined): PolicyRow {
+  const topic: Topic = TOPICS[topicId];
+  const id = topicId === "source" ? TOPICS.source.ids[0] : legacyId ?? topic.ids[0]!;
+  const governing = verifiedDocument(evidence, evidence.governingDocumentId ?? "");
+  const answers = topic.checks.flatMap(check => evidence.results[check]);
+  let status: ShadowEvidenceRow["status"];
+  let summary: string;
+  if (topicId === "source") {
+    status = governing ? "Observed" : "Not confirmed";
+    summary = governing ? evidence.coverageIssues.length ? topic.limited : topic.observed : topic.unconfirmed;
+  } else {
+    const dpo = topicId === "dpo" && evidence.dpoContacts.some(contact => verifiedDocument(evidence, contact.passage.documentId));
+    const supported = dpo || answers.some(answer => answer.status === "passage_supported" &&
+      answer.passages.some(passage => verifiedDocument(evidence, passage.documentId)));
+    // Customer-specific requirements that were never enabled and activities
+    // without established applicability do not lower a positive disclosure.
+    const unresolved = answers.some(answer => !["passage_supported", "no_applicable_activity_established", "reviewer_input_required"].includes(answer.status));
+    status = supported ? unresolved ? "Limited" : "Observed"
+      : answers.length && answers.every(answer => answer.status === "not_observed_with_sufficient_coverage") ? "Not observed"
+      : "Not confirmed";
+    summary = status === "Observed" ? topic.observed : status === "Limited" ? topic.limited
+      : status === "Not observed" ? "No matching wording was found within the covered notice text."
+      : answers.length && answers.every(answer => answer.status === "artifact_unavailable") ? "" : topic.unconfirmed;
+    if ((topicId === "services" || topicId === "forms") && answers.length &&
+        answers.every(answer => answer.status === "no_applicable_activity_established")) {
+      summary = topicId === "services" ? "No applicable service could be established from the retained inventory."
+        : "No applicable form could be established within the retained capture.";
+    }
+  }
+  return { id, title: topic.title, status, summary, evidenceJson: {}, correctionSteps: [], noticeTopic: topicId,
+    aliases: topic.ids.filter(alias => alias !== id) };
+}
+
+/** The replay owns overlapping display rows. Preserve unmatched canonical rows
+ * and all navigation anchors for older saved reports. */
+export function historicalPrivacyNoticeRows(
+  original: readonly ShadowEvidenceRow[],
+  evidence?: HistoricalPrivacyNoticeReportEvidence | null,
+): PolicyRow[] {
+  if (!evidence) return [...original];
+  const byLegacyId = new Map<string, TopicId>(topicIds.flatMap(topic => TOPICS[topic].ids.map(id => [id, topic] as const)));
+  const seen = new Set<TopicId>(["source"]);
+  const rows = [replayRow("source", evidence, undefined)];
+  for (const row of original) {
+    const topic = byLegacyId.get(row.id);
+    if (!topic) rows.push(row);
+    else if (!seen.has(topic)) {
+      seen.add(topic);
+      rows.push(replayRow(topic, evidence, row.id));
+    }
+  }
+  return [...rows, ...topicIds.filter(topic => !seen.has(topic)).map(topic => replayRow(topic, evidence, undefined))];
+}
+
+export function historicalPrivacyNoticePassageMap(topic: TopicId, evidence: HistoricalPrivacyNoticeReportEvidence) {
+  const checks: readonly CheckId[] = TOPICS[topic].checks;
+  const answers = checks.flatMap(check => evidence.results[check]);
+  const passages = new Map<string, { passage: Passage; supported: Set<string>; related: Set<string> }>();
+  const add = (passage: Passage, subject: string, positive: boolean) => {
+    if (!verifiedDocument(evidence, passage.documentId)) return;
+    const key = `${passage.documentId}:${passage.start}:${passage.end}`;
+    const entry = passages.get(key) ?? { passage, supported: new Set<string>(), related: new Set<string>() };
+    (positive ? entry.supported : entry.related).add(subject);
+    passages.set(key, entry);
+  };
+  for (const answer of answers) for (const passage of answer.passages) {
+    add(passage, answer.subject, answer.status === "passage_supported");
+  }
+  if (topic === "dpo") for (const contact of evidence.dpoContacts) {
+    add(contact.passage, "DPO contact in the notice", true);
+  }
+  return passages;
+}
+
+/** Report evidence keeps the original excerpt and document/offset binding. */
+export function historicalPrivacyNoticeEvidenceRefs(topic: TopicId, evidence: HistoricalPrivacyNoticeReportEvidence) {
+  if (topic === "source") {
+    return [...evidence.documents.flatMap(doc => [
+      `${doc.finalUrl ?? doc.sourceUrl} · ${doc.textVerified ? "Verified text artifact" : "Artifact unavailable"}`,
+      ...(doc.artifact ? [`Artifact: ${doc.artifact.id} · SHA-256 ${doc.artifact.sha256}`] : []),
+      ...(doc.retrievedAt ? [`Retrieved: ${doc.retrievedAt}`] : []),
+      ...(doc.textCoverage === "truncated" ? ["Retained notice text was truncated."] : []),
+    ]), ...evidence.coverageIssues.map(issue => `Coverage limitation: ${issue}`),
+    ...evidence.unresolvedSupplementCandidates.map(candidate => `Linked supplement candidate: ${candidate.url} · ${candidate.status.replaceAll("_", " ")}`)];
+  }
+  const checks: readonly CheckId[] = TOPICS[topic].checks;
+  const refs = new Set<string>();
+  for (const { passage, supported, related } of historicalPrivacyNoticePassageMap(topic, evidence).values()) {
+    const document = verifiedDocument(evidence, passage.documentId)!;
+    const binding = document.artifact?.id ?? document.id;
+    refs.add(`${supported.size ? "Supporting excerpt" : "Related wording"} (${[...supported, ...related].join(", ")}). ${document.finalUrl ?? document.sourceUrl} · ${binding} · UTF-16 offsets ${passage.start}–${passage.end}: ${passage.text}`);
+  }
+  for (const check of checks) for (const answer of evidence.results[check]) {
+    if (answer.status !== "passage_supported") refs.add(`${answer.subject}: ${answer.reason}`);
+    for (const reference of answer.evidenceRefs ?? []) refs.add(reference);
+  }
+  return [...refs];
+}

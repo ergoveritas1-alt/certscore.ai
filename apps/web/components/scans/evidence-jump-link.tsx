@@ -2,6 +2,8 @@
 
 import React, { createContext, useContext, useEffect, type ReactNode } from "react";
 import { REPORT_EVIDENCE_LINK_TARGETS, REPORT_SECTION_LINK_TARGETS } from "@certscore/api-contracts";
+import { isGdprTransparencyReportRowId } from "../../lib/scans/gdpr-transparency-report-contract";
+import { HISTORICAL_POLICY_SOURCE_ANCHOR } from "../../lib/scans/report-evidence-navigation";
 
 const DetailedEvidenceAvailable = createContext(true);
 
@@ -16,6 +18,10 @@ export function useHasDetailedEvidence() {
 export function reportEvidenceIdFromHash(hash: string) {
   let id: string;
   try { id = decodeURIComponent(hash.replace(/^#/, "")); } catch { return null; }
+  if (id === HISTORICAL_POLICY_SOURCE_ANCHOR) return id;
+  const rowPrefix = "evidence-row-";
+  if (id.startsWith(rowPrefix) && (isGdprTransparencyReportRowId(id.slice(rowPrefix.length)) ||
+      id === "evidence-row-privacy-notice-surface")) return id;
   return REPORT_EVIDENCE_LINK_TARGETS.some(target => target.anchor === id)
     || (REPORT_SECTION_LINK_TARGETS as readonly string[]).includes(id) ? id : null;
 }

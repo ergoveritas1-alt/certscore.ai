@@ -15,6 +15,7 @@ import { projectConsentControlReport } from "../../lib/scans/consent-control-rep
 import { pdfChoiceWindows, pdfInventoryRows, pdfTimingEvents, pdfRejectTimingEvents, reportFormInventory } from "./report-pdf-reader";
 import { reportSectionInFocus } from "../../lib/scans/report-framework-scope";
 import { reportStatusLabel } from "../../lib/scans/report-status-presentation";
+import { publicReportPdfBaseUrl } from "./report-pdf-public-safety";
 
 type Layout = { text(value: unknown, size?: number): PdfLine[]; heading(text: string): PdfLine };
 const value = (input: unknown): string => input === null || input === undefined || input === "" ? "Not retained"
@@ -62,6 +63,26 @@ function distribution(rows: string[]) {
 
 export function pdfPolicyEvidenceLines(report: CanonicalReportExport, layout: Layout): PdfLine[] {
   if(!reportSectionInFocus("gdpr-transparency",report.reviewFocus))return [];
+  const retained = report.appendix.retainedPolicy;
+  if (retained) {
+    const sourceRefs = retained.rows.find(row => row.id === "privacy_notice_availability")?.evidenceRefs ?? [];
+    const sources = sourceRefs.flatMap(ref => {
+      const source = ref.match(/^(https?:\/\/\S+) · Verified text artifact$/)?.[1];
+      return source && publicReportPdfBaseUrl(source) ? [source] : [];
+    });
+    const missingSupplements = sourceRefs.filter(ref => ref.startsWith("Linked supplement candidate: ")).length;
+    return [
+      ...layout.text("Retained policy evidence and coverage for the starting-page scan. The JSON workpaper includes full passages.", 9),
+      ...sources.flatMap(source => layout.text(`Retained policy source: ${source}`, 9).map(line => ({ ...line, href: source }))),
+      ...(missingSupplements ? layout.text(`${missingSupplements} linked supplement ${missingSupplements === 1 ? "candidate needs" : "candidates need"} review.`, 9) : []),
+      ...pdfEvidenceTable("policy-disclosures", ["Disclosure", "Status", "Retained evidence"], retained.rows.map(row => {
+        const citation = row.evidenceRefs.find(ref => ref.startsWith("Supporting excerpt (")) ??
+          row.evidenceRefs.find(ref => ref.startsWith("Related wording (")) ??
+          (row.id === "privacy_notice_availability" ? row.evidenceRefs.slice(0, 3).join("\n") : undefined);
+        return [row.title, row.displayStatus, [row.summary, citation && (citation.length > 600 ? `${citation.slice(0, 597)}…` : citation)].filter(Boolean).join("\n")];
+      }), [145, 77, 290]),
+    ];
+  }
   const appendix = report.appendix.gdprTransparency;
   const details = (report.appendix.evidenceDossier?.checklistDetails ?? []).filter(item => item.topic === "policy");
   const isSource = (key: string) => /(?:^|\/ )(?:sourceUrl|policyUrl|selectedPolicySectionUrl|surfaceUrl)$/i.test(key);
@@ -127,7 +148,9 @@ export function appendixEvidenceLines(report: CanonicalReportExport, layout: Lay
   const stats: Record<PdfReportTopic, Array<{ label: string; value: string }>> = {
     consent: [{ label: "CMP checks", value: cmp ? String(cmp.audit.rows.length) : "Unavailable" }, { label: "First-layer choices observed", value: controls ? `${Object.values(controls.controls).filter(state => state === "observed").length} / 3` : "Unavailable" }, { label: "CMP provider", value: cmp?.audit.experience?.provider ?? cmp?.provider ?? "Not retained" }],
     storage: [{ label: "Cookie rows", value: String(runtime.summary.cookieRows) }, { label: "Local / session storage rows", value: String(runtime.summary.storageRows ?? 0) }, { label: "Retained domains", value: String(domainCount(storageRows)) }],
-    policy: report.reviewFocus==="ccpa_cpra"?[{label:"California review areas",value:String(report.californiaScore?.reviewCoverage?.families.length??"Not retained") }]:[{ label: "Disclosure checks", value: String(report.appendix.gdprTransparency.rows.length) }, { label: "Retained policy source URLs", value: String(policySources.size) }, { label: "Retained policy passages", value: String(policyPassages.size) }],
+    policy: report.reviewFocus==="ccpa_cpra"?[{label:"California review areas",value:String(report.californiaScore?.reviewCoverage?.families.length??"Not retained") }]: report.appendix.retainedPolicy
+      ? [{ label: "Disclosure checks", value: String(report.appendix.retainedPolicy.counts.checks) }]
+      : [{ label: "Disclosure checks", value: String(report.appendix.gdprTransparency.rows.length) }, { label: "Retained policy source URLs", value: String(policySources.size) }, { label: "Retained policy passages", value: String(policyPassages.size) }],
     forms: [{ label: "Observed form records", value: String(formInventory.totalForms) }, { label: "Retained fields", value: String(formInventory.totalFields) }, { label: "Destination request records", value: dossier?.formDestinations ? String(dossier.formDestinations.trace.requests.length) : "Not retained" }],
     security: [{ label: "CMS platforms", value: cms ? String(cms.assessment.detections.length) : "Not retained" }, { label: "Plugins", value: cms?.pluginInventory ? String(cms.pluginInventory.detections.length) : "Not retained" }, { label: "Transport security checks", value: String((report.gdprEprivacyReview?.rows ?? []).filter(row => REPORT_TRANSPORT_CHECKS.some(([, id]) => id === row.id)).length) }],
     external: requests ? [{ label: "Identified services", value: String(requests.metric!.overview?.identifiedServices ?? "Unavailable") }, { label: "Request hosts", value: String(requests.distinctHosts) }, { label: "Request events", value: String(requests.metric!.value) }] : [{ label: "Service rows shown", value: String(externalRows.length) }, { label: "Retained domains", value: String(domainCount(externalRows)) }, { label: "Request evidence rows", value: String(runtime.summary.requestEvidenceRows) }],
@@ -135,7 +158,7 @@ export function appendixEvidenceLines(report: CanonicalReportExport, layout: Lay
     accessibility: [{ label: "Failed automated rules", value: value(report.accessibilityAudit?.failedRuleCount) }, { label: "Affected nodes", value: value(report.accessibilityAudit?.affectedNodeCount) }, { label: "Manual checks", value: value(report.accessibilityAudit?.reviewRuleCount) }],
   };
   for (const topic of PDF_REPORT_TOPICS) {
-    const rows = topic.id === "consent" && cmp ? cmp.audit.rows : topic.id === "policy" ? report.appendix.gdprTransparency.rows
+    const rows = topic.id === "consent" && cmp ? cmp.audit.rows : topic.id === "policy" ? report.appendix.retainedPolicy?.rows ?? report.appendix.gdprTransparency.rows
       : (report.gdprEprivacyReview?.rows ?? []).filter(row => pdfTopicForRow(row.id) === topic.id || topic.id === "security" && pdfTopicForRow(row.id) === "tls");
     const counts = evidenceSectionCounts(rows);
     sections[topic.id].push({ text: "Evidence overview", kind: "topicOverview", reservedHeight: counts.checks ? 90 : 65, gapBefore: 8,

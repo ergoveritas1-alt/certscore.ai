@@ -33,7 +33,8 @@ export function pdfSummaryTopics(report: CanonicalReportExport) {
   const runtime = report.appendix.cookieAndTrackerInventory;
   const inventoryUnavailable = runtime.presentationStatus === "insufficient_evidence";
   const rows = report.gdprEprivacyReview?.rows ?? [];
-  const disclosures = reportSectionInFocus("gdpr-transparency",report.reviewFocus)?report.appendix.gdprTransparency.rows:[];
+  const disclosures = reportSectionInFocus("gdpr-transparency",report.reviewFocus)
+    ? report.appendix.retainedPolicy?.rows ?? report.appendix.gdprTransparency.rows : [];
   const disclosureCounts = evidenceSectionCounts(disclosures);
   const californiaFamilies=report.californiaScore?.reviewCoverage?.families??[];
   const forms = report.appendix.dataCollectionSurfaces;
