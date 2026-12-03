@@ -9,7 +9,7 @@ import { pdfNarrativeFindings, scopeCanonicalReportPdf } from "./report-pdf-evid
 import { reportSectionInFocus } from "../../lib/scans/report-framework-scope";
 import { reportStatusLabel } from "../../lib/scans/report-status-presentation";
 import { assertPublicReportPdfContent, publicReportPdfBaseUrl } from "./report-pdf-public-safety";
-import { pdfTestedUrl, pdfRegionLabel, pdfPublicWords, pdfConfidenceLabel, pdfReviewGroups, pdfOtherReviewGroups, pdfReportCounts, pdfInventoryRows, pdfRelatedCookieServices, reportFormInventory } from "./report-pdf-reader";
+import { pdfTestedUrl, pdfScanOrigination, pdfPublicWords, pdfConfidenceLabel, pdfReviewGroups, pdfOtherReviewGroups, pdfReportCounts, pdfInventoryRows, pdfRelatedCookieServices, reportFormInventory } from "./report-pdf-reader";
 import { reportFormPhaseLabel } from "../../lib/scans/report-form-inventory";
 import { reportFormScopeNote } from "./report-form-inventory";
 import { pdfConsentVisualFocus, type PdfVisualFocus } from "./report-pdf-visual";
@@ -1022,7 +1022,7 @@ function executivePage(report: CanonicalReportExport, hasLogo: boolean, headerTh
   text("of 100", cx - 13, cy - 18, 8, false, palette.muted, 40);
   text("SCORE", 408, 775, 8, true, palette.muted, 85);
   lines(model.rating, 408, 757, 85, 10, 2, true, palette.foreground);
-  lines(`Scan origination: ${pdfRegionLabel(report.scan.scanFrom)}`, 408, 722, 154, 8.5, 2, false, palette.muted);
+  lines(pdfScanOrigination(report), 408, 722, 154, 8.5, 2, false, palette.muted);
   commands.push(`0.13 0.16 0.20 RG 1 w 50 716 m 562 716 l S`);
   const metricTop = 701, metricHeight = 64, tileWidth = 122, tileGap = 8;
   model.metrics.forEach((metric, index) => {

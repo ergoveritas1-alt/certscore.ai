@@ -9,6 +9,7 @@ import { maybePublishLocalPrivacyFormAuditReceipt } from "./local-privacy-form-a
 import { boundedPublicationSchemaIssues, ReportPublicationInvariantError, assertReportablePostureScores } from "./report-publication-invariant";
 
 import { createHash } from "node:crypto";
+import { withLocalStartingPageEgress } from "./local-report-egress";
 import { presentRuntimeGraphForRead } from "./runtime-evidence-graph-projection";
 import { externalizeRuntimeGraphForPersistence } from "./runtime-evidence-graph-storage";
 import {
@@ -234,14 +235,14 @@ export async function loadPersistedScanReportProjection(input: {
       { readOnly: true }
     );
     if (!live || live.publication_request_status === "terminal_failure") return null;
-    return presentRuntimeGraphForRead({
+    return presentRuntimeGraphForRead(await withLocalStartingPageEgress({
       ...cached,
       reportPublication: {
         requestStatus: live.publication_request_status,
         snapshotPersisted: true,
         projectionVerified: true,
       },
-    }, process.env);
+    }), process.env);
   }
   const row = await queryOne<PersistedScanReportProjectionRow>(
     `select s.id as scan_id,
@@ -275,7 +276,7 @@ export async function loadPersistedScanReportProjection(input: {
       value: projection,
     });
   }
-  return presentRuntimeGraphForRead(projection, process.env);
+  return presentRuntimeGraphForRead(await withLocalStartingPageEgress(projection), process.env);
 }
 
 /**
@@ -306,7 +307,7 @@ export async function loadAnonymousPersistedScanReportProjection(input: {
     [input.scanId],
     { readOnly: true }
   );
-  return presentRuntimeGraphForRead(row ? projectionFromPersistedRow(row) : null, process.env);
+  return presentRuntimeGraphForRead(await withLocalStartingPageEgress(row ? projectionFromPersistedRow(row) : null), process.env);
 }
 
 export type ScanReportProjectionRow = {

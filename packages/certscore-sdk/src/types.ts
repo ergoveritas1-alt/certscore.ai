@@ -343,6 +343,7 @@ export interface ScanResource extends ScanCreationMetadata {
   resultDisposition?: ScanResultDisposition;
   noGo?: ScanNoGoResult;
   scanFrom?: ScanFrom;
+  scanExecution?: { mode: "local"; egressVerification: "unverified" | "verified_starting_page" };
   createdAt?: string | null;
   startedAt?: string | null;
   completedAt?: string | null;

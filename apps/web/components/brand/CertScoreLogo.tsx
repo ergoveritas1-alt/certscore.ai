@@ -30,7 +30,7 @@ export default function CertScoreLogo({
   theme = "light"
 }: CertScoreLogoProps) {
   const NAVY = theme === "dark" ? "#F5F9FF" : "#0B2E4F";
-  const GREEN = "#79BE34";
+  const GREEN = theme === "dark" ? "#79BE34" : "#508320";
 
   return (
     <Link

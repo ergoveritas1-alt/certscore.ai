@@ -294,6 +294,14 @@ test("renders a multi-section canonical report as a valid bounded PDF", async ()
   assert.match(euText,/EU-only clause/);
   assert.doesNotMatch(caText,/EU-only clause|Transparency checks/);
   assert.match(caText,/86 of 100 SCORE California assessment Scan origination:/);
+  const local = { ...california, scan: { ...california.scan, scanFrom: "eu_ie",
+    execution: { mode: "local", egressVerification: "verified_starting_page" } as const } };
+  assert.match(visiblePdfText(renderCanonicalReportPdf(local).toString("latin1")),
+    /California assessment Ireland egress verified · starting page/);
+  const unverified = { ...local, scan: { ...local.scan,
+    execution: { mode: "local", egressVerification: "unverified" } as const } };
+  assert.match(visiblePdfText(renderCanonicalReportPdf(unverified).toString("latin1")),
+    /California assessment Local capture · egress unverified/);
   const caUnknown={...california,californiaScore:{...california.californiaScore,score:null}};
   assert.match(visiblePdfText(renderCanonicalReportPdf(caUnknown).toString("latin1")),/N\/A of 100 SCORE Unavailable Scan origination:/);
   assert.equal(JSON.stringify(jurisdictional),jurisdictionalBefore);

@@ -303,6 +303,7 @@ export const apiV2ScanResourceSchema = z
     resultDisposition: scanResultDispositionSchema.optional(),
     noGo: scanNoGoResultSchema.optional(),
     scanFrom: apiV2ScanFromSchema.optional(),
+    scanExecution: z.object({ mode: z.literal("local"), egressVerification: z.enum(["unverified", "verified_starting_page"]) }).optional(),
     createdAt: z.string().nullable().optional(),
     startedAt: z.string().nullable().optional(),
     completedAt: z.string().nullable().optional(),

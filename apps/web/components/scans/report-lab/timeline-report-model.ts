@@ -1,3 +1,4 @@
+import { localScanOrigin, reportScanExecution } from "../../../lib/scans/report-scan-execution";
 import { embeddedCookieDisclosureSchema } from "../../../lib/scans/embedded-cookie-disclosure";
 import { formatReportSeconds, formatScanDurationSeconds } from "../../../lib/scans/report-time";
 import { projectActionResourceInventory } from "../../../lib/scans/action-resource-inventory";
@@ -10,7 +11,7 @@ import { readAccessibilityAudit, projectAccessibilityAuditSummary } from "../../
 import { projectScanScoreExplanation } from "../../../lib/api-v2/scan-report-summary";
 import { projectReportFormInventory } from "../../../lib/scans/report-form-inventory";
 import { projectRetainedActionTimeline } from "../../../lib/scans/action-timeline-projection";
-import { readPrivacyAuditEvidence } from "../../../lib/scans/report-review-focus";
+import { reportOriginLabel, readPrivacyAuditEvidence } from "../../../lib/scans/report-review-focus";
 import { FORM_DESTINATION_FINDING_ID, formDestinationProjectionSchema } from "@certscore/contracts";
 import { cmsSecurityProjectionSchema } from "@certscore/contracts";
 import { projectExecutiveRuntimeCards } from "../../../lib/scans/executive-runtime-cards";
@@ -478,6 +479,7 @@ function buildReportIdentity(scanRecord: ScanDetailResponse): ShadowReportData["
   const banner = visualArtifacts.find(artifact => artifact.status === "available" && artifact.key && artifact.bannerCrop);
   const reject = visualArtifacts.find(artifact => artifact.status === "available" && artifact.key && artifact.rejectCrop);
   const prominence = visualArtifacts.find(artifact => artifact.status === "available" && artifact.key && artifact.prominenceCrop);
+  const execution = reportScanExecution(scanRecord.scan);
   return {
     benchmark: scanRecord.domainBenchmark?.industry ?? "Comparable public websites",
     createdAt: formatTimestamp(scanRecord.scan.createdAt),
@@ -488,7 +490,8 @@ function buildReportIdentity(scanRecord: ScanDetailResponse): ShadowReportData["
     host: scanRecord.scan.domainHostname ?? "Public website",
     id: scanRecord.scan.id,
     observedWindow: formatDuration(retainedScanDurationMs(scanRecord) ?? 0),
-    origin: scanRecord.scan.scanFromLabel,
+    origin: execution ? localScanOrigin(execution, reportOriginLabel(scanRecord.scan.scanFromValue) ?? scanRecord.scan.scanFromLabel) : scanRecord.scan.scanFromLabel,
+    execution,
     originCode: scanRecord.scan.scanFromValue || scanRecord.scan.scanFromLabel,
     reportUrl: `/scan/${encodeURIComponent(scanRecord.scan.id)}`,
     url: reportUrl(scanRecord),

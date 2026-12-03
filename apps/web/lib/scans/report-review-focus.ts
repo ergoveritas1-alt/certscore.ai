@@ -12,20 +12,37 @@ export function resolveReportReviewFocus(value: unknown, scanFrom: unknown): Rep
   return value === "gdpr_eprivacy" || value === "ccpa_cpra" ? value
     : normalizedOrigin(scanFrom) === "california" ? "ccpa_cpra" : "gdpr_eprivacy";
 }
-export function reviewFocusMismatchNote(focus: ReportReviewFocus, scanFrom: unknown): string | null {
+export function reportOriginLabel(scanFrom: unknown) {
+  switch (normalizedOrigin(scanFrom)) {
+    case "california": return "California";
+    case "eu_de": return "Germany";
+    case "eu_ie": return "Ireland";
+    default: return null;
+  }
+}
+export function reviewFocusMismatchNote(focus: ReportReviewFocus, scanFrom: unknown, local = false, startingPageOnly = false): string | null {
+  if (local) {
+    const origin = reportOriginLabel(scanFrom);
+    return origin ? `Configured region: ${origin}. Regional egress is unverified for this capture.` : "Regional egress is unverified for this capture.";
+  }
   scanFrom = normalizedOrigin(scanFrom);
   if ((focus === "ccpa_cpra" && scanFrom === "california") ||
       (focus === "gdpr_eprivacy" && (scanFrom === "eu_de" || scanFrom === "eu_ie"))) return null;
-  const origin = scanFrom === "california" ? "California" : scanFrom === "eu_de" ? "Germany" : scanFrom === "eu_ie" ? "Ireland" : "an unverified location";
-  return focus === "ccpa_cpra"
+  const origin = reportOriginLabel(scanFrom) ?? "an unverified location";
+  if (!startingPageOnly) return focus === "ccpa_cpra"
     ? `Scanned from ${origin}; California site behavior should be scanned from California.`
     : `Scanned from ${origin}; EU site behavior should be scanned from the EU.`;
+  const testedScope = `Starting-page egress verified from ${origin}.`;
+  return focus === "ccpa_cpra"
+    ? `${testedScope} A California capture is needed to assess California visitor behavior.`
+    : `${testedScope} An EU capture is needed to assess EU visitor behavior.`;
 }
-export function reviewFocusScopeNote(focus: ReportReviewFocus, scanFrom: unknown) {
+export function reviewFocusScopeNote(focus: ReportReviewFocus, scanFrom: unknown, local = false, startingPageOnly = false) {
+  if (local) return `${reviewFocusMismatchNote(focus, scanFrom, local)} Both review frameworks use the same retained evidence.`;
   scanFrom = normalizedOrigin(scanFrom);
-  const origin = scanFrom === "california" ? "California" : scanFrom === "eu_de" ? "Germany" : scanFrom === "eu_ie" ? "Ireland" : "an unverified origin";
+  const origin = reportOriginLabel(scanFrom) ?? "an unverified origin";
   const mismatch = (focus === "ccpa_cpra" && scanFrom !== "california") || (focus === "gdpr_eprivacy" && !["eu_de", "eu_ie"].includes(String(scanFrom)));
-  return `Observed from ${origin}. ${mismatch ? `${focus === "ccpa_cpra" ? "California" : "EU"} visitor behavior was not tested by this scan. ` : ""}Changing review focus uses the same evidence and does not run another scan.`;
+  return `${startingPageOnly ? "Starting-page egress verified from" : "Observed from"} ${origin}. ${mismatch ? `${focus === "ccpa_cpra" ? "California" : "EU"} visitor behavior was not tested by this scan. ` : ""}Changing review focus uses the same evidence and does not run another scan.`;
 }
 export function reportUrlWithFocus(value: string, focus: ReportReviewFocus) {
   const url = new URL(value, "https://certscore.ai");

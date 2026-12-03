@@ -5083,10 +5083,15 @@ function deriveOptionsSettingsPreferencesControlOutcome(input: GdprEprivacyCover
         "options_settings_preferences_control",
         "Review signal",
         state === "inline_link_first_layer_body"
-          ? "A preferences control was retained as an inline text link outside the confirmed accept/reject action cluster. Granular choices appear available, but the control may be less discoverable within the banner copy; verify that it is prominent, keyboard accessible, clearly labelled, and opens purpose-level choices."
-          : "Preferences control present as an inline text link, not a button, but retained placement evidence did not establish whether it was grouped with the primary consent actions. Verify that the link is prominent, keyboard accessible, clearly labelled, and opens purpose-level choices.",
+          ? "A preferences link was observed outside the confirmed accept/reject action cluster. It may be less discoverable within the banner copy. Check keyboard access and which purpose-level choices the link opens."
+          : "A preferences link was observed inline. Its placement relative to the primary consent actions could not be established. Check its prominence, keyboard access and which purpose-level choices it opens.",
         concernEvidenceRefs,
-        { retainedEvidence }
+        { retainedEvidence: {
+          ...retainedEvidence,
+          missingEvidenceNeeded: [state === "inline_link"
+            ? "Placement relative to the primary consent actions, keyboard access and purpose-level choices."
+            : "Keyboard access and purpose-level choices opened by the observed preferences link."],
+        } }
       );
     }
 

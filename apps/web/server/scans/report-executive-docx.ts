@@ -3,7 +3,7 @@ import { AlignmentType, BorderStyle, HeadingLevel, HeightRule, ImageRun, LineRul
 import type { CanonicalReportExport } from "./report-export";
 import { executiveFindingExcerpt, reportExecutiveSummary } from "./report-executive-summary";
 import { pdfLocalDate } from "./report-pdf-time";
-import { pdfRegionLabel } from "./report-pdf-reader";
+import { pdfScanOrigination } from "./report-pdf-reader";
 import { wrapPdfText } from "./report-pdf-fonts";
 import scoreGlyphs from "./assets/report-score-glyphs.json";
 import { normalizeCompanyLogo } from "../company/logo-image";
@@ -95,7 +95,7 @@ export async function executiveDocxChildren(report: CanonicalReportExport, timeZ
   const workspace = branding.brandName?.trim().slice(0, 64) || "CertScore.ai";
   const framework = `${report.reviewFocusLabel} | ${m.scoreScope}`;
   const date = pdfLocalDate(report.scan.completedAt, timeZone);
-  const origination = `Scan origination: ${pdfRegionLabel(report.scan.scanFrom)}`;
+  const origination = pdfScanOrigination(report);
   // Pages expands auto-height rows even with zero cell margins. Match the PDF's
   // vertical rhythm explicitly, reserving more height when editable text wraps.
   const extraLines = (value: string, width: number, size: number, bold = false) => Math.max(0, wrapPdfText(value, width - 8, size, bold).length - 1);

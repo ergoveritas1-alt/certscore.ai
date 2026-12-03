@@ -213,6 +213,7 @@ jobs:
             apps/web/components/scans/scan-from-select.test.tsx \
             apps/web/server/scans/recent-scan-reuse.test.ts \
             apps/web/server/scans/restricted-scan-options.test.ts \
+            apps/web/server/scans/local-report-egress.test.ts \
             scripts/assert-forward-web-deploy.test.ts \
             scripts/deploy-latency.test.ts \
             scripts/web-deploy-migration-order.test.ts \
@@ -336,6 +337,9 @@ jobs:
 
       - name: Install Chromium for browser release checks
         run: pnpm --filter @certscore/scan-core exec playwright install --with-deps chromium
+
+      - name: Test regional Analytics and Cookie settings
+        run: node --test apps/web/lib/analytics/california-measurement.browser.test.mjs
 
       - name: Test canonical scan no-go reports
         run: pnpm test:scan-no-go
