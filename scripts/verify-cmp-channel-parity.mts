@@ -11,7 +11,11 @@ import { CertScoreClient, reconstructReportEvidencePages } from "../packages/cer
 import { createCertScoreMcpServer } from "../packages/certscore-mcp/src/server.js";
 import { publicCmpAuditSchema, reportEvidencePageSchema } from "../packages/certscore-api-contracts/src/index.js";
 import detailedEvidenceExportModule from "../apps/web/lib/scans/detailed-evidence-report.js";
+import reportFrameworkScopeModule from "../apps/web/lib/scans/report-framework-scope.js";
 const { buildDetailedEvidenceExport } = detailedEvidenceExportModule;
+const { scopeReportPresentation } = reportFrameworkScopeModule;
+const workbookCriterionId = /\b(?:CM|CO|DSE|FORM|WSEC[-_](?:TLS|HDR|TEC|EXP|CKI|EXT))[-_]\d{3}\b/i;
+const assertCustomerPayload = (value: unknown) => assert.doesNotMatch(JSON.stringify(value), workbookCriterionId);
 
 // Offline verification of actual GET routing, HTTP SDK reads and MCP protocol.
 // Only storage, credential validation, throttle and model-loading boundaries are
@@ -22,10 +26,10 @@ async function main() {
   assert.ok(manifestPath && receiptPath, "Usage: tsx --tsconfig <react-jsx-config> scripts/verify-cmp-channel-parity.mts <report-manifest.json> <receipt.json>");
   const repo = fileURLToPath(new URL("../", import.meta.url));
   const require = createRequire(resolve(repo, "package.json"));
-  const manifest: Array<{ name: string; reportPath: string }> = JSON.parse(await readFile(manifestPath, "utf8"));
+  const manifest: Array<{ name: string; reportPath: string; recordPath?: string }> = JSON.parse(await readFile(manifestPath, "utf8"));
   assert.ok(manifest.length);
   const originals = new Map<string, string>();
-  const fixtures = new Map<string, { name: string; originalId: string; report: any; private: boolean }>();
+  const fixtures = new Map<string, { name: string; originalId: string; report: any; record?: any; private: boolean }>();
   const aliasReportIdentity = (report: any, id: string) => {
     const originalId = report.scan.id;
     report.scan.id = id;
@@ -48,15 +52,21 @@ async function main() {
     // Artifact-only local runs use prefixed IDs, which the public route rightly
     // rejects. Alias public wrapper IDs in this transport fixture only. Retain
     // every criterion, source reference, source hash, status, score and finding.
-    const id = randomUUID();
-    aliasReportIdentity(report, id);
-    fixtures.set(id, { name: item.name, originalId, report, private: false });
+    const id = item.recordPath ? originalId : randomUUID();
+    let record;
+    if (item.recordPath) {
+      const recordBytes = await readFile(item.recordPath);
+      originals.set(item.recordPath, createHash("sha256").update(recordBytes).digest("hex"));
+      record = JSON.parse(recordBytes.toString());
+      assert.equal(record.scan.id, originalId);
+    } else aliasReportIdentity(report, id);
+    fixtures.set(id, { name: item.name, originalId, report, record, private: false });
   }
   const workspace = randomUUID(), credential = "local-fixture-workspace-key";
   const first = fixtures.values().next().value!;
   const privateId = randomUUID(), privateReport = structuredClone(first.report);
   aliasReportIdentity(privateReport, privateId);
-  fixtures.set(privateId, { ...first, name: "private-access-fixture", report: privateReport, private: true });
+  fixtures.set(privateId, { ...first, name: "private-access-fixture", report: privateReport, record: undefined, private: true });
   const restores: Array<() => void> = [];
   const stub = (path: string, exports: unknown) => {
     const id = require.resolve(path), previous = require.cache[id];
@@ -65,7 +75,8 @@ async function main() {
   };
   stub("server-only", {});
   const records = new Map([...fixtures].map(([id, value]) => [id, {
-    scan: { id, status: "completed", scanConfigJson: { fullSite: false } }, fixture: value,
+    ...value.record,
+    scan: { ...value.record?.scan, id, status: "completed", scanConfigJson: { ...value.record?.scan?.scanConfigJson, fullSite: false } }, fixture: value,
   }]));
   stub(resolve(repo, "apps/web/server/scans/scan-report-projection.ts"), {
     loadAnonymousPersistedScanReportProjection: async ({ scanId }: { scanId: string }) => {
@@ -121,7 +132,7 @@ async function main() {
     }) as typeof fetch;
     for (const [scanId, fixture] of fixtures) {
       if (fixture.private) continue;
-      const expectedReport = { ...fixture.report, ...buildDetailedEvidenceExport(fixture.report) };
+      const expectedReport = { ...scopeReportPresentation(fixture.report), ...buildDetailedEvidenceExport(fixture.report) };
       for (const section of ["cmp", "consent", undefined] as const) {
         const url = `${baseUrl}/api/v2/scans/${scanId}/report-evidence${section ? `?section=${section}` : ""}`;
         const pages: any[] = []; let cursor: string | undefined;
@@ -129,7 +140,9 @@ async function main() {
           const response = await fetch(url + (cursor ? `${section ? "&" : "?"}cursor=${encodeURIComponent(cursor)}` : ""));
           assert.equal(response.status, 200, fixture.name);
           assert.equal(response.headers.get("x-certscore.ai-route"), "api-v2-report-evidence");
-          const page = reportEvidencePageSchema.parse(await response.json()); pages.push(page);
+          const payload: unknown = await response.json();
+          assertCustomerPayload({ payload, headers: Object.fromEntries(response.headers) });
+          const page = reportEvidencePageSchema.parse(payload); pages.push(page);
           cursor = page.pagination.nextCursor ?? undefined;
           assert.ok(pages.length <= 100);
         } while (cursor);
@@ -138,13 +151,15 @@ async function main() {
         assert.deepEqual(expected.score, fixture.report.score);
         const findingFacts = (findings: any[]) => findings.map(({ id, rank, title, status, summary, criticality, evidenceRefs }) =>
           ({ id, rank, title, status, summary, criticality, evidenceRefs }));
-        assert.deepEqual(findingFacts(expected.findings as any[]), findingFacts(fixture.report.findings));
+        assert.deepEqual(findingFacts(expected.findings as any[]), findingFacts(expectedReport.findings));
         const sectionIds = section === "cmp" ? ["cmp"] : section === "consent" ? ["cmp", "consent"] : null;
         assert.deepEqual(expected.detailedEvidence, JSON.parse(JSON.stringify({ ...expectedReport.detailedEvidence,
           sections: expectedReport.detailedEvidence.sections.filter((item: any) => !sectionIds || sectionIds.includes(item.id)) })));
         assert.equal(expected.cmpAudit!.rows.length, 13);
         const sdk = new CertScoreClient({ baseUrl, apiKey: credential });
-        assert.deepEqual(await sdk.getReportEvidence(scanId, { section, maxPages: 100 }), expected);
+        const sdkResult = await sdk.getReportEvidence(scanId, { section, maxPages: 100 });
+        assertCustomerPayload(sdkResult);
+        assert.deepEqual(sdkResult, expected);
         for (const toolProfile of ["full", "light"] as const) {
           const [ct, st] = InMemoryTransport.createLinkedPair();
           const mcp = createCertScoreMcpServer({ baseUrl, toolProfile, ...(toolProfile === "full" ? { resolveApiKey: () => credential, grantedOAuthScopes: ["scan:read", "mcp"] } : {}) });
@@ -155,6 +170,7 @@ async function main() {
             do {
               const result = await client.callTool({ name: "certscore_get_report_evidence_page", arguments: { scanId, ...(section ? { section } : {}), ...(next ? { cursor: next } : {}) } });
               assert.ok(!result.isError, JSON.stringify(result.content));
+              assertCustomerPayload(result);
               const page = reportEvidencePageSchema.parse(result.structuredContent); received.push(page);
               next = page.pagination.nextCursor ?? undefined;
               const guidance = result._meta?.["ai.certscore/responseGuidance"] as any;
@@ -168,6 +184,7 @@ async function main() {
         const download = await fetch(pages[0].download!.url);
         assert.equal(download.status, 200);
         const downloaded = await download.json();
+        assertCustomerPayload({ downloaded, headers: Object.fromEntries(download.headers) });
         const decoded = reconstructReportEvidencePages([{ ...pages[0], entries: [{ path: "", value: downloaded }], pagination: { offset: 0, returned: 1, total: 1, complete: true, nextCursor: null } }]);
         assert.deepEqual(decoded, expected);
         results.push({ provider: fixture.name, originalScanId: fixture.originalId, transportFixtureId: scanId, section: section ?? "full", criteria: 13,

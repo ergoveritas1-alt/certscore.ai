@@ -13,6 +13,10 @@ function project(schema: z.ZodTypeAny): { ts: string; json: any } {
   if (schema instanceof z.ZodNullable) { const p = project(schema.unwrap()); return { ts: `${p.ts} | null`, json: { anyOf: [p.json, { type: "null" }] } }; }
   if (schema instanceof z.ZodLiteral) return { ts: JSON.stringify(schema.value), json: { const: schema.value, type: typeof schema.value } };
   if (schema instanceof z.ZodEnum) return { ts: schema.options.map((value: string) => JSON.stringify(value)).join(" | "), json: { type: "string", enum: schema.options } };
+  if (schema instanceof z.ZodDiscriminatedUnion) {
+    const options = schema.options.map((option: z.ZodTypeAny) => project(option));
+    return { ts: options.map((option: { ts: string }) => option.ts).join(" | "), json: { oneOf: options.map((option: { json: unknown }) => option.json) } };
+  }
   if (schema instanceof z.ZodBoolean) return { ts: "boolean", json: { type: "boolean" } };
   if (schema instanceof z.ZodNumber) return { ts: "number", json: { type: schema.isInt ? "integer" : "number", ...(schema.minValue !== null ? { minimum: schema.minValue } : {}), ...(schema.maxValue !== null ? { maximum: schema.maxValue } : {}) } };
   if (schema instanceof z.ZodString) return { ts: "string", json: { type: "string", ...Object.fromEntries(schema._def.checks.flatMap(c => c.kind === "max" ? [["maxLength", c.value]] : c.kind === "regex" ? [["pattern", c.regex.source]] : c.kind === "url" ? [["format", "uri"]] : [])) } };

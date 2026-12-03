@@ -2148,6 +2148,132 @@ export const detailedEvidenceOpenApiSchemas = {
                             },
                             "maxItems": 2
                           },
+                          "declarationMatch": {
+                            "oneOf": [
+                              {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": [
+                                  "status",
+                                  "basis",
+                                  "observedDomain",
+                                  "pageUrl",
+                                  "observationRef",
+                                  "visitRelation",
+                                  "declaration"
+                                ],
+                                "properties": {
+                                  "status": {
+                                    "const": "matched",
+                                    "type": "string"
+                                  },
+                                  "basis": {
+                                    "type": "string",
+                                    "enum": [
+                                      "exact_name",
+                                      "wildcard_pattern"
+                                    ]
+                                  },
+                                  "providerBasis": {
+                                    "type": "string",
+                                    "enum": [
+                                      "exact_domain",
+                                      "retained_vendor",
+                                      "canonical_vendor"
+                                    ]
+                                  },
+                                  "observedDomain": {
+                                    "type": "string",
+                                    "maxLength": 255
+                                  },
+                                  "pageUrl": {
+                                    "type": "string",
+                                    "format": "uri",
+                                    "maxLength": 1800
+                                  },
+                                  "observationRef": {
+                                    "type": "string",
+                                    "maxLength": 240
+                                  },
+                                  "visitRelation": {
+                                    "type": "string",
+                                    "enum": [
+                                      "same_document",
+                                      "separate_visits"
+                                    ]
+                                  },
+                                  "declaration": {
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "required": [
+                                      "name",
+                                      "provider",
+                                      "purpose",
+                                      "duration",
+                                      "source",
+                                      "ref"
+                                    ],
+                                    "properties": {
+                                      "name": {
+                                        "type": "string",
+                                        "maxLength": 160
+                                      },
+                                      "provider": {
+                                        "anyOf": [
+                                          {
+                                            "type": "string",
+                                            "maxLength": 240
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "purpose": {
+                                        "type": "string",
+                                        "maxLength": 240
+                                      },
+                                      "duration": {
+                                        "type": "string",
+                                        "maxLength": 240
+                                      },
+                                      "source": {
+                                        "type": "string",
+                                        "enum": [
+                                          "cmp_visible_inventory",
+                                          "cmp_api_inventory",
+                                          "cmp_loaded_inventory"
+                                        ]
+                                      },
+                                      "ref": {
+                                        "type": "string",
+                                        "maxLength": 240
+                                      }
+                                    }
+                                  }
+                                }
+                              },
+                              {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": [
+                                  "status"
+                                ],
+                                "properties": {
+                                  "status": {
+                                    "type": "string",
+                                    "enum": [
+                                      "ambiguous_cookie",
+                                      "ambiguous_declaration",
+                                      "provider_unresolved",
+                                      "scope_unverified",
+                                      "declaration_details_unavailable"
+                                    ]
+                                  }
+                                }
+                              }
+                            ]
+                          },
                           "possibleTemplateMatch": {
                             "type": "object",
                             "additionalProperties": false,
