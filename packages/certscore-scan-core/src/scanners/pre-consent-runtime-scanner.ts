@@ -21,6 +21,8 @@ import { ACCESSIBILITY_AUDIT_BUDGET_MS } from "@certscore/contracts";
 import { EVIDENCE_WORK_POLICY, optionalEvidenceAllowance } from "../evidence-work-budget.js";
 import { readDocumentSiteMetadata as captureDocumentSiteMetadata, captureWordpressFeedVersion } from "../cms-version-capture.js";
 import { retainTechnologyResponse } from "../technology-response-capture.js";
+import { captureDocumentSecurityHeaders } from "../document-security-headers.js";
+import type { DocumentSecurityHeaders } from "@certscore/contracts";
 import { runAccessibilityAudit, unavailableAccessibilityAudit } from "../accessibility-audit.js";
 import type { AccessibilityAuditObservation } from "@certscore/contracts";
 import { installBorlabsDeferredDialogReveal, revealBorlabsDeferredDialog } from "../borlabs-passive-dialog-reveal.js";
@@ -200,7 +202,7 @@ type BrowserDocumentIdentityState = {
   routeRevision?: number;
   committedUrl?: string;
   sameDocumentUrl?: string;
-  mainResponse?: { url: string; status: number; documentToken: string };
+  mainResponse?: { url: string; status: number; documentToken: string; securityHeaders: DocumentSecurityHeaders };
 };
 const browserDocumentIdentityByPage = new WeakMap<Page, BrowserDocumentIdentity>();
 
@@ -13256,13 +13258,18 @@ async function installCdpNetworkMetadataCapture(
   });
   if (stores.trackRuntimeDocument && mainFrameId) {
     session.on("Network.responseReceived", (event: {
-      frameId?: string; loaderId?: string; type?: string; response?: { url?: string; status?: number };
+      frameId?: string; loaderId?: string; type?: string; hasExtraInfo?: boolean;
+      response?: { url?: string; status?: number; headers?: unknown; securityState?: string; fromServiceWorker?: boolean;
+        fromDiskCache?: boolean; fromPrefetchCache?: boolean };
     }) => {
-      const { url, status } = event.response ?? {};
+      const { url, status, headers, securityState, fromServiceWorker, fromDiskCache, fromPrefetchCache } = event.response ?? {};
       if (event.frameId !== mainFrameId || event.type !== "Document" || !event.loaderId ||
           event.loaderId.length > 160 || !url || url.length > 2048 ||
           typeof status !== "number" || !Number.isInteger(status) || status < 100 || status > 599) return;
-      stores.documentIdentityState.mainResponse = { url, status, documentToken: event.loaderId };
+      const networkDocument = status >= 200 && status < 300 && event.hasExtraInfo === true &&
+        !fromServiceWorker && !fromDiskCache && !fromPrefetchCache;
+      stores.documentIdentityState.mainResponse = { url, status, documentToken: event.loaderId,
+        securityHeaders: captureDocumentSecurityHeaders(headers, { url, eligible: networkDocument, securityState }) };
     });
   }
   session.on("Network.requestWillBeSent", (raw: unknown) => {
@@ -13299,7 +13306,7 @@ function boundRuntimeDocumentResponse(state: BrowserDocumentIdentityState, bindi
       state.sameDocumentUrl === current.href ? "same_document" : undefined;
     if (!route) return;
     return { origin: observed.origin, requestUrlSha256: createHash("sha256").update(observed.href).digest("hex"),
-      status: response.status, documentToken: response.documentToken, route };
+      status: response.status, documentToken: response.documentToken, route, securityHeaders: response.securityHeaders };
   } catch { return; }
 }
 

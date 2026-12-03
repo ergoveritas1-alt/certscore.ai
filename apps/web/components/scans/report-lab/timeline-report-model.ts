@@ -58,6 +58,7 @@ import type {
 import { buildAssessmentHighlightsPresentation } from "../../../lib/scans/assessment-highlights";
 import { HIDDEN_DETAILED_EVIDENCE_ROW_IDS } from "../../../lib/scans/report-evidence-navigation";
 import { buildGpcResponseReportProjection, projectGpcTimeline } from "./gpc-report-projection";
+import { documentHstsEvidenceRow } from "../../../lib/scans/document-hsts-evidence";
 
 function record(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" && !Array.isArray(value)
@@ -801,6 +802,7 @@ export function buildTimelineReportModel(scanRecord: ScanDetailResponse, reviewe
     trackingExternalRows: evidenceRows.filter((row) => CHECKLIST_GROUPS.tracking.has(row.id)),
     trackerVendors: [...vendorSurface.resolvedVendorNames, ...vendorSurface.unresolvedVendorHosts],
     transportRows: evidenceRows.filter((row) => CHECKLIST_GROUPS.transport.has(row.id)),
+    hstsEvidenceRow: documentHstsEvidenceRow(runtimeArtifacts?.documentHstsEvidence, scanRecord.scan.id),
     verdict,
   };
 }

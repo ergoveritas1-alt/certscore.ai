@@ -258,6 +258,7 @@ export type ShadowReportData = {
   preConsentRuntimeRows: ShadowEvidenceRow[];
   gdprTransparencyRows: ShadowEvidenceRow[];
   transportRows: ShadowEvidenceRow[];
+  hstsEvidenceRow?: ShadowEvidenceRow;
   trackerVendors: string[];
   inventory: Array<{
     category: string;
