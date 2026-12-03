@@ -21,12 +21,13 @@ test("document exports require accounts and retain workspace branding gates", as
     options: `import {state} from 'test-state'; export async function readFullSiteOptions(){return {allowed:state.fullSite};}`,
     fullSite: `import {state} from 'test-state'; export async function loadFullSiteExport(){return {scope:'full-site',summary:{state:{status:state.crawlStatus}}};}`,
     gpcInventory: `export async function loadGpcResourceInventory(){return null;}`,
+    historicalNotice: `export async function localHistoricalNoticeDocumentSection(){return undefined;}`,
     workpaper: `export function buildTrackingWorkpaper(report){return report;} export function renderTrackingWorkpaperCsv(){return '';}`,
   };
   const output = await build({ stdin: { contents: `export {GET} from ${JSON.stringify(route)}; export {state} from 'test-state';`, resolveDir: process.cwd() },
     bundle: true, write: false, format: "esm", platform: "node", plugins: [{ name: "branding-isolation", setup(api) {
       const entries: Record<string, string> = { "next/server": "next", "test-state": "state", "../auth": "auth" };
-      const suffixes: Record<string, string> = { "/gpc-resource-inventory": "gpcInventory", "/server/auth": "auth", "/platform-admin": "admin", "/scan-status-projection": "status", "/scan-report-projection": "projection", "/report-export": "export", "/report-export-pdf": "pdf", "/report-export-docx": "docx", "/report-branding": "branding", "/visual-evidence": "visual", "/visual-evidence-object": "object", "/full-site-options": "options", "/full-site-report": "fullSite", "/tracking-workpaper": "workpaper" };
+      const suffixes: Record<string, string> = { "/gpc-resource-inventory": "gpcInventory", "/server/auth": "auth", "/platform-admin": "admin", "/scan-status-projection": "status", "/scan-report-projection": "projection", "/report-export": "export", "/report-export-pdf": "pdf", "/report-export-docx": "docx", "/report-branding": "branding", "/visual-evidence": "visual", "/visual-evidence-object": "object", "/full-site-options": "options", "/full-site-report": "fullSite", "/tracking-workpaper": "workpaper", "/local-historical-notice-report": "historicalNotice" };
       api.onResolve({ filter: /.*/ }, args => {
         const key = entries[args.path] ?? Object.entries(suffixes).find(([suffix]) => args.path.endsWith(suffix))?.[1];
         return key ? { path: key, namespace: "mock" } : undefined;
@@ -35,7 +36,10 @@ test("document exports require accounts and retain workspace branding gates", as
     } }] });
   const { GET, state } = await import(`data:text/javascript;base64,${Buffer.from(output.outputFiles[0]!.text).toString("base64")}`);
   const params = Promise.resolve({ scanId: "00000000-0000-0000-0000-000000000001" });
-  const request = (query = "format=pdf&branding=workspace") => GET({ nextUrl: new URL(`https://certscore.ai/api/scans/id/report-export?${query}`) }, { params });
+  const request = (query = "format=pdf&branding=workspace") => GET({
+    nextUrl: new URL(`https://certscore.ai/api/scans/id/report-export?${query}`),
+    headers: new Headers({ host: "certscore.ai" }),
+  }, { params });
   state.signedIn = false;
   assert.equal((await request()).status, 401);
   assert.equal(state.loaded.length, 0);
