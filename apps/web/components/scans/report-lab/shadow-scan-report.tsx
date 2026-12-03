@@ -7,6 +7,7 @@ import { signalSnapshotValueClass } from "../signal-snapshot-styles";
 import { GpcProductEvidence } from "../gpc-product-evidence";
 import { GpcVisitInventory } from "./gpc-visit-inventory";
 import { GdprEprivacyCoverageSummary, GdprEprivacyReview } from "../gdpr-eprivacy-review";
+import { HistoricalPrivacyNoticeEvidence } from "../historical-privacy-notice-evidence";
 import { GPC_CUSTOMER_RESULTS_ENABLED } from "../../../lib/scans/gpc-customer-policy";
 import { EVIDENCE_SECTION_TITLES } from "../../../lib/scans/detailed-evidence-presentation";
 import { AssessmentHighlightsText } from "../assessment-highlights-text";
@@ -1584,6 +1585,8 @@ export function EvidenceDirectory({ report, compact = false, additionalEvidence,
   const sameSiteMeasurement = report.adTechDetails?.filter(row => row.kind === "same_site_measurement");
   const inventoryLink = hasResourceInventory ? <EvidenceJumpLink targetId="report-resource-inventory">View Services &amp; Resources</EvidenceJumpLink> : null;
   const policyUrls = report.verifiedPolicyDocumentUrls ?? [...new Set(policyRows.flatMap(row => row.policyEvidence?.sourceUrl ? [row.policyEvidence.sourceUrl] : []))];
+  const historicalNotice = focus === "gdpr_eprivacy" && report.historicalPrivacyNotice?.scanId === report.scan.id
+    ? report.historicalPrivacyNotice : null;
   const policyEvidence = policyRows.length ? (
     <div className="mt-3 divide-y divide-zinc-200 border-t border-zinc-200">
       {policyRows.map((row) => (
@@ -1653,7 +1656,10 @@ export function EvidenceDirectory({ report, compact = false, additionalEvidence,
                   homepage={Boolean(report.fullSite)} gpcAvailable={Boolean(report.gpcResponse)}
                   coverage={report.californiaScore?.reviewCoverage} rightsAssessment={rightsAssessment}
                   collectionNoticeAssessment={report.californiaScore?.collectionNoticeAssessment} saleSharingAssessment={report.californiaScore?.saleSharingAssessment} />
-              </> : <GdprEprivacyReview rows={policyRows} policyUrls={policyUrls}>{policyEvidence}</GdprEprivacyReview>}
+              </> : <GdprEprivacyReview rows={policyRows} policyUrls={policyUrls}>
+                {historicalNotice ? <HistoricalPrivacyNoticeEvidence evidence={historicalNotice} /> : null}
+                {policyEvidence}
+              </GdprEprivacyReview>}
             </details>
 
             {report.accessibilityAudit ? <AccessibilityEvidence audit={report.accessibilityAudit} observation={report.accessibilityEvidence} /> : null}
