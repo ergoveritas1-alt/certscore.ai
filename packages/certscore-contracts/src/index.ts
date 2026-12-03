@@ -8,6 +8,9 @@ export * from "./consent-capture-diagnostic";
 export * from "./gpc-navigation-recovery";
 export * from "./gpc-guidance";
 import { runtimeEvidenceClockSchema, resolveRuntimeEvidenceClock } from "./runtime-evidence-clock";
+import { documentSecurityHeadersSchema } from "./document-security-headers";
+import { boundRuntimeDocumentStatus } from "./usable-runtime-visit";
+export * from "./document-security-headers";
 export * from "./runtime-evidence-clock";
 import {domOptOutSearchSchema} from "./scoped-opt-out-search";
 import {consentFooterOptOutObservationSchema} from "./consent-footer-opt-out";
@@ -2005,6 +2008,7 @@ export const domSnapshotArtifactSchema = z.object({
       status: z.number().int().min(100).max(599),
       documentToken: z.string().min(1).max(160),
       route: z.enum(["committed", "same_document"]),
+      securityHeaders: documentSecurityHeadersSchema.optional(),
     }).strict().optional(),
   }).strict().optional(),
   optOutLabel: domOptOutLabelSchema.optional(),
@@ -2020,6 +2024,17 @@ export const domSnapshotArtifactSchema = z.object({
   textExcerpt: z.string().optional(),
   pagePhase: pagePhaseSchema,
   consentStateAtTime: consentStateSchema,
+}).superRefine((snapshot, context) => {
+  const response = snapshot.runtimeDocumentCapture?.response;
+  if (!response?.securityHeaders) return;
+  if (boundRuntimeDocumentStatus(snapshot) === undefined) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ["runtimeDocumentCapture", "response", "securityHeaders"],
+      message: "Document response headers require the snapshot's committed Chromium loader." });
+  }
+  if (response.securityHeaders.status === "captured" && (response.status < 200 || response.status >= 300)) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ["runtimeDocumentCapture", "response", "securityHeaders"],
+      message: "Captured document response headers require a successful document response." });
+  }
 });
 
 export const policyCookieDisclosureObservationSchema = z.object({

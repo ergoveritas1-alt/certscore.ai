@@ -1572,6 +1572,7 @@ export function EvidenceDirectory({ report, compact = false, additionalEvidence,
   ].filter(([, value]) => value && !/^(unknown|not identified|not captured|not determined)$/i.test(value.trim()));
   const { cookieRows, policyRows, consentRows, consentLinks, cmpLinks, historicalNotice } = detailedEvidenceLayout(report);
   const trackingRows = [...report.trackingExternalRows, ...report.preConsentRuntimeRows];
+  const connectionRows = report.hstsEvidenceRow ? [...report.transportRows, report.hstsEvidenceRow] : report.transportRows;
   const controlCount = Object.values(report.controls).filter(status => status === "Observed").length;
   const privacy = focus === "ccpa_cpra" ? californiaPrivacyEvidence(report.privacyAuditEvidence, report.scan.id) : null;
   const verifiedPrivacyControls = privacy?.evidence?.controls ?? [];
@@ -1674,8 +1675,8 @@ export function EvidenceDirectory({ report, compact = false, additionalEvidence,
               </dl> : <EvidenceCoverageNote>Page details are unavailable for this visit.</EvidenceCoverageNote>}
             </details> : null}
             <details className="group/transport border-b border-r border-zinc-200 p-5">
-              <EvidenceSectionHeader title={EVIDENCE_SECTION_TITLES.transport} recap={evidenceSectionRecap(report.transportRows)} badge={<EvidenceHeaderStatus rows={report.transportRows} />} />
-              {report.transportRows.length ? <EvidenceIndexRows rows={report.transportRows} /> : <EvidenceCoverageNote>Connection security checks are unavailable for this visit.</EvidenceCoverageNote>}
+              <EvidenceSectionHeader title={EVIDENCE_SECTION_TITLES.transport} recap={evidenceSectionRecap(connectionRows)} badge={<EvidenceHeaderStatus rows={connectionRows} />} />
+              {connectionRows.length ? <EvidenceIndexRows rows={connectionRows} /> : <EvidenceCoverageNote>Connection security checks are unavailable for this visit.</EvidenceCoverageNote>}
             </details>
             {!compact && report.metrics.forms > 0 ? (
               <details className="group/collection border-b border-r border-zinc-200 p-5">

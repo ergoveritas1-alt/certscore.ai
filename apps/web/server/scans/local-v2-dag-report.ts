@@ -31,6 +31,7 @@ import { projectFormDestinations } from "./form-destination-projection";
 import { assessCmsSecurityProjection } from "./cms-security-projection";
 import { projectSiteIntegrity } from "./site-integrity-projection";
 import { projectCaliforniaTransport } from "./california-transport-projection";
+import { projectDocumentHstsEvidence } from "../../lib/scans/document-hsts-evidence";
 import { projectOriginBoundBrowserStorage } from "./pre-consent-browser-storage-projection";
 import { retainedCookieInventoryIdentity } from "../../lib/scans/retained-cookie-inventory-identity";
 import { projectRetainedCookieRetention } from "../../lib/scans/retained-cookie-retention-evidence";
@@ -6957,6 +6958,8 @@ export function buildMaterializedLocalV2Detail(
     siteIntegrity: runtimeEvidenceReportable ? projectSiteIntegrity(bundle, options.policyTextEvidenceContext?.sourceBundle, canonicalDocumentUrl) : null,
     californiaTransportSecurity: runtimeEvidenceReportable && bundle.scanId === scanRecord.scan.id
       ? projectCaliforniaTransport(bundle, options.policyTextEvidenceContext?.sourceBundle, canonicalDocumentUrl) : null,
+    documentHstsEvidence: runtimeEvidenceReportable && bundle.scanId === scanRecord.scan.id
+      ? projectDocumentHstsEvidence(bundle, options.policyTextEvidenceContext?.sourceBundle, canonicalDocumentUrl) : null,
     formDestinations: runtimeEvidenceReportable ? projectFormDestinations(bundle, options.policyTextEvidenceContext?.sourceBundle) : null,
     cmsSecurity: cms?.projection ?? null,
     cmsProjectionDiagnostic: diagnosticSourceHash && !localV2NoGo && cmsDiagnostic ? [diagnosticSourceHash, cmsDiagnostic] : null,
