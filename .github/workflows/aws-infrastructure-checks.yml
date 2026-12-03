@@ -5,6 +5,7 @@ on:
     paths:
       - ".github/workflows/aws-infrastructure-checks.yml"
       - ".github/workflows/mcp-aws-ecs-deploy.yml"
+      - "apps/validation-worker/tsconfig.json"
       - "apps/validation-worker/scripts/check-validation-env.ts"
       - "apps/validation-worker/scripts/check-validation-runtime.ts"
       - "infra/aws/**"
