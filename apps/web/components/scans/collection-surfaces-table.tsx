@@ -1,4 +1,5 @@
 "use client";
+import { formNoticePlacement, formRequiredIndicator, formRequiredInstruction, formUploadDetails } from "../../lib/scans/form-review-details";
 import { formSnapshotExplanation } from "../../lib/scans/form-snapshot-status";
 import { CopyJsonButton } from "./copy-json-button";
 
@@ -82,6 +83,7 @@ export function FormPrivacyDisclosure({ form, open = false }: { form: Form; open
       {disclosure?.excerpts.length ? disclosure.excerpts.map((excerpt, index) => <div key={index}>
         <blockquote className="border-l-2 border-sky-200 pl-3 text-zinc-800">{excerpt.text}</blockquote>
         <p className="mt-2 text-zinc-500">{excerpt.association === "inside_form" ? "Within this form" : excerpt.association === "described_by" ? "Explicitly linked to this form" : "Beside this form"}</p>
+        <p className="mt-1">{formNoticePlacement(excerpt)}</p>
         {excerpt.links.map((link, i) => pageHref(link.url) ? <a key={i} href={pageHref(link.url)} target="_blank" rel="noopener noreferrer" className="mr-3 mt-2 inline-block text-sky-700 underline">{link.label}</a> : null)}
       </div>) : <p>No disclosure text captured.</p>}
       {disclosure?.truncated ? <p>Partial excerpt</p> : null}
@@ -164,6 +166,7 @@ export function CollectionSurfacesTable({ rows, loading = false, scanning = fals
             <tbody>
               {sortedRows.map((row) => {
                 const { form } = row;
+                const requiredInstruction = formRequiredInstruction(form);
                 const samePageRows = rows.filter(item => item.form.pageUrl === form.pageUrl);
                 const occurrence = samePageRows.findIndex(item => item.id === row.id) + 1;
                 const open = expanded.has(row.id);
@@ -188,15 +191,16 @@ export function CollectionSurfacesTable({ rows, loading = false, scanning = fals
                     <h3 className="mb-2 font-semibold">{title}</h3>
                     {row.capturePhase === "after_accept_click" ? <p className="my-2 max-w-xl text-xs text-zinc-500">Observed after the Accept click. This does not establish consent registration.{row.captureLimited ? " Capture was limited; other fields or forms may be missing." : ""}</p> : null}
                     <p className="mb-3 text-xs text-zinc-600">{form.method.toUpperCase()} · Checkboxes / toggles: {controlsSummary(form.fields)}{form.fields.some(field => field.review?.preselectedMarketing) ? " · Preselected marketing opt-in — review" : ""}</p>
+                    {requiredInstruction ? <p className="mb-3 text-xs text-zinc-700">{requiredInstruction}</p> : null}
                     <FormPrivacyDisclosure form={form} open={disclosureOpen === row.id} />
                     {form.fields.length ? <table className="w-full text-left text-xs">
                       <caption className="sr-only">Fields in {title}</caption>
                       <thead><tr>{["Field", "Input type", "Data type", "Required", "Selection", "State"].map(h => <th key={h} scope="col" className="whitespace-nowrap border-b border-slate-200 px-2 py-2 font-medium">{h}</th>)}</tr></thead>
                       <tbody>{fieldsInPageOrder(form.fields).map(field => <tr key={field.fieldRef} className="border-b border-slate-100">
-                        <th scope="row" className="max-w-56 px-2 py-2 font-medium"><span className="block line-clamp-2 max-h-8 overflow-hidden leading-4" title={field.label ?? field.fieldRef}>{field.label ?? "Unlabelled field"}</span></th>
+                        <th scope="row" className="max-w-56 px-2 py-2 font-medium"><span className="block line-clamp-2 max-h-8 overflow-hidden leading-4" title={field.label ?? field.fieldRef}>{field.label ?? "Unlabelled field"}</span>{formUploadDetails(field).map(detail => <span className="mt-1 block font-normal text-zinc-600" key={detail}>{detail}</span>)}</th>
                         <td className="whitespace-nowrap px-2 py-2">{field.controlKind ?? field.inputType}</td>
                         <td className="px-2 py-2"><FieldReview field={field}/></td>
-                        <td className="whitespace-nowrap px-2 py-2">{field.required ? "Yes" : "No"}</td>
+                        <td className="whitespace-nowrap px-2 py-2">{field.required ? "Yes" : "No"}{formRequiredIndicator(field) ? <span className="mt-1 block whitespace-normal text-zinc-600">{formRequiredIndicator(field)}</span> : null}</td>
                         <td className="whitespace-nowrap px-2 py-2"><ControlState field={field}/></td>
                         <td className="px-2 py-2"><span className="block line-clamp-2 max-h-8 overflow-hidden leading-4">{[field.disabled ? "Disabled" : "", field.readOnly ? "Read only" : ""].filter(Boolean).join(", ") || "Enabled"}</span></td>
                       </tr>)}</tbody>

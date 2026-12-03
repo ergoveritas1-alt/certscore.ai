@@ -1,3 +1,4 @@
+import { withFormReviewCapture } from "./form-review-capture.js";
 import { createHash, randomUUID } from "node:crypto";
 import type { Frame, Page } from "playwright";
 import { KNOWN_CMP_REGISTRY } from "@website-signal-risk-scanner/shared";
@@ -77,7 +78,7 @@ export function startPostAcceptFormCapture(input: {
       if (frame.isDetached() || epoch !== (epochs.get(frame) ?? 0) || page.frames()[index] !== frame) {
         sampleReasons.add("frame_unavailable"); return;
       }
-      const snapshot = await frame.evaluate(({ hints, cmpSelectors }) => {
+      const snapshot = await frame.evaluate(withFormReviewCapture(({ hints, cmpSelectors }, createReview) => {
         // tsx/esbuild name preservation otherwise references a helper outside the serialized callback.
         const globalWithNameHelper = globalThis as typeof globalThis & { __name?: <T>(target: T) => T };
         globalWithNameHelper.__name ??= function(target) { return target; };
@@ -109,6 +110,8 @@ export function startPostAcceptFormCapture(input: {
           }
           return parts.join(' ').replace(/\s+/g, ' ').trim().slice(0, 500).replace(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi, '[email redacted]');
         };
+        const excluded = (node: Element) => cmpSelectors.some(selector => node.closest(selector));
+        const formReview = createReview(excluded);
         const groups = new Map<Element, number>();
         const candidates = document.querySelectorAll('input, textarea, select');
         let truncated = candidates.length > 40;
@@ -116,7 +119,7 @@ export function startPostAcceptFormCapture(input: {
         for (let i = 0; i < Math.min(candidates.length, 40); i++) {
           if (performance.now() >= stopAt) { truncated = true; break; }
           const node = candidates[i] as HTMLInputElement;
-          if (['hidden', 'submit', 'button', 'reset', 'image'].includes(node.type) || !visible(node) || cmpSelectors.some(selector => node.closest(selector))) continue;
+          if (['hidden', 'submit', 'button', 'reset', 'image'].includes(node.type) || !visible(node) || excluded(node)) continue;
           const group = node.form ?? node.closest('form, [role="form"]');
           if (!group) { truncated = true; continue; }
           if (!groups.has(group)) groups.set(group, groups.size);
@@ -125,7 +128,7 @@ export function startPostAcceptFormCapture(input: {
           const labelledBy = (node.getAttribute('aria-labelledby') ?? '').split(/\s+/).slice(0, 4)
             .map(id => id ? document.getElementById(id) : null).filter((element): element is HTMLElement => element !== null).map(text).join(' ');
           const label = (labelledBy || node.getAttribute('aria-label') || Array.from(node.labels ?? []).map(text).join(' ') || node.getAttribute('placeholder') || node.getAttribute('name') || '').slice(0, 120);
-          const notices: { text: string; association: "inside_form" | "adjacent_notice" | "described_by"; links: { label: string; url: string }[] }[] = [];
+          const notices: NonNullable<CollectionSurfaceCaptureRow["privacyDisclosure"]>["excerpts"] = [];
           if (!rows.some(row => row.groupKey === String(groupIndex))) {
             const blocks = Array.from(group.querySelectorAll('p, label, small, [role="note"]')).slice(0, 12).map(node => ({ node, association: 'inside_form' as 'inside_form' | 'adjacent_notice' | 'described_by' }));
             for (const id of (group.getAttribute('aria-describedby') ?? '').split(/\s+/).slice(0, 2)) { const node = document.getElementById(id); if (node) blocks.push({node, association:'described_by'}); }
@@ -156,7 +159,8 @@ export function startPostAcceptFormCapture(input: {
                 const label = (a.textContent ?? '').trim().slice(0, 100), url = safeUrl(a.getAttribute('href') ?? '');
                 return url && label && hints.some(hint => label.toLowerCase().includes(hint)) ? [{label,url}] : [];
               });
-              notices.push({text:value, association:block.association, links}); break;
+              const submitDomPosition = formReview.noticePosition(group, block.node, stopAt);
+              notices.push({text:value, association:block.association, links, ...(submitDomPosition ? { submitDomPosition } : {})}); break;
             }
           }
           const kind = ['checkbox', 'radio'].includes(node.type) ? node.type as 'checkbox' | 'radio' : undefined;
@@ -166,13 +170,14 @@ export function startPostAcceptFormCapture(input: {
             title: (group.getAttribute('aria-label') ?? group.querySelector('legend, h1, h2, h3')?.textContent ?? '').trim().slice(0,120) || undefined,
             method: group.getAttribute('method') ?? (group.tagName === 'FORM' ? 'get' : undefined), actionHostname,
             elementType: node.tagName.toLowerCase() as 'input' | 'textarea' | 'select', inputType: node.type || node.tagName.toLowerCase(), label: label || undefined,
-            required: node.required, disabled: node.disabled, readOnly: node.readOnly === true, domOrder: i,
+            required: node.required || node.getAttribute("aria-required") === "true", disabled: node.disabled, readOnly: node.readOnly === true, domOrder: i,
             ...(kind ? {controlKind:kind, checkedState: node.checked ? 'checked' as const : 'unchecked' as const} : {}),
             ...(notices.length ? {privacyDisclosure:{version:1 as const, excerpts:notices, truncated: true}} : {}),
+            ...formReview.field(node, group, stopAt),
           });
         }
         return { pageUrl, documentToken, documentReadyState: document.readyState, rows, candidateScanTruncated: truncated || visibilityLimited, inspectedFieldCandidateCount: Math.min(candidates.length,40) };
-      }, { hints, cmpSelectors: KNOWN_CMP_REGISTRY.flatMap(cmp => cmp.formExclusionSelectors ?? cmp.domSelectors ?? []) });
+      }), { hints, cmpSelectors: KNOWN_CMP_REGISTRY.flatMap(cmp => cmp.formExclusionSelectors ?? cmp.domSelectors ?? []) });
       if (!active()) return;
       if (!snapshot || frame.isDetached() || epoch !== (epochs.get(frame) ?? 0) || page.frames()[index] !== frame) { sampleReasons.add("frame_unavailable"); return; }
       const capturedAtMs = Date.now() - input.parentScanStartedAtMs;

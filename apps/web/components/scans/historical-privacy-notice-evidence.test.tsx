@@ -22,19 +22,19 @@ const evidence: HistoricalPrivacyNoticeReportEvidence = {
   documents: [{ id: documentId, applicable: true, artifact, textVerified: true, textCoverage: "truncated", language: "en",
     sourceUrl: "https://fixture.test/privacy", finalUrl: "https://fixture.test/privacy", retrievedAt: "2026-10-06T06:39:01.677Z" }],
   results: {
-    "DSE-002": [{ ...unavailable, passages: [] }],
-    "DSE-003": [{ ...unavailable, passages: [] }],
-    "DSE-004": [{ ...unavailable, passages: [] }],
-    "DSE-005": [{ ...unavailable, passages: [] }],
-    "DSE-006": [{ ...unavailable, passages: [] }],
-    "DSE-008": [{ subject: "Example service", status: "ambiguous_association", reason: "The vendor is named without a processing description.",
+    "controller_details": [{ ...unavailable, passages: [] }],
+    "individual_rights": [{ ...unavailable, passages: [] }],
+    "processing_purposes": [{ ...unavailable, passages: [] }],
+    "legal_bases": [{ ...unavailable, passages: [] }],
+    "retention": [{ ...unavailable, passages: [] }],
+    "detected_services": [{ subject: "Example service", status: "ambiguous_association", reason: "The vendor is named without a processing description.",
       passages: [], evidenceRefs: ["networkEvent:net_1"] }],
-    "DSE-009": [{ ...unavailable, passages: [] }],
-    "DSE-013": [{ ...unavailable, passages: [] }],
-    "DSE-014": [{ ...unavailable, passages: [] }],
-    "DSE-015": [{ ...unavailable, passages: [] }],
-    "DSE-016": [{ ...unavailable, passages: [] }],
-    "DSE-017": [{ subject: "Complaint right", status: "passage_supported", reason: "The notice names the supervisory authority.",
+    "detected_forms": [{ ...unavailable, passages: [] }],
+    "dpo_address": [{ ...unavailable, passages: [] }],
+    "recipients": [{ ...unavailable, passages: [] }],
+    "legitimate_interests": [{ ...unavailable, passages: [] }],
+    "consent_withdrawal": [{ ...unavailable, passages: [] }],
+    "complaint_right": [{ subject: "Complaint right", status: "passage_supported", reason: "The notice names the supervisory authority.",
       passages: [{ documentId, start: 28, end: 92, text: "You may complain to a supervisory authority.", section: "Your rights" }] }],
   },
   serviceComparisonScope: "Starting-page baseline requests only.",
@@ -51,6 +51,7 @@ const report = {
 
 test("the existing policy details use one set of report rows backed by retained evidence", () => {
   const html = renderToStaticMarkup(<EvidenceDirectory report={report} />);
+  assert.doesNotMatch(html + JSON.stringify(evidence), /\b(?:FORM|DSE|CM|CO|WSEC-HDR)-\d+\b/);
   assert.match(html, /Policies &amp; disclosures/);
   assert.match(html, /data-gdpr-eprivacy-review-details[^>]*>.*Evidence &amp; assessment details.*data-historical-notice="retained-notice-fixture"/);
   assert.equal((html.match(/data-historical-notice-check=/g) ?? []).length, 12);
@@ -80,9 +81,9 @@ test("the existing policy details use one set of report rows backed by retained 
 });
 
 test("same-topic passages are shown once and keep their support and unresolved context", () => {
-  const [positive] = evidence.results["DSE-017"];
+  const [positive] = evidence.results["complaint_right"];
   assert.ok(positive);
-  const topicEvidence = { ...evidence, results: { ...evidence.results, "DSE-017": [positive, {
+  const topicEvidence = { ...evidence, results: { ...evidence.results, "complaint_right": [positive, {
     ...positive, status: "ambiguous_association" as const, subject: "Other regulator wording",
   }] } };
   const passages = renderToStaticMarkup(historicalPrivacyNoticePassages("complaint", topicEvidence));
@@ -117,7 +118,7 @@ test("another scan, California review and unavailable artifacts cannot surface a
 
   const missing = renderToStaticMarkup(<EvidenceDirectory report={{ ...report, historicalPrivacyNotice: {
     ...evidence, documents: evidence.documents.map(document => ({ ...document, textVerified: false })),
-    results: { ...evidence.results, "DSE-017": [{ subject: "Complaint right", status: "artifact_unavailable",
+    results: { ...evidence.results, "complaint_right": [{ subject: "Complaint right", status: "artifact_unavailable",
       reason: "The original text artifact is unavailable.", passages: [] }] },
   } }} />);
   assert.match(missing, /Artifact unavailable/);

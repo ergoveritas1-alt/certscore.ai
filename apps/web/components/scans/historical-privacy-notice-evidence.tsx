@@ -60,8 +60,8 @@ export function HistoricalPrivacyNoticeRowDetails({ topic, evidence }: { topic: 
         if (answer.status === "passage_supported" || answer.status === "artifact_unavailable") continue;
         notes.set(answer.reason, [...(notes.get(answer.reason) ?? []), answer.subject]);
       }
-      const showSubjects = check === "DSE-003" || check === "DSE-005" || check === "DSE-006" ||
-        check === "DSE-008" || check === "DSE-009" || check === "DSE-015" || check === "DSE-016";
+      const showSubjects = check === "individual_rights" || check === "legal_bases" || check === "retention" ||
+        check === "detected_services" || check === "detected_forms" || check === "legitimate_interests" || check === "consent_withdrawal";
       return <div key={check} data-historical-notice-check={check} className="space-y-1">
         {(checks.length > 1 && (notes.size > 0 || supported.length > 0)) ? <p className="font-semibold text-zinc-900">{CHECK_LABELS[check]}</p> : null}
         {showSubjects && supported.length ? <p><span className="font-medium text-zinc-900">Wording retained</span> · {Array.from(new Set(supported)).join(", ")}</p> : null}

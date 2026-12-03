@@ -20,6 +20,9 @@ export type CollectionSurfaceCaptureRow = {
   controlKind?: "checkbox" | "switch" | "radio";
   checkedState?: "checked" | "unchecked" | "mixed" | "unknown";
   privacyDisclosure?: CollectionSurfaceInventory["forms"][number]["privacyDisclosure"];
+  requiredLegend?: CollectionSurfaceInventory["forms"][number]["requiredLegend"];
+  requiredIndicator?: CollectionSurfaceInventory["forms"][number]["fields"][number]["requiredIndicator"];
+  uploadDeclaration?: CollectionSurfaceInventory["forms"][number]["fields"][number]["uploadDeclaration"];
   groupKey: string;
   structure: "native_form" | "role_form" | "unassociated_controls";
   title?: string;
@@ -193,6 +196,8 @@ export function buildCollectionSurfaceInventory(
       ...(row.label ? { label: row.label.slice(0, 120) } : {}),
       ...(row.autocompleteToken ? { autocompleteToken: row.autocompleteToken.slice(0, 80) } : {}),
       required: row.required,
+      ...(row.requiredIndicator ? { requiredIndicator: row.requiredIndicator } : {}),
+      ...(row.uploadDeclaration ? { uploadDeclaration: row.uploadDeclaration } : {}),
       disabled: row.disabled,
       readOnly: row.readOnly,
       evidenceRefs: [{
@@ -205,6 +210,7 @@ export function buildCollectionSurfaceInventory(
     }));
     const hasSensitive = classified.some((field) => HIGH_SENSITIVITY_CATEGORIES.has(field.semanticCategory));
     const privacyDisclosure = rows.find(row => row.privacyDisclosure)?.privacyDisclosure;
+    const requiredLegend = rows.find(row => row.requiredLegend)?.requiredLegend;
     return {
       groupKey,
       priority: surfacePriority(surfaceType, hasSensitive),
@@ -223,6 +229,7 @@ export function buildCollectionSurfaceInventory(
         fieldsTruncated: classified.length > fields.length,
         fields,
         ...(privacyDisclosure ? { privacyDisclosure } : {}),
+        ...(requiredLegend ? { requiredLegend } : {}),
         evidenceRefs: [{
           refId: `ref_collection_surface_form_${formIndex}`,
           artifactId: "collection_surface_inventory_pre_consent",

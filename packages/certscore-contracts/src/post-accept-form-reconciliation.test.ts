@@ -35,6 +35,19 @@ test("loader-bound terminal inventory enriches three imaged fields to seven with
   assert.equal(JSON.stringify({images,capture}),original);
 });
 
+test("a retained notice can supplement terminal form text without carrying its earlier submit placement", () => {
+  const { images, capture } = fixture();
+  images.inventory.forms[0]!.privacyDisclosure = {
+    version: 2, truncated: false,
+    excerpts: [{ text: "Privacy policy", association: "inside_form", links: [], submitDomPosition: "immediately_before" }],
+  };
+  const reconciled = reconcilePostAcceptFormInventory(images, capture)!;
+  assert.equal(reconciled.structuredFrame?.capturedAtMs, 2900);
+  assert.equal(reconciled.inventory.forms[0]?.privacyDisclosure?.excerpts[0]?.text, "Privacy policy");
+  assert.equal(reconciled.inventory.forms[0]?.privacyDisclosure?.excerpts[0]?.submitDomPosition, undefined);
+  assert.equal(images.inventory.forms[0]?.privacyDisclosure?.excerpts[0]?.submitDomPosition, "immediately_before");
+});
+
 test("bounded form follow-up reconciles only the same proven document",()=>{
   const {images,capture}=fixture();
   const followup=postAcceptFormCaptureSchema.parse({...capture,version:"post_accept_form_capture.v4",
