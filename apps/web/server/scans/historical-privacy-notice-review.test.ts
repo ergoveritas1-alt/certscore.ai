@@ -162,12 +162,14 @@ test("a newsletter passage is bound to the uniquely identified signup and its ex
 
   const searchPurpose = "Search queries are processed only to deliver relevant results and are not stored in a way that identifies you personally.";
   const searchRetention = "GA4 automatically deletes search-related event data after 2 months.";
-  const basis = "Our lawful basis for processing your data is your consent, which you can withdraw at any time.";
+  const basis = "Our lawful basis for processing your data is your consent, which you can withdraw at any time by clicking the unsubscribe link in any newsletter.";
   const retention = "We retain your subscription data until you unsubscribe, or after 2 years of ina ctivity.";
   const search = `(iv) Search Engine Our website uses WordPress’s built-in search feature. ${searchPurpose} ${searchRetention}`;
   const newsletter = `(v) Newsletter ${processing} ${basis} ${retention}`;
   const hosting = "(vi) Hosting We use a hosting provider to maintain the website.";
-  const numberedText = [search, newsletter, hosting].join(" ");
+  const imageWithdrawal = "You have the right to withdraw your consent at any time, and we will promptly remove or stop using your images upon request.";
+  const emailWithdrawal = "You can revoke your consent at any time. All you need to do is send us an informal e-mail.";
+  const numberedText = [search, newsletter, hosting, imageWithdrawal, emailWithdrawal].join(" ");
   const numbered = review(fixtureDocument(numberedText), { forms: {
     rows: [signup, neighbor], passiveStatus: "observed", afterAcceptStatus: "unavailable",
   } });
@@ -176,6 +178,12 @@ test("a newsletter passage is bound to the uniquely identified signup and its ex
   assert.deepEqual(passages("DSE-004", "Newsletter subscriptions"), [processing]);
   assert.deepEqual(passages("DSE-005", "Newsletter subscriptions"), [basis]);
   assert.deepEqual(passages("DSE-006", "Newsletter subscriptions"), [retention]);
+  assert.deepEqual(numbered.results["DSE-016"].map(({ subject, status, passages }) =>
+    [subject, status, passages.map(row => row.text)]), [
+    ["Newsletter subscriptions", "passage_supported", [basis]],
+    ["Use of your images", "passage_supported", [imageWithdrawal]],
+    ["Other consent withdrawal wording", "passage_supported", [emailWithdrawal]],
+  ]);
   assert.deepEqual(passages("DSE-004", "Search Engine"), [searchPurpose]);
   assert.deepEqual(passages("DSE-006", "Search Engine"), [searchRetention]);
   assert.equal(numbered.results["DSE-005"].find(row => row.subject === "Search Engine")?.status, "ambiguous_association");
@@ -191,4 +199,5 @@ test("a newsletter passage is bound to the uniquely identified signup and its ex
     rows: [signup], passiveStatus: "observed", afterAcceptStatus: "unavailable",
   } });
   assert.deepEqual(sibling.results["DSE-009"][0]?.passages.map(row => row.text), [processing]);
+  assert.ok(!sibling.results["DSE-016"].some(row => row.subject === "Newsletter subscriptions"));
 });

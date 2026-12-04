@@ -113,6 +113,25 @@ test("same-topic passages are shown once and keep their support and unresolved c
   assert.equal(historicalPrivacyNoticeRows([], topicEvidence).find(row => row.noticeTopic === "complaint")?.status, "Limited");
 });
 
+test("Privacy rights distinguishes a captured signup from use of the withdrawal route", () => {
+  const passage = { documentId, start: 10, end: 100, activityTopic: "legal_basis" as const,
+    text: "Our lawful basis for processing your data is your consent, which you can withdraw at any time." };
+  const claim = { status: "passage_supported" as const, reason: "Scoped wording." };
+  const projected: HistoricalPrivacyNoticeReportEvidence = { ...evidence, results: { ...evidence.results,
+    consent_withdrawal: [
+      { ...claim, subject: "Newsletter subscriptions", passages: [passage] },
+      { ...claim, subject: "Other consent withdrawal wording", passages: [{ documentId, start: 101, end: 176,
+        text: "You can revoke your consent here at any time: Insert link to cookie banner." }] },
+    ],
+    detected_forms: [{ ...claim, subject: "Sign up", evidenceRefs: ["signup", "signup-source"], passages: [passage] }],
+  } };
+  const rights = (notice: HistoricalPrivacyNoticeReportEvidence) => historicalPrivacyNoticeRows([], notice)
+    .find(row => row.noticeTopic === "rights")?.summary ?? "";
+  assert.match(rights(projected), /The scan captured newsletter signup forms\. Use of the newsletter withdrawal route was not observed\./);
+  assert.match(rights(projected), /The notice contains a cookie-banner link placeholder\./);
+  assert.doesNotMatch(rights({ ...projected, results: { ...projected.results, detected_forms: [] } }), /captured newsletter signup forms/);
+});
+
 test("the selected report export carries the same policy rows and verified quote provenance", () => {
   const detailed = buildDetailedEvidenceExport(report);
   const selected = selectReportEvidenceSection({ ...report, ...detailed }, "policy");
