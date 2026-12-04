@@ -14,6 +14,7 @@ const cases = [
   { name: "another site's configured key", key: "another-cmp-choice", mode: "normal", confirmed: true },
   { name: "unchanged refusal", key: "another-cmp-choice", mode: "prior", confirmed: false },
   { name: "existing refusal rewritten by the manager", key: "another-cmp-choice", mode: "prior_reencoded", confirmed: false },
+  { name: "existing refusal outside the canonical decoder", key: "another-cmp-choice", mode: "prior_unsupported", confirmed: false },
   { name: "repair in the trusted click handler", key: "another-cmp-choice", mode: "repair", confirmed: false },
   { name: "mixed decision", key: "another-cmp-choice", mode: "mixed", confirmed: false },
   { name: "missing service", key: "another-cmp-choice", mode: "incomplete", confirmed: false },
@@ -28,7 +29,7 @@ test("the existing Reject lane confirms a fresh native Klaro save with complete 
   const server = createServer((request, response) => {
     if (request.url === "/klaro.js") return response.writeHead(200, { "content-type": "application/javascript" }).end(script);
     if (request.url === "/klaro.css") return response.writeHead(200, { "content-type": "text/css" }).end(css);
-    const entry = request.url?.match(/^\/fixture-(\d)$/);
+    const entry = request.url?.match(/^\/fixture-(\d+)$/);
     const fixture = entry && cases[Number(entry[1])];
     if (!fixture) return response.writeHead(404).end();
     response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(`<!doctype html>
@@ -47,6 +48,7 @@ test("the existing Reject lane confirms a fresh native Klaro save with complete 
       const receipt=encodeURIComponent(JSON.stringify(denial));
       if(mode==="prior")localStorage.setItem(key,receipt);
       if(mode==="prior_reencoded")localStorage.setItem(key,JSON.stringify({ads:false,metrics:false,essential:true}));
+      if(mode==="prior_unsupported")localStorage.setItem(key,'{"ads" : false, "metrics": false, "essential": true}');
       if(mode==="unbound"){
         const tree=root.__k;
         Object.defineProperty(root,"__k",{configurable:true,get(){return tree}});
