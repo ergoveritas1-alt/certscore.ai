@@ -270,7 +270,8 @@ export async function verifiedCanonicalStateWrite(input: {
   const save = "klaroLocalSave" in snapshot ? snapshot.klaroLocalSave : undefined;
   if (klaro && local && save?.nonce === local.nonce && save.storageKey === local.key &&
       save.documentUrl === klaro.documentUrl && save.timeOrigin === klaro.timeOrigin &&
-      input.scope.url() === klaro.documentUrl && save.value !== klaro.priorValue) {
+      input.scope.url() === klaro.documentUrl &&
+      (klaro.priorValue === undefined || decodeKlaroServiceDecision(klaro.priorValue, klaro) !== "denied")) {
     const write = [...writes].reverse().find(row => row.storageType === "local_storage" && row.name === local.key);
     if (write?.value === save.value && write.observedAtEpochMs <= save.savedAtEpochMs &&
         decodeKlaroServiceDecision(save.value, klaro) === "denied") {

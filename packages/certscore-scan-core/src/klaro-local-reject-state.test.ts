@@ -13,6 +13,7 @@ const cases = [
   { name: "direct configuration", key: "certscore:cookie-preferences:v1", mode: "normal", confirmed: true },
   { name: "another site's configured key", key: "another-cmp-choice", mode: "normal", confirmed: true },
   { name: "unchanged refusal", key: "another-cmp-choice", mode: "prior", confirmed: false },
+  { name: "existing refusal rewritten by the manager", key: "another-cmp-choice", mode: "prior_reencoded", confirmed: false },
   { name: "repair in the trusted click handler", key: "another-cmp-choice", mode: "repair", confirmed: false },
   { name: "mixed decision", key: "another-cmp-choice", mode: "mixed", confirmed: false },
   { name: "missing service", key: "another-cmp-choice", mode: "incomplete", confirmed: false },
@@ -45,6 +46,7 @@ test("the existing Reject lane confirms a fresh native Klaro save with complete 
       const denial={essential:true,metrics:false,ads:false};
       const receipt=encodeURIComponent(JSON.stringify(denial));
       if(mode==="prior")localStorage.setItem(key,receipt);
+      if(mode==="prior_reencoded")localStorage.setItem(key,JSON.stringify({ads:false,metrics:false,essential:true}));
       if(mode==="unbound"){
         const tree=root.__k;
         Object.defineProperty(root,"__k",{configurable:true,get(){return tree}});
