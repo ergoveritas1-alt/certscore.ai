@@ -33,6 +33,7 @@ import { projectSiteIntegrity } from "./site-integrity-projection";
 import { projectCaliforniaTransport } from "./california-transport-projection";
 import { projectOriginBoundBrowserStorage } from "./pre-consent-browser-storage-projection";
 import { retainedCookieInventoryIdentity } from "../../lib/scans/retained-cookie-inventory-identity";
+import { projectRetainedCookieRetention } from "../../lib/scans/retained-cookie-retention-evidence";
 import { projectSiteMetadata } from "./site-metadata-projection";
 import { projectAccessibilityAudit, projectPreferenceAccessibilityAudit, accessibilityExamples } from "./accessibility-audit-projection";
 import "server-only";
@@ -6908,8 +6909,14 @@ export function buildMaterializedLocalV2Detail(
     : withoutStaleLocalV2NoGoArtifacts(scanRecord.runtimeArtifacts);
   const viewportSnapshot = bundle.runtimeMetadataSnapshots?.find(row => row.runtimeDocumentCapture?.viewport);
   const runtimeShot = viewportSnapshot && reviewedRuntimeViewport(bundle, viewportSnapshot);
+  const retentionSource = options.policyTextEvidenceContext?.sourceBundle;
+  const retention = runtimeEvidenceReportable && scanRecord.scan.id === bundle.scanId &&
+    options.policyTextEvidenceContext?.scanId === bundle.scanId && retentionSource?.verificationStatus === "verified" &&
+    /^[a-f0-9]{64}$/.test(retentionSource.sha256 ?? "")
+    ? projectRetainedCookieRetention(bundle, finalDocumentUrl) : undefined;
   const runtimeArtifacts = {
     ...inheritedRuntimeArtifacts,
+    retainedCookieRetention: retention ? { ...retention, sourceHash: retentionSource?.sha256 } : undefined,
     auditNavigationBlock: diagnosticSourceHash && scanRecord.events.filter(e => e.eventType === "v2_lambda_result.received").length === 1 &&
       getLocalV2DagLambdaArtifactPointer(scanRecord, "scanArtifactUri")?.sha256 === diagnosticSourceHash
       ? projectAuditNavigationBlock(bundle.scanLaneRuns ?? []) ?? undefined : undefined,

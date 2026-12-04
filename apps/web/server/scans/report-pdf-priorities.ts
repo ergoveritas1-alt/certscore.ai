@@ -37,6 +37,10 @@ export const PDF_FINDING_ROW_IDS: Record<string, string> = {
   post_refusal_non_essential_activity: "post_reject_tracking_reduction", post_reject_click_tracking: "post_reject_tracking_reduction",
 };
 export function pdfPrioritySourceIds(finding: { id: string; evidenceJson: Record<string, unknown> }) {
+  const ids = [finding.id];
+  if (finding.id === "long_lived_cookie_retention_review") {
+    ids.push("cookie_retention_lifetime_review_signal");
+  }
   const rowId = finding.evidenceJson.checklistItemId;
-  return [finding.id, ...(typeof rowId === "string" ? [rowId, ...Object.entries(PDF_FINDING_ROW_IDS).filter(([, row]) => row === rowId).map(([id]) => id)] : [])];
+  return [...ids, ...(typeof rowId === "string" ? [rowId, ...Object.entries(PDF_FINDING_ROW_IDS).filter(([, row]) => row === rowId).map(([id]) => id)] : [])];
 }

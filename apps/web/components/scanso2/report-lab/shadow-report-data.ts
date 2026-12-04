@@ -1,3 +1,4 @@
+import type { CookieRetentionReviewPresentation } from "../../../lib/scans/cookie-retention-review";
 import type { SitePriorityFinding } from "../../../lib/scans/full-site-priority-review";
 import type { ChoicePathExecution } from "@certscore/contracts";
 import type { ExternalScanNoGoProjection } from "@website-signal-risk-scanner/shared";
@@ -72,6 +73,7 @@ export function isShadowReportVariant(value: string): value is ShadowReportVaria
 }
 
 export type ShadowFinding = {
+  cookieRetention?: CookieRetentionReviewPresentation;
   severity?: "critical" | "high" | "medium" | "low";
   correctionSteps: string[];
   evidenceJson: Record<string, unknown>;

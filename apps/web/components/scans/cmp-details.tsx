@@ -1,7 +1,7 @@
 import { cmpServiceComparisonCells, cmpServiceComparisonNotes, cmpServiceSourceLabel } from "../../lib/scans/cmp-service-comparison-copy";
 import { formatReportSeconds, formatRetainedReportTiming } from "../../lib/scans/report-time";
 import { cmpCorrectionSteps } from "../../lib/scans/cmp-correction-steps";
-import { cmpCookieDeclarationLines, cmpDeclarationSourceLabel } from "../../lib/scans/cmp-cookie-declaration-copy";
+import { cmpCookieDeclarationLines, cmpCookieRemainingAfterAccept, cmpDeclarationSourceLabel, formatCookieRemainingDays } from "../../lib/scans/cmp-cookie-declaration-copy";
 import React, { type ReactNode } from "react";
 import { CMP_AUDIT_CRITERIA, cmpDetailsExperience, cmpDetailsRecap, type CmpAuditProjection, type CmpAuditRow, type CmpAuditStatus } from "../../lib/scans/cmp-audit-projection";
 import { EvidenceStatusBadge, type EvidenceBadgeTone } from "./evidence-status-badge";
@@ -147,7 +147,7 @@ function CmpSupportingEvidence({ evidence }: { evidence: NonNullable<CmpAuditRow
     cmpDeclarationSourceLabel[cookie.source], cookie.purpose || "Not captured",
     ...(hasInferredPurpose ? [cookie.inferredPurpose?.category.replaceAll("_", " ") ?? "Unclassified"] : []),
     formatRetainedReportTiming(disclosureText(cookie.duration)) || "Not captured",
-    ...(hasDeclaredCookieExpiry ? [cookie.observedExpiry ? `${formatRemainingDays(cookie.observedExpiry.remainingSeconds)} days` : "—"] : []),
+    ...(hasDeclaredCookieExpiry ? [cookie.observedExpiry ? cmpCookieRemainingAfterAccept(cookie.observedExpiry.remainingSeconds) : "—"] : []),
   ];
   return <div className="mt-2 space-y-3 rounded-md bg-zinc-50 p-3 text-xs leading-5 text-zinc-700">
     {inventory?.consentStorage?.length ? <CmpInventoryTable label="Browser consent records" columns={["Choice", "Cookie", "Observed"]}
@@ -165,8 +165,8 @@ function CmpSupportingEvidence({ evidence }: { evidence: NonNullable<CmpAuditRow
     {inventory?.expiries?.length ? <>
       <CmpInventoryTable label={`${inventory.expiries.some(item => item.visit === "Before choice") ? "CMP cookie expiry" : "Consent-cookie expiry"} · ${inventory.expiries.length}`} columns={["Capture", "Cookie", "Remaining days"]}
         columnClasses={["w-[20%] sm:w-auto", "w-[45%] sm:w-auto", "w-[35%] sm:w-auto"]}
-        copyRows={inventory.expiries.map(cookie => [cookie.visit, cookie.name, formatRemainingDays(cookie.remainingSeconds)])}
-        rows={inventory.expiries.map(cookie => [cookie.visit, <CmpInventoryIdentity name={cookie.name} kind="cookie" />, formatRemainingDays(cookie.remainingSeconds)])} />
+        copyRows={inventory.expiries.map(cookie => [cookie.visit, cookie.name, formatCookieRemainingDays(cookie.remainingSeconds)])}
+        rows={inventory.expiries.map(cookie => [cookie.visit, <CmpInventoryIdentity name={cookie.name} kind="cookie" />, formatCookieRemainingDays(cookie.remainingSeconds)])} />
       <p>Time remaining when the cookie was captured.</p>
     </> : null}
     {inventory?.privacyChoices?.length ? <CmpInventoryTable label={`Privacy choices · ${inventory.privacyChoices.length}`} columns={["Choice", "Availability", "Captured setting"]}
@@ -233,7 +233,7 @@ function CookieMatchTable({ entries }: { entries: NonNullable<NonNullable<NonNul
   const hasExpiry = entries.some(cookie => cookie.observedExpiry);
   const comparisons = entries.map(cmpCookieDeclarationLines);
   const capturedIn = (cookie: typeof entries[number]) => cookie.observedIn.map(phase => phase === "before_choice" ? "Before choice" : "After Accept click").join(" · ");
-  const expiry = (cookie: typeof entries[number]) => cookie.observedExpiry ? `${formatRemainingDays(cookie.observedExpiry.remainingSeconds)} days` : "—";
+  const expiry = (cookie: typeof entries[number]) => cookie.observedExpiry ? cmpCookieRemainingAfterAccept(cookie.observedExpiry.remainingSeconds) : "—";
   return <>
     <CmpInventoryTable label={`Cookie matches · ${entries.length}`} columns={["Cookie name", "CMP comparison", "Observed", ...(hasExpiry ? ["Observed time remaining"] : [])]}
       copyRows={entries.map((cookie, index) => [cookie.name, comparisons[index]!.join("\n"), capturedIn(cookie), ...(hasExpiry ? [expiry(cookie)] : [])])}
@@ -241,14 +241,9 @@ function CookieMatchTable({ entries }: { entries: NonNullable<NonNullable<NonNul
         <div className="space-y-1 py-1">{comparisons[index]!.map((line, position) => <p key={position}>{line}</p>)}</div>,
         capturedIn(cookie), ...(hasExpiry ? [expiry(cookie)] : [])])} />
     {entries.some(cookie => cookie.possibleTemplateMatch) ? <p>Possible template matches are name similarities, not verified CMP matches.</p> : null}
-    {hasExpiry ? <p>Observed time remaining is measured after the Accept click, not the original cookie lifetime.</p> : null}
   </>;
 }
 
 function disclosureText(value: string) {
   return value.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
-}
-
-function formatRemainingDays(seconds: number) {
-  return Number((seconds / 86400).toFixed(8)).toString();
 }

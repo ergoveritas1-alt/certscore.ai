@@ -11,6 +11,7 @@ import { projectCmsSecurityPriority } from "./cms-security-report";
 import { projectSiteIntegrityPriority } from "./site-integrity-report";
 import { groupAccessibilityPriorityEntries } from "./accessibility-priority-group";
 import { comparePriorityReviewFindings } from "./priority-review-order";
+import type { CookieRetentionReviewPresentation } from "./cookie-retention-review";
 import { describePostRejectFinding } from "./post-reject-finding-copy";
 
 export type ReportPriorityFinding = ShadowFinding;
@@ -147,7 +148,10 @@ function mapChecklistFinding(
   const evidence = postRejectCopy
     ? finding.evidencePreview.map((item) => item.replace(/Post-choice tracking reduction/gi, postRejectCopy.title))
     : finding.evidencePreview;
+  const cookieRetention = finding.id === "long_lived_cookie_retention_review"
+    ? finding.evidenceDetails?.cookieEvidence?.review as CookieRetentionReviewPresentation | undefined : undefined;
   return {
+    ...(cookieRetention ? { cookieRetention } : {}),
     correctionSteps: row?.correctionSteps.length ? row.correctionSteps : [finding.remediation],
     ...(finding.section === "Accessibility" ? { priority: "high" as const } : {}),
     evidence: [...evidence, ...[finding.evidenceDetails?.policyEvidenceDetails?.primaryRuntimeSignal,
@@ -168,7 +172,7 @@ function mapChecklistFinding(
     focus: category,
     id: finding.id,
     rank,
-    status: finding.section === "Accessibility" ? "Observed" : concernKind === "partial_rating" || finding.id === "acceptance_signal_contradicts_action"
+    status: cookieRetention ? "Review" : finding.section === "Accessibility" ? "Observed" : concernKind === "partial_rating" || finding.id === "acceptance_signal_contradicts_action"
       ? "Partial concern"
       : "Potential gap",
     summary,
@@ -186,7 +190,8 @@ export function projectReportPriorityFindings(reportableChecklistRows: GdprEpriv
   const evidenceRows = reportableChecklistRows.map(reportPriorityEvidenceRow);
   const executiveUnifiedFindings = projectExecutiveFindingsFromUnifiedPackets(
     unifiedFindings.filter(
-      (finding) => finding.unifiedFindingId === "acceptance_signal_contradicts_action",
+      (finding) => finding.unifiedFindingId === "acceptance_signal_contradicts_action" ||
+        finding.unifiedFindingId === "cookie_retention_lifetime_review_signal",
     ),
   ).topFindings;
   let findings = selectCanonicalHighPriorityFindings([

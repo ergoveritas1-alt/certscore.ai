@@ -67,6 +67,8 @@ import {
 } from "./scan-report-review-findings";
 import { groupSnapshotFieldsByPrimaryCategory } from "./signal-taxonomy";
 import { buildRuntimeCookieInventory, type RuntimeCookieEvidenceRow } from "./runtime-cookie-evidence";
+import { evaluateCookieRetentionReview } from "./cookie-retention-review";
+import { MAX_RETAINED_COOKIE_RETENTION_ROWS, RETAINED_COOKIE_RETENTION_VERSION } from "./retained-cookie-retention-evidence";
 import { evaluateRuntimeVendorDisclosureEvidence, getRuntimeVendorDisclosureEvidence } from "./runtime-vendor-disclosure";
 
 export type ScanReportUnifiedFindingSectionDraft = {
@@ -1351,6 +1353,7 @@ export function buildRuntimeDerivedReviewFindingCandidates(input: {
   hybridEvidenceCache?: HybridRuntimeEvidenceProjectionCache;
   preconsentViolations: PreconsentViolationRow[];
   runtimeArtifacts: Record<string, unknown> | null;
+  scanId?: string;
 }): CanonicalReviewFinding[] {
   const candidates: CanonicalReviewFinding[] = [];
   const scanNoGoAssessment = getRuntimeObject(input.runtimeArtifacts, [
@@ -1359,6 +1362,29 @@ export function buildRuntimeDerivedReviewFindingCandidates(input: {
   ]);
   if (scanNoGoAssessment) {
     return candidates;
+  }
+  const retention = getRuntimeObject(input.runtimeArtifacts, ["retainedCookieRetention"]);
+  if (input.scanId && retention?.version === RETAINED_COOKIE_RETENTION_VERSION && retention.scanId === input.scanId &&
+      typeof retention.sourceHash === "string" && /^[a-f0-9]{64}$/.test(retention.sourceHash) &&
+      Array.isArray(retention.rows) && retention.rows.length <= MAX_RETAINED_COOKIE_RETENTION_ROWS) {
+    const fallbackEvidence = { cookieRetentionEvidence: retention.rows, signalKey: "privacy.cookie_retention_lifetime_review_signal" };
+    const review = evaluateCookieRetentionReview(fallbackEvidence);
+    if (review.disposition === "eligible") {
+      candidates.push({
+        categoryId: "third_party_network_cookie_surface",
+        description: "Long-lived cookie retention review",
+        fallbackEvidence,
+        id: "runtime-derived-signal-privacy.cookie_retention_lifetime_review_signal",
+        linkedValidationFinding: null,
+        observedValue: null,
+        severity: review.severity,
+        signalKey: fallbackEvidence.signalKey,
+        signalLabel: "Long-lived cookie retention review",
+        signalSource: "runtime_artifact_signal",
+        sourceType: "signal",
+        title: "Long-lived cookie retention review",
+      });
+    }
   }
   const visualAccessReview = getRuntimeObject(input.runtimeArtifacts, ["visualAccessReview", "visual_access_review"]);
   const visualAccessGoNoGo = getRuntimeString(visualAccessReview, ["goNoGo", "go_no_go"]);
@@ -2634,7 +2660,8 @@ export function buildScanReportUnifiedFindingState(
   const runtimeDerivedReviewFindingCandidates = buildRuntimeDerivedReviewFindingCandidates({
     hybridEvidenceCache,
     preconsentViolations: preconsentViolationRows,
-    runtimeArtifacts
+    runtimeArtifacts,
+    scanId: scanRecord.scan.id
   });
   const reviewFindingCandidates = mergeRuntimeDerivedCandidates(
     allReviewFindingCandidates,

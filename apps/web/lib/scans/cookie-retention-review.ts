@@ -1,3 +1,5 @@
+import { sanitizeEvidenceRequestUrl } from "@certscore/contracts";
+
 export const COOKIE_RETENTION_THRESHOLDS = {
   contextDays: 90,
   moderateReviewDays: 180,
@@ -17,6 +19,8 @@ export type CookieRetentionEvidence = {
   durationDays: number | null;
   expiresAt: string | null;
   initiatorUrl: string | null;
+  lifespanSource?: "browser_expiry" | "expires";
+  lifespanSeconds?: number;
   maxAgeSeconds: number | null;
   name: string;
   pageUrl: string;
@@ -27,6 +31,7 @@ export type CookieRetentionEvidence = {
   setBeforeConsent: boolean | null;
   setMethod: string | null;
   sourceRequestUrl: string | null;
+  sourceRefs?: string[];
   thresholdBasis: string;
   vendor: string | null;
 };
@@ -38,6 +43,7 @@ export type CookieRetentionReviewEvaluation = {
   label: string;
   negativeEvidenceFlags: string[];
   severity: CookieRetentionReviewSeverity;
+  trigger?: { cookie: CookieRetentionEvidence; thresholdDays: number; context?: string };
 };
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -183,9 +189,13 @@ export function getCookieRetentionEvidence(rawEvidence: Record<string, unknown> 
     const pageUrl = getString(row, ["pageUrl", "page_url", "scanUrl", "scan_url", "sourcePageUrl", "source_page_url"]);
     const durationDays = getDurationDays(row);
     const maxAgeSeconds = getMaxAgeSeconds(row);
+    const lifespanSource = getString(row, ["lifespanSource", "lifespan_source"]);
+    const lifespanSeconds = getNumber(row, ["lifespanSeconds", "lifespan_seconds"]);
     const classification = getString(row, ["classification", "category", "purpose", "vendorCategory", "vendor_category", "cookieCategory", "cookie_category"]);
     const vendor = getString(row, ["vendor", "vendorName", "vendor_name", "provider"]);
     const sourceRequestUrl = getString(row, ["sourceRequestUrl", "source_request_url", "requestUrl", "request_url", "responseUrl", "response_url"]);
+    const sourceRefs = Array.isArray(row.sourceRefs) ? row.sourceRefs.filter((ref: unknown): ref is string =>
+      typeof ref === "string" && /^CanonicalEvidenceBundle\.json#(?:cookieEvents\.\d+|cookieSnapshots\.\d+\.cookies\.\d+|networkResponseEvents\.\d+)$/.test(ref)).slice(0, 2) : [];
     const thresholdBasis = getString(row, ["thresholdBasis", "threshold_basis", "basis"]) ??
       (durationDays !== null ? `${Math.round(durationDays)} days observed against CertScore.ai cookie-retention review thresholds.` : "");
     const category = normalizeCategory(classification, name ?? "");
@@ -202,6 +212,8 @@ export function getCookieRetentionEvidence(rawEvidence: Record<string, unknown> 
       durationDays,
       expiresAt: getString(row, ["expiresAt", "expires_at", "cookieExpirationDate", "cookie_expiration_date"]),
       initiatorUrl: getString(row, ["initiatorUrl", "initiator_url", "cookieInitiatorUrl", "cookie_initiator_url"]),
+      ...(lifespanSource === "browser_expiry" || lifespanSource === "expires" ? { lifespanSource } : {}),
+      ...(lifespanSeconds !== null ? { lifespanSeconds } : {}),
       maxAgeSeconds,
       name,
       pageUrl,
@@ -212,6 +224,7 @@ export function getCookieRetentionEvidence(rawEvidence: Record<string, unknown> 
       setBeforeConsent: getBoolean(row, ["setBeforeConsent", "set_before_consent", "beforeConsent", "before_consent"]),
       setMethod: getString(row, ["setMethod", "set_method", "cookieSetMethod", "cookie_set_method"]),
       sourceRequestUrl,
+      ...(sourceRefs.length ? { sourceRefs } : {}),
       thresholdBasis,
       vendor,
     }];
@@ -303,16 +316,77 @@ export function evaluateCookieRetentionReview(rawEvidence: Record<string, unknow
           ? "Long-lived unclassified cookies observed"
           : "Long-lived cookie retention review";
 
+  // Use the same qualifying groups as eligibility and severity. Lower-tier
+  // observations in the evidence list can be useful context without triggering review.
+  const longest = (rows: CookieRetentionEvidence[]) =>
+    rows.reduce<CookieRetentionEvidence | undefined>((best, cookie) =>
+      !best || (cookie.durationDays ?? 0) > (best.durationDays ?? 0) ? cookie : best, undefined);
+  const severe = longest(highEscalationEvidence.filter(cookie => (cookie.durationDays ?? 0) >= COOKIE_RETENTION_THRESHOLDS.severeReviewDays));
+  const beforeConsent = longest(highEscalationEvidence.filter(hasRetentionEscalationEvidence));
+  const main = longest(mainThresholdClassifiedEvidence);
+  const moderate = longest(moderateTrackingReviewEvidence.length >= 2 ? moderateTrackingReviewEvidence
+    : moderateTrackingReviewEvidence.filter(cookie => cookie.vendor || cookie.sourceRequestUrl));
+  const mixed = longest(mainThresholdEvidence);
+  const trigger = disposition !== "eligible" ? undefined
+    : severe ? { cookie: severe, thresholdDays: COOKIE_RETENTION_THRESHOLDS.severeReviewDays }
+    : beforeConsent ? { cookie: beforeConsent, thresholdDays: COOKIE_RETENTION_THRESHOLDS.moderateReviewDays, context: "A pre-consent write was also retained." }
+    : main ? { cookie: main, thresholdDays: COOKIE_RETENTION_THRESHOLDS.mainReviewDays }
+    : moderate ? { cookie: moderate, thresholdDays: COOKIE_RETENTION_THRESHOLDS.moderateReviewDays,
+      context: moderateTrackingReviewEvidence.length >= 2 ? "At least two tracking cookies met the moderate review threshold." : "The tracking cookie had retained vendor or request evidence." }
+    : mixed ? { cookie: mixed, thresholdDays: COOKIE_RETENTION_THRESHOLDS.mainReviewDays, context: "A separate tracking cookie met the moderate review threshold." }
+    : undefined;
+
   return {
     confidence,
     disposition,
     evidence: eligibleEvidence,
     label,
     negativeEvidenceFlags: [],
-    severity
+    severity,
+    ...(trigger ? { trigger } : {}),
   };
 }
 
 export function hasConcreteCookieRetentionReviewEvidence(rawEvidence: Record<string, unknown> | null | undefined) {
   return evaluateCookieRetentionReview(rawEvidence).disposition === "eligible";
 }
+
+export function describeCookieRetentionReview(review: CookieRetentionReviewEvaluation) {
+  if (!review.trigger) return undefined;
+  const { cookie: trigger, thresholdDays, context } = review.trigger;
+  const { durationDays } = trigger;
+  if (durationDays === null) return undefined;
+  const matchesRecordedSeconds = trigger.lifespanSeconds !== undefined && durationDays === trigger.lifespanSeconds / 86400;
+  const hasExpiryAtSetCookie = trigger.lifespanSource === "expires" && matchesRecordedSeconds && trigger.maxAgeSeconds === null &&
+    trigger.setMethod === "set_cookie_header" && trigger.setAtMs !== null && trigger.setAtMs >= 0 &&
+    trigger.expiresAt !== null && Number.isFinite(Date.parse(trigger.expiresAt));
+  const durationBasis = trigger.lifespanSource === "browser_expiry" &&
+    (trigger.lifespanSeconds === undefined || matchesRecordedSeconds) ? "browser_expiry"
+    : trigger.maxAgeSeconds !== null && durationDays === trigger.maxAgeSeconds / 86400 ? "max_age"
+    : hasExpiryAtSetCookie ? "expires"
+    : "retained_duration";
+  const durationLabel = durationBasis === "browser_expiry" ? "Time remaining at browser inspection"
+    : durationBasis === "max_age" ? trigger.setMethod === "set_cookie_header"
+      ? "Configured lifetime in Set-Cookie (Max-Age)" : "Configured lifetime (Max-Age)"
+    : durationBasis === "expires" ? "Time to configured expiry at Set-Cookie observation"
+    : "Retained runtime duration (source unspecified)";
+  const number = new Intl.NumberFormat("en-US", { maximumFractionDigits: 20 });
+  const relation = durationDays === thresholdDays ? "met" : "exceeded";
+  const threshold = `CertScore.ai’s ${thresholdDays}-day cookie-retention review threshold`;
+  return {
+    cookieName: trigger.name,
+    domain: trigger.domain,
+    path: trigger.path,
+    pageUrl: sanitizeEvidenceRequestUrl(trigger.pageUrl, { query: "omit" }) ?? null,
+    sourceRequestUrl: trigger.sourceRequestUrl ? sanitizeEvidenceRequestUrl(trigger.sourceRequestUrl, { query: "omit" }) ?? null : null,
+    ...(trigger.sourceRefs?.length ? { sourceRefs: trigger.sourceRefs } : {}),
+    durationDays,
+    durationBasis,
+    thresholdDays,
+    thresholdOperator: "greater_than_or_equal" as const,
+    thresholdOwner: "CertScore.ai" as const,
+    summary: `${trigger.name} on ${trigger.domain} ${relation} ${threshold}. ${durationLabel} was ${number.format(durationDays)} days.${context ? ` ${context}` : ""}`,
+  };
+}
+
+export type CookieRetentionReviewPresentation = NonNullable<ReturnType<typeof describeCookieRetentionReview>>;

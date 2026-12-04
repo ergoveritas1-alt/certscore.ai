@@ -55,6 +55,19 @@ export type RuntimeCookieEvidenceRow = {
   timingEvidence: "before_consent_cookie_write" | "initial_cookie_snapshot" | "periodic_cookie_snapshot" | "unknown";
 };
 
+export function describeRuntimeCookieDuration(cookie: Pick<RuntimeCookieEvidenceRow, "lifespanSource" | "lifespanSeconds" | "expiresAt" | "setMethod">) {
+  const seconds = cookie.lifespanSeconds;
+  if (typeof seconds !== "number" || !Number.isFinite(seconds) || seconds < 0) return undefined;
+  switch (cookie.lifespanSource) {
+    case "max_age": return seconds > 0 ? { label: cookie.setMethod === "set_cookie_header"
+      ? "Configured lifetime in Set-Cookie (Max-Age)" : "Configured lifetime (Max-Age)", seconds } : undefined;
+    case "expires": return cookie.expiresAt && Number.isFinite(Date.parse(cookie.expiresAt))
+      ? { label: "Time to configured expiry at Set-Cookie observation", seconds } : undefined;
+    case "browser_expiry": return { label: "Time remaining at browser inspection", seconds };
+    default: return undefined;
+  }
+}
+
 export type PreConsentStorageAssessmentStatus =
   | "classified_nonessential_observed"
   | "classified_zero"

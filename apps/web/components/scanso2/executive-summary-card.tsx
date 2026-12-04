@@ -542,79 +542,17 @@ function buildPreConsentTrackingCardCopy(finding: CertScoreFinding): ExecutiveFi
   };
 }
 
-function formatDurationDays(days: number) {
-  if (days >= 365) {
-    const years = days / 365;
-    return years >= 2 ? `${years.toFixed(years >= 10 ? 0 : 1)} years` : "1 year";
-  }
-  return `${Math.round(days)} days`;
-}
-
-function formatApproxDurationDays(days: number) {
-  return `${formatDurationDays(days)} (${Math.round(days)} days)`;
-}
-
 function getCookieRetentionRows(finding: CertScoreFinding) {
-  const details = finding.evidenceDetails as (Record<string, unknown> & { counts?: Record<string, unknown> }) | undefined;
-  const rows = [
-    details?.["cookieRetentionEvidence"],
-    details?.["longLivedCookieEvidence"],
-    details?.["retentionEvidence"],
-    details?.["cookies"]
-  ].flatMap((value) => Array.isArray(value) ? value : []);
-
-  return rows.filter((row): row is Record<string, unknown> => Boolean(row) && typeof row === "object" && !Array.isArray(row));
-}
-
-function getCookieDurationDays(row: Record<string, unknown>) {
-  const value =
-    row.durationDays ??
-    row.duration_days ??
-    row.lifetimeDays ??
-    row.lifetime_days ??
-    row.retentionDays ??
-    row.retention_days;
-  if (typeof value === "number" && Number.isFinite(value) && value > 0) {
-    return value;
-  }
-  const maxAge = row.maxAgeSeconds ?? row.max_age_seconds ?? row.maxAge ?? row.max_age;
-  return typeof maxAge === "number" && Number.isFinite(maxAge) && maxAge > 0 ? maxAge / 86400 : null;
+  const rows = finding.evidenceDetails?.cookieEvidence?.retainedRuntimeCookies;
+  return Array.isArray(rows) ? rows.filter((row): row is Record<string, unknown> =>
+    Boolean(row) && typeof row === "object" && !Array.isArray(row)) : [];
 }
 
 function buildCookieRetentionCardCopy(finding: CertScoreFinding): ExecutiveFindingCardCopy {
-  const rows = getCookieRetentionRows(finding);
-  const counts = finding.evidenceDetails?.counts ?? {};
-  const longLivedCount =
-    typeof counts.longLivedCookieCount === "number" && counts.longLivedCookieCount > 0
-      ? counts.longLivedCookieCount
-      : rows.length;
-  const trackingCount =
-    typeof counts.longLivedTrackingCookieCount === "number" && counts.longLivedTrackingCookieCount > 0
-      ? counts.longLivedTrackingCookieCount
-      : rows.filter((row) => /tracking|advert|marketing|analytics/i.test(String(row.classification ?? row.category ?? ""))).length;
-  const longestDuration = rows
-    .map(getCookieDurationDays)
-    .filter((value): value is number => typeof value === "number")
-    .sort((a, b) => b - a)[0] ?? null;
-  const thresholdDays = longestDuration ? (longestDuration >= 365 ? 365 : 180) : null;
-  const thresholdText =
-    longestDuration && thresholdDays
-      ? ` Longest observed lifetime was about ${formatApproxDurationDays(longestDuration)}, exceeding CertScore.ai's ${thresholdDays}-day cookie-retention review threshold by about ${Math.max(0, Math.round(longestDuration - thresholdDays))} days.`
-      : "";
-  const vendors = getRepresentativeVendorNames(finding, 2);
-  const domains = getRepresentativeDomainNames(finding, 2);
-  const summary = `${longLivedCount || "Multiple"} long-lived cookie${longLivedCount === 1 ? "" : "s"} retained${trackingCount ? `, including ${trackingCount} tracking-classified` : ""}.${thresholdText}`;
-  const context = "Long cookie lifetimes can raise retention, minimization, consent, opt-out, and disclosure review questions.";
-
   return {
-    evidenceBasis: [
-      vendors.length > 0 ? `Representative vendors: ${formatInlineList(vendors)}.` : null,
-      domains.length > 0 ? `Representative domains: ${formatInlineList(domains)}.` : null,
-      longestDuration && thresholdDays ? `Longest observed lifetime: about ${formatApproxDurationDays(longestDuration)}; CertScore.ai threshold: ${thresholdDays} days.` : null,
-      CERTSCORE_REVIEW_DISCLAIMER
-    ].filter(Boolean).join(" "),
-    reviewFocus: "Confirm each cookie's purpose, vendor role, consent state, retention disclosure, opt-out behavior, and whether the observed lifetime is intentionally configured.",
-    summary: `${summary} ${context}`
+    evidenceBasis: CERTSCORE_REVIEW_DISCLAIMER,
+    reviewFocus: "Confirm each cookie’s purpose, consent state and retention disclosure.",
+    summary: finding.shortSummary,
   };
 }
 
@@ -3497,8 +3435,8 @@ function buildFindingEvidenceHighlights(finding: CertScoreFinding) {
     for (const row of getCookieRetentionRows(finding).slice(0, 3)) {
       const name = getFirstStringValue(row, ["cookieName", "cookie_name", "name"]) ?? "retained cookie";
       const domain = getFirstStringValue(row, ["domain", "cookieDomain", "cookie_domain", "host"]);
-      const durationDays = getCookieDurationDays(row);
-      highlightRows.push(`"${name}"${domain ? `, "domain": "${domain}"` : ""}${durationDays ? `, "durationDays": ${Math.round(durationDays)}` : ""}`);
+      const durationDays = typeof row.durationDays === "number" ? row.durationDays : null;
+      highlightRows.push(`"${name}"${domain ? `, "domain": "${domain}"` : ""}${durationDays ? `, "durationDays": ${durationDays}` : ""}`);
     }
   }
 

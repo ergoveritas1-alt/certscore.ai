@@ -1,4 +1,5 @@
 import { reportScanExecution } from "../../lib/scans/report-scan-execution";
+import { projectReportPriorityFindings } from "../../lib/scans/report-priority-projection";
 import { retainedConsentAssessment } from "../../lib/scans/after-action-report-eligibility";
 import { projectRetainedAdTechRequestDetails } from "../../lib/scans/adtech-request-details";
 import { projectActionResourceInventory } from "../../lib/scans/action-resource-inventory";
@@ -265,6 +266,7 @@ function buildRuntimeAppendix(scanRecord: ScanDetailResponse, normalizedConcerns
         path: cookie.cookiePath ?? null,
         expiresAt: cookie.expiresAt ?? null,
         lifespanSeconds: cookie.lifespanSeconds ?? null,
+        lifespanSource: cookie.lifespanSource ?? null,
         party: cookie.party,
         essentiality: cookie.essentiality ?? null,
         essentialityConfidence: cookie.essentialityConfidence ?? null,
@@ -392,6 +394,9 @@ export function buildCanonicalReportExport(scanRecord: ScanDetailResponse, fullS
   const siteAssessment = fullSite ? projectSiteAssessment(fullSite) : undefined;
   const executiveSummary = buildExecutiveSummary({ assessment, checklistPresentation: canonical.checklistPresentation,
     findings: findings.filter(finding => finding.unifiedFindingId !== SITE_INTEGRITY_FINDING_ID) });
+  const cookieRetentionReviews = focus === "gdpr_eprivacy" ? projectReportPriorityFindings([], canonical.ownerUnifiedFindings
+    .filter(finding => finding.unifiedFindingId === "cookie_retention_lifetime_review_signal"))
+    .flatMap(finding => finding.cookieRetention ? [finding.cookieRetention] : []) : [];
   if (focus === "ccpa_cpra") executiveSummary.sentences = [
     "CCPA/CPRA review assesses privacy notices, California rights, request methods, collection notices, sale/sharing disclosures and choices.",
     privacyAuditEvidence ? `${privacyAuditEvidence.controls.length} observed privacy-choice/settings surfaces${privacyAuditEvidence.contractVersion === "certscore.privacy-audit-evidence.v2" && privacyAuditEvidence.controlCandidates.length ? ` and ${privacyAuditEvidence.controlCandidates.length} link candidates needing proof` : ""}, plus ${privacyAuditEvidence.notices.length} notice documents, are retained in the bounded workpaper. Presence does not establish a working opt-out or adequate disclosure.`
@@ -437,7 +442,7 @@ export function buildCanonicalReportExport(scanRecord: ScanDetailResponse, fullS
       pagesRequested: scanRecord.scan.pagesRequested,
       pagesScanned: siteAssessment?.pagesScanned ?? scanRecord.scan.pagesScanned,
     },
-    executiveSummary,
+    executiveSummary: { ...executiveSummary, ...(cookieRetentionReviews.length ? { cookieRetentionReviews } : {}) },
     visualReferences:buildReportVisualReferences(scanRecord,assessment?.scan.finalUrl??assessment?.scan.requestedUrl),
     ...(pageInformation?{pageInformation}:{}),
     gdprEprivacyReview: canonical.checklistPresentation
