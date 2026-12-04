@@ -267,6 +267,11 @@ test("renders a multi-section canonical report as a valid bounded PDF", async ()
             confidence: 0.95,
             directVsInferred: "direct",
           }],
+          privacyDisclosure: {
+            version: 2, truncated: false,
+            excerpts: [{ text: "How we handle contact information.", association: "inside_form",
+              links: [{ label: "Privacy policy", url: "https://example.test/contact-privacy?token=PRIVATE_FORM_LINK" }] }],
+          },
           evidenceRefs: [{ refId: "form-ref-1" }],
           confidence: 0.95,
           directVsInferred: "direct",
@@ -356,6 +361,9 @@ test("renders a multi-section canonical report as a valid bounded PDF", async ()
   assert.match(pdfText, /Accessibility evidence unavailable; conformance remains unknown/);
   assert.match(pdf.toString("latin1"), /Contact form/);
   assert.match(pdf.toString("latin1"), /Work email/);
+  assert.match(pdfText, /Within this form/);
+  assert.match(pdfText, /Captured privacy link: https:\/\/example.test\/contact-privacy/);
+  assert.doesNotMatch(pdfText, /PRIVATE_FORM_LINK/);
   assert.doesNotMatch(pdf.toString("latin1"), /Public data collection surfaces/);
   assert.equal(pdf.toString("latin1").match(/Controller\/contact disclosure/g)?.length, 1);
   assert.doesNotMatch(pdf.toString("latin1"), /Assessment: Complete; evidence coverage: Complete/);

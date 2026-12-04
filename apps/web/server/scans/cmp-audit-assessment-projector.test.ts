@@ -1393,7 +1393,7 @@ test("privacy link diagnostics remain score-neutral and source-bound through can
     input.cmpPreferencesEvidence!.status = "limited";
     input.cmpPreferencesEvidence!.checkpoints = { version: "cmp_partial_capture.v1", documentToken: "loader-1", privacyLinks: true, declarations: false, controls: false, controlsSurface: "first_layer" };
     const rejected = deriveCmpAuditAssessment(input);
-    assert.ok(!rejected || !rejected.rows.find(row => row.id === "privacy_access")!.detail.includes("Privacy policy found."));
+    if (rejected) assert.notEqual(rejected.rows.find(row => row.id === "privacy_access")?.detail, row.detail);
   }
   const legacy = bundle(); legacy.cmpPreferencesEvidence!.privacyLinks[0]!.hitTargetBeforeAction = false;
   const before = JSON.stringify(legacy);
@@ -1662,6 +1662,7 @@ test("Termly passive public policy hit tests survive canonical persistence witho
  const concerns=buildNormalizedConcerns({runtimeArtifacts:persisted,reviewFindingCandidates:[],validationFindings:[]});
  const report=projectCmpAudit({scanId:input.scanId,consentControlAssessment:assessment,normalizedConcerns:concerns});
  assert.equal(report.rows.find(r=>r.id==='privacy_access')?.status,'Observed');assert.match(report.rows.find(r=>r.id==='privacy_access')!.detail!,/after scrolling/);
+ assert.match(report.rows.find(r=>r.id==='privacy_access')!.detail!, /Privacy link captured on https:\/\/example.com\//);
  assert.ok(concerns.filter(c=>c.originKey.startsWith('consent.cmp_audit.')).every(c=>!c.scoreEffects?.length));assert.deepEqual(input,before);
  input.cmpBasicEvidence.privacyLinks[0]!.hitTargetBeforeAction=false;
  input.cmpBasicEvidence.privacyLinks[0]!.access!.outcome='hit_target_missed';
@@ -1680,6 +1681,62 @@ test("Termly passive public policy hit tests survive canonical persistence witho
  assert.match(deriveCmpAuditAssessment(input)!.rows.find(r=>r.id==='privacy_access')!.detail,/marked hidden/,'A passive diagnostic must not overwrite another retained inspection');
  delete input.cmpPreferencesEvidence;
  input.cmpBasicEvidence.privacyLinks[0]!.url='https://foreign.test/privacy';assert.equal(deriveCmpAuditAssessment(input),undefined);
+});
+
+test("a banner link keeps its placement, independent destination and pre-choice access separate", () => {
+  const input = bundle();
+  delete input.cmpPreferencesEvidence;
+  input.completedAt = "2026-10-13T00:00:02.000Z";
+  input.domSnapshots = [{ url: input.url, capturedAtMs: 100, consentStateAtTime: "pre_consent",
+    documentIdentity: { source: "cdp_loader_id", token: "banner-loader" } }] as CanonicalEvidenceBundle["domSnapshots"];
+  const url = `${input.url}privacy?token=private-fixture-value`;
+  const finalUrl = `${input.url}legal/privacy`;
+  input.cmpBasicEvidence = {
+    contractVersion: "certscore.cmp-basic-evidence.v1", sourceLane: "consent_proof", scanId: input.scanId,
+    targetUrl: input.url, documentUrl: input.url, documentToken: "banner-loader", capturedAtMs: 100,
+    provider: "HubSpot Consent Banner", controls: [], declarations: [], serviceNames: [],
+    privacyLinks: [{ url, hitTargetBeforeAction: true, access: { version: "privacy_link_access.v1", outcome: "reachable" } }],
+    captureProgress: { version: "cmp_capture_checkpoints.v1", documentToken: "banner-loader", privacyLinksAtMs: 100 },
+    limitations: ["passive_first_layer_only", "declaration_inventory_not_complete"],
+  };
+  Object.assign(input.policySurfaceObservations[0]!, { url, normalizedUrl: url, finalUrl,
+    surfaceType: "privacy_policy", status: "fetched", documentRole: "policy_document" });
+  const accessRow = () => deriveCmpAuditAssessment(input)!.rows.find(row => row.id === "privacy_access")!;
+  const observed = accessRow();
+  assert.equal(observed.status, "observed");
+  assert.ok(observed.detail.includes(`captured in the HubSpot Consent Banner on ${input.url}`));
+  assert.ok(observed.detail.includes(`Independent fetch reached the privacy notice at ${finalUrl}`));
+  assert.match(observed.detail, /Opening the link from the captured surface remains unverified/);
+  assert.doesNotMatch(observed.detail, /private-fixture-value/);
+  assert.ok(observed.evidenceRefs.includes("CanonicalEvidenceBundle.json#cmpBasicEvidence.privacyLinks[0]"));
+  assert.ok(observed.evidenceRefs.includes("CanonicalEvidenceBundle.json#policySurfaceObservations[0]"));
+
+  // A different requested link with the same final URL does not bind this href.
+  input.policySurfaceObservations[0]!.normalizedUrl = `${input.url}privacy?token=another-fixture-value`;
+  const unrelated = accessRow();
+  assert.equal(unrelated.status, "observed");
+  assert.match(unrelated.detail, /Privacy notice destination remains unverified/);
+  assert.doesNotMatch(unrelated.detail, /Independent fetch reached/);
+  assert.ok(!unrelated.evidenceRefs.includes("CanonicalEvidenceBundle.json#policySurfaceObservations[0]"));
+
+  // A verified destination cannot turn a missed hit test into reachable access.
+  input.policySurfaceObservations[0]!.normalizedUrl = url;
+  const link = input.cmpBasicEvidence.privacyLinks[0]!;
+  link.hitTargetBeforeAction = false;
+  link.access = { version: "privacy_link_access.v1", outcome: "hit_target_missed" };
+  const missed = accessRow();
+  assert.equal(missed.status, "not_assessed");
+  assert.match(missed.detail, /click-target check could not reach it/);
+  assert.ok(missed.detail.includes(`Independent fetch reached the privacy notice at ${finalUrl}`));
+
+  // The same href from a page-scoped read has no retained banner placement.
+  input.cmpBasicEvidence.privacyLinkInspection = {
+    version: "passive_public_privacy_links.v1", scope: "same_origin_page", documentToken: "banner-loader",
+  };
+  const pageLink = accessRow();
+  assert.ok(pageLink.detail.startsWith(`Privacy link captured on ${input.url}`));
+  assert.doesNotMatch(pageLink.detail, /banner/i);
+  assert.ok(pageLink.detail.includes(`Independent fetch reached the privacy notice at ${finalUrl}`));
 });
 
 test("CMP-scoped privacy diagnostics explain an unresolved check without a public-page marker",()=>{

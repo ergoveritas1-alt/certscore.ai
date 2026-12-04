@@ -5,7 +5,7 @@ import { hasBoundCmpPreferenceDocument } from "@certscore/contracts";
 import { ZodError } from "zod";
 import { projectVisibleCmpInventory, projectLoadedCmpInventory, completeConfiguredCmpNames, sanitizeEvidenceRequestUrl, verifiedMainFrameVisualCapture } from "@certscore/contracts";
 import { createHash } from "node:crypto";
-import { possibleCmpCookieTemplate, cmpBasicEvidenceSchema, type CmpPreferencesEvidence, verifyConsentControlInspection, projectPostAcceptEvidenceForReport, postAcceptEvidencePacketSchema, postRefusalEvidencePacketSchema, cmpAuditAssessmentSchema, cmpCookieExpiryEvidenceSchema, cmpAuditCriterionSchema, cmpPreferencesEvidenceSchema, type CanonicalEvidenceBundle, type CmpAuditAssessment, type ExtendedCmpCriterion } from "@certscore/contracts";
+import { possibleCmpCookieTemplate, cmpBasicEvidenceSchema, type CmpBasicEvidence, type CmpPreferencesEvidence, verifyConsentControlInspection, projectPostAcceptEvidenceForReport, postAcceptEvidencePacketSchema, postRefusalEvidencePacketSchema, cmpAuditAssessmentSchema, cmpCookieExpiryEvidenceSchema, cmpAuditCriterionSchema, cmpPreferencesEvidenceSchema, type CanonicalEvidenceBundle, type CmpAuditAssessment, type ExtendedCmpCriterion } from "@certscore/contracts";
 import { resolveCanonicalCookieKnowledge, resolveCanonicalVendorLabel } from "@certscore/vendor-resolver";
 import { KNOWN_CMP_REGISTRY, isKnownCmpCookieName } from "@website-signal-risk-scanner/shared";
 
@@ -478,15 +478,15 @@ function boundCookieSnapshot(bundle:CanonicalEvidenceBundle) {
 function privacyLinkAccessDetail(links: NonNullable<CanonicalEvidenceBundle["cmpPreferencesEvidence"]>["privacyLinks"]): string {
   if (!links.length) return "No privacy-policy link was captured in this inspection.";
   const outcomes = [...new Set(links.map(link => link.access?.outcome))];
-  if (outcomes.includes(undefined)) return "Privacy policy found; pre-consent link accessibility was not verified. This saved scan did not record why.";
+  if (outcomes.includes(undefined)) return "The privacy-policy link was captured. Pre-consent link accessibility remains unverified. This saved scan did not record why.";
   const reasons = {
-    outside_viewport: "Its link was outside the captured viewport, so pre-consent click access was not verified.",
-    not_rendered: "Its link was not rendered in the captured view.",
-    hidden: "Its link was marked hidden when inspected.",
-    transparent: "Its link was transparent when inspected.",
-    inactive: "Its link was in an inactive part of the page.",
-    pointer_disabled: "Its link did not accept pointer interaction when inspected.",
-    hit_target_missed: "Its link was on-screen, but the click-target check could not reach it.",
+    outside_viewport: "The link was outside the captured viewport, so pre-consent click access was not verified.",
+    not_rendered: "The link was not rendered in the captured view.",
+    hidden: "The link was marked hidden when inspected.",
+    transparent: "The link was transparent when inspected.",
+    inactive: "The link was in an inactive part of the page.",
+    pointer_disabled: "The link did not accept pointer interaction when inspected.",
+    hit_target_missed: "The link was on-screen, but the click-target check could not reach it.",
     inspection_incomplete: "Link accessibility inspection did not complete.",
     reachable: "Pre-consent link accessibility was verified.",
   };
@@ -494,7 +494,49 @@ function privacyLinkAccessDetail(links: NonNullable<CanonicalEvidenceBundle["cmp
     ? "A policy link or its ancestor was marked aria-hidden; pre-consent access was excluded by the safety check."
     : reasons[link.access!.outcome]))];
   if (details.length > 1) return `Privacy-policy links were found, but none was verified as reachable before consent. ${details.slice(0,3).join(" ")}`;
-  return `Privacy policy found. ${details[0]}`;
+  return details[0]!;
+}
+
+/** Add the source of a retained link to the existing access detail. A policy
+ * lane fetch joins by the requested URL and says nothing about banner navigation. */
+function describePassivePrivacyLink(bundle: CanonicalEvidenceBundle, basic: CmpBasicEvidence, row: CmpAuditAssessment["rows"][number]) {
+  if (basic.captureProgress?.privacyLinksAtMs === undefined) return;
+  const provider = KNOWN_CMP_REGISTRY.find(entry => entry.canonicalName === basic.provider);
+  if (!provider || (provider.passivePrivacyLinkInspection && !basic.privacyLinkInspection)) return;
+  const reachableIndex = basic.privacyLinks.findIndex(link => link.hitTargetBeforeAction && link.access?.outcome === "reachable");
+  const index = row.status === "observed" ? reachableIndex : basic.privacyLinks.length === 1 ? 0 : -1;
+  const link = basic.privacyLinks[index];
+  const page = sanitizeEvidenceRequestUrl(basic.documentUrl, { query: "omit" });
+  const target = sanitizeEvidenceRequestUrl(link?.url, { query: "omit" });
+  if (!link?.access || !page || !target) return;
+
+  const origin = basic.privacyLinkInspection
+    ? `Privacy link captured on ${page}.`
+    : `Privacy link captured in the ${basic.provider} on ${page}.`;
+  const access = link.hitTargetBeforeAction
+    ? link.access.scroll
+      ? "The click target was unobstructed before consent after scrolling. The viewport was restored."
+      : "The click target was unobstructed before consent."
+    : privacyLinkAccessDetail([link]);
+  const destinations = new Map<string, number>();
+  bundle.policySurfaceObservations?.forEach((surface, position) => {
+    if (surface.surfaceType === "privacy_policy" && surface.status === "fetched" &&
+        surface.documentFetchState === "fetched" && surface.documentEvaluationState === "usable" &&
+        surface.documentRole === "policy_document" && (surface.normalizedUrl ?? surface.url) === link.url && surface.finalUrl) {
+      destinations.set(surface.finalUrl, position);
+    }
+  });
+  const fetched = destinations.size === 1 ? destinations.entries().next().value : undefined;
+  const destination = sanitizeEvidenceRequestUrl(fetched?.[0], { query: "omit" });
+  const destinationDetail = destination
+    ? `${fetched?.[0] === link.url ? "" : `Link target ${target}. `}Independent fetch reached the privacy notice at ${destination}.`
+    : `Link target ${target}. Privacy notice destination remains unverified.`;
+  const detail = `${origin} ${access} ${destinationDetail} Opening the link from the captured surface remains unverified.`;
+  if (detail.length > 500) return;
+
+  row.detail = detail;
+  row.evidenceRefs.push(`CanonicalEvidenceBundle.json#cmpBasicEvidence.privacyLinks[${index}]`);
+  if (destination && fetched) row.evidenceRefs.push(`CanonicalEvidenceBundle.json#policySurfaceObservations[${fetched[1]}]`);
 }
 
 function applyInventoryFacts(bundle: CanonicalEvidenceBundle, evidence: InventoryFacts,
@@ -773,6 +815,7 @@ function deriveVerifiedCmpAuditAssessment(bundle: CanonicalEvidenceBundle, geome
   applyInventoryFacts(bundle, { ...basic, controlInventoryComplete: false, declarationInventoryComplete: false },
     {controlsUsable:basicControlsUsable,declarationsUsable:basicDeclarationsUsable,privacyUsable:basicPrivacyUsable,usable:false}, candidates,set,observations,
     { url: basic.documentUrl, token: basic.documentToken, ref: "CanonicalEvidenceBundle.json#cmpBasicEvidence" });
+  describePassivePrivacyLink(bundle, basic, candidates.find(row => row.id === "privacy_access")!);
   if(basicDeclarationsUsable && basic.configuredCategories?.length && candidates.find(row=>row.id==="categories")?.status!=="observed") {
     set("categories","partially_assessed",`${basic.configuredCategories.length} categories named in the CMP configuration. Selectable category controls were not verified.`);
     candidates.find(row=>row.id==="categories")!.inventory={categories:basic.configuredCategories.map(name=>({name,checked:null}))};
