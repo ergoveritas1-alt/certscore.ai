@@ -388,7 +388,7 @@ export function deriveCaliforniaRegulatoryScore(input: {
   const retainedPolicy = recipientPolicy &&
     assessment.contractVersion === "certscore.california-privacy-review.v10" &&
     assessment.reviewCoverage.sourceDocuments.some(document=>document.complete);
-  const observedVisit = assessment.contractVersion === "certscore.california-privacy-review.v10" && Boolean(assessment.observedScoreBasis);
+  const observedVisit = "observedScoreBasis" in assessment && Boolean(assessment.observedScoreBasis);
   // Every usable report has both postures. Coverage and unknown checks remain
   // independent; no eligible findings means no deductions, not a verified pass.
   const scoreAvailable = observedVisit || ready || deductions.length > 0 || retainedPolicy;

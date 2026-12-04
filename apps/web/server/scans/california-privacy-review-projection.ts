@@ -20,7 +20,7 @@ import { assessCaliforniaRightsClauses,assessCaliforniaSaleSharingClauses, inspe
 import { californiaPrivacyReviewSchema, classifyPrivacySurface, isCurrentCaliforniaChoiceInspection, privacyChoiceInspectionSchema, type CanonicalEvidenceBundle } from "@certscore/contracts";
 import { projectPrivacyAuditEvidence } from "./privacy-audit-projection";
 import { projectCaliforniaReviewCoverage, type CaliforniaPolicyEvidence } from "./california-review-coverage-projection";
-import { projectCaliforniaObservedScoreBasis } from "./california-observed-score-basis";
+import { projectCaliforniaObservedScoreBasis, projectSitsOct08ObservedScoreBasis } from "./california-observed-score-basis";
 import { hardenCaliforniaOptOutShadow, CALIFORNIA_RESTRICTION_SHADOW_LIMITS, materializeCaliforniaAgentRegistration, assessCaliforniaRestrictionShadow, type CaliforniaRestrictionShadow } from "@certscore/contracts";
 
 export type CaliforniaShadowOptions = {
@@ -119,6 +119,10 @@ export function projectCaliforniaPrivacyReview(bundle: CanonicalEvidenceBundle, 
   const disclosurePolicy = clausePolicy || bundle.policySurfaceInspection?.californiaReviewPolicy === "california-privacy-review.v4";
   const captureBasedPolicy = disclosurePolicy || bundle.policySurfaceInspection?.californiaReviewPolicy === "california-privacy-review.v3";
   const newCoverage = captureBasedPolicy || bundle.policySurfaceInspection?.californiaReviewPolicy === "california-privacy-review.v2" || isCurrentCaliforniaChoiceInspection(inspection);
+  // Verify the original runtime document while retaining the capture's v1 review rules.
+  const observedScoreBasis = transferPolicy
+    ? projectCaliforniaObservedScoreBasis(bundle, source, documentUrl)
+    : newCoverage ? undefined : projectSitsOct08ObservedScoreBasis(bundle, source, documentUrl);
   const reviewCoverage = newCoverage ? projectCaliforniaReviewCoverage(bundle, source!.sha256!, {
     documentUrl:documentUrl, inspection, choiceSurface, controls, ...(verifiedOptOut ? {optOutObservation:verifiedOptOut}:{}),
   }, policyEvidence) : undefined;
@@ -288,7 +292,8 @@ export function projectCaliforniaPrivacyReview(bundle: CanonicalEvidenceBundle, 
     policyVersion: transferPolicy ? "california-privacy-review.v10" : readUsePolicy ? "california-privacy-review.v9" : runtimePurposePolicy ? "california-privacy-review.v8" : categoryPolicy ? "california-privacy-review.v7" : refinedPolicy ? "california-privacy-review.v6" : clausePolicy ? "california-privacy-review.v5" : disclosurePolicy ? "california-privacy-review.v4" : captureBasedPolicy ? "california-privacy-review.v3" : newCoverage ? "california-privacy-review.v2" : "california-privacy-review.v1",
     scanId: bundle.scanId, documentUrl: documentUrl, capturedAt: bundle.completedAt,
     sourceHash: source!.sha256, verificationStatus: "verified", scoreEffect: "none", applicability: "not_determined",
-    ...(transferPolicy ? {rightsReviewScorePolicy: bundle.policySurfaceInspection?.rightsReviewScorePolicy, observedScoreBasis:projectCaliforniaObservedScoreBasis(bundle,source,documentUrl)} : {}),
+    ...(transferPolicy ? {rightsReviewScorePolicy: bundle.policySurfaceInspection?.rightsReviewScorePolicy} : {}),
+    ...(observedScoreBasis ? {observedScoreBasis} : {}),
     ...(policyDateAssessment ? {policyDateAssessment} : {}),
     ...(policyChoiceMethods ? {policyChoiceMethods} : {}),
     ...(presenceLinks.length ? {choicePresence:{version:"privacy_choice_presence.v2",effectiveness:"not_verified",links:presenceLinks}} : {}),
