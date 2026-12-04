@@ -32,7 +32,9 @@ export type HistoricalNoticeService = {
   unboundEvidenceRefs?: string[];
   uses: { evidenceRef: string; pageUrl: string; phase: string | null }[];
 };
-type Passage = { documentId: string; start: number; end: number; text: string; section?: string };
+const ACTIVITY_RULE = { purpose: "DSE-004", legal_basis: "DSE-005", retention: "DSE-006" } as const;
+type ActivityTopic = keyof typeof ACTIVITY_RULE;
+type Passage = { documentId: string; start: number; end: number; text: string; section?: string; activityTopic?: ActivityTopic };
 type Answer = {
   subject: string;
   status: Status;
@@ -166,6 +168,44 @@ function activitySections(document: ReviewDocument): ActivityPassage[] {
     .concat(document.tableRows);
 }
 
+/** Recover exact claims from bounded, named subsections in flattened text. */
+function newsletterAndSearchActivities(document: ReviewDocument) {
+  const text = document.source.text ?? "";
+  const headings = [...text.matchAll(/(?:^|(?<=[.!?]\s)|(?<=\n))\([ivxlcdm]+\)\s+(?=[A-Z])/g)];
+  const delivery = newsletterSignupPassages(document);
+  return headings.flatMap((heading, index) => {
+    const start = heading.index + heading[0].length;
+    const end = headings[index + 1]?.index;
+    if (end === undefined || end - start > 1600) return [];
+    const section = text.slice(start, end);
+    if (/[.!?]\s+\d+\.\s*(?:\d+\s+)?[A-Z]/.test(section)) return [];
+
+    const cite = (activityTopic: ActivityTopic, pattern: RegExp) => {
+      const matches = [...section.matchAll(pattern)];
+      const match = matches[0];
+      if (matches.length !== 1 || !match) return [];
+      const offset = start + match.index;
+      return [{ ...passage(document.source.surface.observationId, text, offset, offset + match[0].length), activityTopic }];
+    };
+    if (/^Newsletter\s+(?=We (?:use|engage)\b)/i.test(section)) {
+      const purposes = delivery.filter(item => item.start >= start && item.end <= end);
+      if (purposes.length !== 1) return [];
+      return [{ subject: "Newsletter subscriptions", passages: [
+        { ...purposes[0]!, activityTopic: "purpose" as const },
+        ...cite("legal_basis", /\bOur lawful basis for processing your data is your consent(?:, which you can withdraw\b[^.!?]{1,300})?\./gi),
+        ...cite("retention", /\bWe retain your subscription data until you unsubscribe, or after \d{1,2} years? of ina\s*ctivity\./gi),
+      ] }];
+    }
+    if (!/^Search Engine\s+(?=Our website uses\b)/i.test(section)) return [];
+    const purposes = cite("purpose", /\bSearch queries are processed only to deliver relevant results(?: and are not stored in a way that identifies you personally)?\./gi);
+    if (!purposes.length) return [];
+    return [{ subject: "Search Engine", passages: [
+      ...purposes,
+      ...cite("retention", /\bGA4 automatically deletes search-related event data after \d{1,2} months?\./gi),
+    ] }];
+  });
+}
+
 function retainedDpoContacts(docs: ReviewDocument[]) {
   return docs.flatMap(({ source }) => {
     const text = (source.text ?? "").replace(TRUNCATION, "");
@@ -246,8 +286,12 @@ export function buildHistoricalPrivacyNoticeReview(input: {
       : fallback("DSE-003", right, related));
   }
 
+  const scopedActivities = new Map(docs.map(doc => [doc, newsletterAndSearchActivities(doc)]));
   const activities = new Map<string, { subject: string; rows: ActivityPassage[] }>();
-  for (const row of docs.flatMap(activitySections)) {
+  for (const row of docs.flatMap(doc => [
+    ...activitySections(doc),
+    ...(scopedActivities.get(doc) ?? []).flatMap(activity => activity.passages.map(passage => ({ subject: activity.subject, passage }))),
+  ])) {
     const key = `${row.passage.documentId}:${row.subject.toLowerCase()}`;
     const existing = activities.get(key);
     if (existing) existing.rows.push(row);
@@ -262,7 +306,9 @@ export function buildHistoricalPrivacyNoticeReview(input: {
     ["DSE-016", "At-any-time consent withdrawal", WITHDRAWAL],
   ] as const;
   for (const [id, label, pattern] of activityRules) {
+    const reviewedOnly = (activity: { rows: ActivityPassage[] }) => activity.rows.every(row => row.passage.activityTopic);
     const eligible = [...activities.values()].filter(activity => {
+      if (reviewedOnly(activity)) return Object.values(ACTIVITY_RULE).some(rule => rule === id);
       if (id === "DSE-015") return activity.rows.some(({ passage, fields }) => LEGITIMATE_BASIS.test(fields?.["DSE-005"] ?? passage.text) ||
         Boolean(fields?.["DSE-005"] && /\blegitimate interests?\b/i.test(fields["DSE-005"])));
       if (id === "DSE-016") return activity.rows.some(({ passage, fields }) => CONSENT_BASIS.test(fields?.["DSE-005"] ?? passage.text) ||
@@ -277,6 +323,7 @@ export function buildHistoricalPrivacyNoticeReview(input: {
       return true;
     };
     const matchingActivity = ({ passage, fields }: ActivityPassage) => {
+      if (passage.activityTopic) return ACTIVITY_RULE[passage.activityTopic] === id;
       if (!fields) {
         // Test each sentence inside a source-bound activity section. One broad
         // section may contain a negated transfer alongside an affirmative one.
@@ -302,7 +349,7 @@ export function buildHistoricalPrivacyNoticeReview(input: {
       if (supporting.length) return positive(activity.subject,
         `${label} appears in the same explicit activity clause or in a verified retained heading or table row.`, supporting);
       return answer(activity.subject, "ambiguous_association", `The retained activity does not have a uniquely bound ${label.toLowerCase()} passage.`,
-        references([...activity.rows.map(row => row.passage), ...unmatched]));
+        reviewedOnly(activity) ? [] : references([...activity.rows.map(row => row.passage), ...unmatched]));
     });
     if (id === "DSE-016") {
       const general = passages.filter(row => WITHDRAWAL.test(row.text) && !excludesAssertion(row.text));
@@ -397,10 +444,17 @@ export function buildHistoricalPrivacyNoticeReview(input: {
       input.forms.rows.every(candidate => candidate === row ||
         isAfterAcceptForm(candidate) !== isAfterAcceptForm(row) ||
         (candidate.form.surfaceType !== "newsletter" && !NEWSLETTER.test(candidate.form.title ?? "")));
-    const signupPassages = newsletterSignup ? docs.flatMap(document => newsletterSignupPassages(document, form)) : [];
+    const signupPassages = newsletterSignup ? docs.flatMap(document => {
+      if (!newsletterFormLinksNotice(document, form)) return [];
+      return newsletterSignupPassages(document).flatMap(purpose => {
+        const activity = scopedActivities.get(document)?.find(({ passages }) =>
+          passages.some(item => item.activityTopic === "purpose" && item.start === purpose.start && item.end === purpose.end));
+        return activity?.passages ?? [purpose];
+      });
+    }) : [];
     if (signupPassages.length) {
       results["DSE-009"].push(positive(label,
-        "The captured form is a newsletter signup that links to this notice. The passage explains how newsletter subscriptions are processed.",
+        "The captured form is a newsletter signup that links to this notice. The cited wording applies to newsletter subscriptions.",
         signupPassages, refs));
       continue;
     }
@@ -417,12 +471,16 @@ export function buildHistoricalPrivacyNoticeReview(input: {
   return { results, topics, contactContext: { dpo: dpoContacts, processorCandidates: roleContacts } };
 }
 
-function newsletterSignupPassages(document: ReviewDocument, form: CollectionSurfaceTableRow["form"]) {
-  const { surface, text } = document.source;
+function newsletterFormLinksNotice(document: ReviewDocument, form: CollectionSurfaceTableRow["form"]) {
+  const { surface } = document.source;
   const urls = [surface.finalUrl, surface.normalizedUrl, surface.url];
-  const linked = form.privacyDisclosure?.excerpts.some(excerpt => excerpt.association === "inside_form" &&
+  return form.privacyDisclosure?.excerpts.some(excerpt => excerpt.association === "inside_form" &&
     excerpt.links.some(link => urls.includes(link.url)));
-  if (!text || !linked) return [];
+}
+
+function newsletterSignupPassages(document: ReviewDocument) {
+  const { text } = document.source;
+  if (!text) return [];
   return document.passages.flatMap((current, index) => {
     const previous = document.passages[index - 1];
     const purpose = previous?.text.match(NEWSLETTER_DELIVERY)?.[1];

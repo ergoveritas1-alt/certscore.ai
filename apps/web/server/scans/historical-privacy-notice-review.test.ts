@@ -159,4 +159,36 @@ test("a newsletter passage is bound to the uniquely identified signup and its ex
   assert.ok(withForms(signup, duplicate).results["DSE-009"].every(row => row.status !== "passage_supported"));
   const outside = { ...signup, form: { ...signup.form, privacyDisclosure: undefined } };
   assert.equal(withForms(outside).results["DSE-009"][0]?.status, "insufficient_retained_evidence");
+
+  const searchPurpose = "Search queries are processed only to deliver relevant results and are not stored in a way that identifies you personally.";
+  const searchRetention = "GA4 automatically deletes search-related event data after 2 months.";
+  const basis = "Our lawful basis for processing your data is your consent, which you can withdraw at any time.";
+  const retention = "We retain your subscription data until you unsubscribe, or after 2 years of ina ctivity.";
+  const search = `(iv) Search Engine Our website uses WordPress’s built-in search feature. ${searchPurpose} ${searchRetention}`;
+  const newsletter = `(v) Newsletter ${processing} ${basis} ${retention}`;
+  const hosting = "(vi) Hosting We use a hosting provider to maintain the website.";
+  const numberedText = [search, newsletter, hosting].join(" ");
+  const numbered = review(fixtureDocument(numberedText), { forms: {
+    rows: [signup, neighbor], passiveStatus: "observed", afterAcceptStatus: "unavailable",
+  } });
+  const passages = (id: "DSE-004" | "DSE-005" | "DSE-006", subject: string) =>
+    numbered.results[id].find(row => row.subject === subject)?.passages.map(row => row.text);
+  assert.deepEqual(passages("DSE-004", "Newsletter subscriptions"), [processing]);
+  assert.deepEqual(passages("DSE-005", "Newsletter subscriptions"), [basis]);
+  assert.deepEqual(passages("DSE-006", "Newsletter subscriptions"), [retention]);
+  assert.deepEqual(passages("DSE-004", "Search Engine"), [searchPurpose]);
+  assert.deepEqual(passages("DSE-006", "Search Engine"), [searchRetention]);
+  assert.equal(numbered.results["DSE-005"].find(row => row.subject === "Search Engine")?.status, "ambiguous_association");
+  assert.deepEqual(passages("DSE-005", "Search Engine"), []);
+  assert.deepEqual(numbered.results["DSE-009"][0]?.passages.map(row => [row.activityTopic, row.text]), [
+    ["purpose", processing], ["legal_basis", basis], ["retention", retention],
+  ]);
+  assert.deepEqual(numbered.results["DSE-009"][1]?.passages, []);
+  assertExact(numberedText, numbered);
+
+  const siblingText = [search, `(v) Newsletter ${processing} See our Cookies Policy.`, hosting, basis, retention].join(" ");
+  const sibling = review(fixtureDocument(siblingText), { forms: {
+    rows: [signup], passiveStatus: "observed", afterAcceptStatus: "unavailable",
+  } });
+  assert.deepEqual(sibling.results["DSE-009"][0]?.passages.map(row => row.text), [processing]);
 });
