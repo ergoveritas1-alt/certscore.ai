@@ -80,6 +80,9 @@ export function projectCmpAudit(input: {
   const controlReport = availability.report;
   const assessment = parsed.success && controlReport ? parsed.data : null;
   const firstLayer = assessment ? firstLayerReportingControls(assessment) : null;
+  const options = firstLayer?.reported.filter(control => control.intent === "options" &&
+    control.documentId && control.documentId === assessment?.document.canonicalDocumentId &&
+    (!assessment.document.canonicalDocumentToken || control.documentToken === assessment.document.canonicalDocumentToken)) ?? [];
   const necessaryOnly = firstLayer?.necessaryOnly[0];
   const correctedReject = necessaryOnly && (assessment?.controls.reject.state !== "observed" ||
     assessment.controls.reject.layer !== "first_layer");
@@ -99,8 +102,12 @@ export function projectCmpAudit(input: {
       });
     }
     if (assessment.surface.status === "observed_actionable" || assessment.surface.status === "observed_non_actionable") {
-      set("banner", { status: "Observed", detail: "Consent surface observed on the initial visit.",
-        evidenceAnchor: "consent-review-evidence", sourceIds: ["consentControlAssessment.surface"] });
+      const labels = [...new Set(options.map(control => control.label))].slice(0, 3);
+      const names = new Intl.ListFormat("en", { type: "conjunction" }).format(labels.map(label => `“${label}”`));
+      const detail = names ? `Consent surface observed on the initial visit. Before any choice, the scan saw ${names}.`
+        : "Consent surface observed on the initial visit.";
+      set("banner", { status: "Observed", detail, evidenceAnchor: "consent-review-evidence",
+        sourceIds: [...new Set(["consentControlAssessment.surface", ...options.filter(control => labels.includes(control.label)).map(control => control.evidenceId)])].slice(0, 30) });
     } else if (assessment.surface.status === "not_observed" && assessment.coverage.status === "complete") {
       set("banner", { status: "Not observed", detail: "A cookie banner was not observed during this visit.",
         evidenceAnchor: "consent-review-evidence", sourceIds: ["consentControlAssessment.surface"] });
@@ -306,12 +313,8 @@ export function projectCmpAudit(input: {
   const hasVisibleChoices = categoryRow.status === "Observed" || categoryRow.supportingEvidence?.inventory?.privacyChoices?.length ||
     categoryRow.supportingEvidence?.inventory?.categoryEvidence?.some(capture => capture.kind === "visible_controls");
   const banner = rows.find(row => row.id === "banner")!;
-  const options = firstLayer?.reported.filter(control => control.intent === "options" &&
-    control.documentId && control.documentId === assessment?.document.canonicalDocumentId &&
-    (!assessment.document.canonicalDocumentToken || control.documentToken === assessment.document.canonicalDocumentToken)) ?? [];
   if (banner.status === "Observed" && options.length && !hasVisibleChoices) {
-    banner.detail = `${banner.detail} An Options control was observed on the first layer. This observation leaves deeper options, individual selections, and saved changes unverified.`;
-    banner.sourceIds = [...new Set([...banner.sourceIds, ...options.map(control => control.evidenceId)])].slice(0, 30);
+    banner.detail = `${banner.detail} The scan did not verify deeper panel contents, individual selections, or saved changes to individual choices.`;
   }
 
   // Attribute only an already-applied, exactly attributable family amount.

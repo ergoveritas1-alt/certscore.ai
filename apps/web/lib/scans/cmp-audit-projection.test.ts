@@ -69,6 +69,22 @@ test("audit preserves verified control results and leaves broader CMP capabiliti
   assert.deepEqual(input, before);
 });
 
+test("the banner names verified first-layer settings once and identifies the limits of that evidence", () => {
+  const { canonicalDocumentId, canonicalDocumentToken } = observedControlAssessment.document;
+  const options = { intent: "options", layer: "first_layer", visible: true, actionable: true,
+    locale: "en", observedAtMs: 10, channels: ["dom_inventory"], artifactRefs: [], classifier: null };
+  const initialDocument = { documentId: canonicalDocumentId, documentToken: canonicalDocumentToken };
+  const evidence = [
+    { ...options, ...initialDocument, evidenceId: "preferences", label: "Individual preferences" },
+    { ...options, ...initialDocument, evidenceId: "duplicate", label: "Individual preferences" },
+    { ...options, evidenceId: "other", label: "Other settings", documentId: "https://other.test/" },
+  ];
+  const consentControlAssessment = { ...observedControlAssessment, evidence };
+  const banner = find(projectCmpAudit({ scanId: "scan-1", consentControlAssessment }), "banner");
+  assert.equal(banner.detail, "Consent surface observed on the initial visit. Before any choice, the scan saw “Individual preferences”. The scan did not verify deeper panel contents, individual selections, or saved changes to individual choices.");
+  assert.deepEqual(banner.sourceIds, ["consentControlAssessment.surface", "preferences", "duplicate"]);
+});
+
 test("unknown control remains unassessed; a complete negative retains its result", () => {
   const assessment = structuredClone(observedControlAssessment);
   assessment.assessmentStatus = "limited"; assessment.coverage.status = "limited";
