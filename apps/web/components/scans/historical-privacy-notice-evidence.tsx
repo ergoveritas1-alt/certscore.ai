@@ -4,7 +4,7 @@ import { HISTORICAL_POLICY_SOURCE_ANCHOR } from "../../lib/scans/report-evidence
 import { EvidenceJumpLink } from "./evidence-jump-link";
 import { EvidenceToolDisclosure } from "./report-finding-row";
 
-import { CHECK_LABELS, TOPICS, historicalPrivacyNoticePassageMap, verifiedDocument, type CheckId, type TopicId } from "../../lib/scans/historical-privacy-notice-rows";
+import { CHECK_LABELS, TOPICS, historicalNoticeRecipientLabel, historicalPrivacyNoticePassageMap, verifiedDocument, type CheckId, type TopicId } from "../../lib/scans/historical-privacy-notice-rows";
 
 function formCoverageLabel(status: string) {
   return status === "not_observed" ? "no forms observed" : status === "observed" ? "forms observed" : status.replaceAll("_", " ");
@@ -89,7 +89,7 @@ export function historicalPrivacyNoticePassages(topic: TopicId, evidence: Histor
       const document = verifiedDocument(evidence, id)!;
       const sourceUrl = document.finalUrl ?? document.sourceUrl;
       return <section key={id} className="space-y-3" aria-label="Verified notice source">
-        <p className="break-all text-sm font-medium text-zinc-900">{topic === "transfers" && /^https?:\/\//i.test(sourceUrl)
+        <p className="break-all text-sm font-medium text-zinc-900">{(topic === "transfers" || topic === "recipients") && /^https?:\/\//i.test(sourceUrl)
           ? <a className="text-sky-700 underline" href={sourceUrl} target="_blank" rel="noopener noreferrer">{sourceUrl}</a>
           : sourceUrl}</p>
         <p className="break-all text-xs text-zinc-600">
@@ -102,6 +102,7 @@ export function historicalPrivacyNoticePassages(topic: TopicId, evidence: Histor
             <figcaption className="break-words text-xs text-zinc-600">
               {passage.section ? <p className="font-semibold text-zinc-900">{passage.section}</p> : null}
               {supported.size ? <p>Supports {[...supported].join(", ")}</p> : null}
+              {supported.size && passage.recipient ? <p>{historicalNoticeRecipientLabel(passage)}</p> : null}
               {related.size ? <p>Related wording for {[...related].join(", ")}</p> : null}
               <p>UTF-16 offsets {passage.start}–{passage.end} (end exclusive)</p>
             </figcaption>
