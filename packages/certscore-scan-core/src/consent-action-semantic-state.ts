@@ -1,3 +1,4 @@
+import type { KlaroLocalSave } from "./klaro-local-reject-state.js";
 import { decodeKlaroServiceDecision, readKlaroConfiguration, type KlaroBaseline } from "./klaro-consent-state.js";
 import {receiptCaptureToken,retainReceiptWrites,retainReceiptCookies} from './consent-receipt-capture.js';
 import { verifyLegacyCookieYesReceipt, legacyCookieYesIdentity, type CookieYesLegacyBaseline } from "./cookieyes-legacy-consent-state.js";
@@ -46,7 +47,8 @@ async function readActionStateSnapshot(scope: Page | Frame) {
   retainReceiptWrites(receiptToken,Array.isArray(raw)?raw:raw.writes);
   if (Array.isArray(raw)) return {writes:raw as ActionStateWrite[],complianz:undefined,cookieYesLegacy:undefined};
   recordCmpPassiveRead(token,raw.passive);
-  return {writes:raw.writes,complianz:raw.complianz,cookieYesLegacy:raw.cookieYesLegacy};
+  return {writes:raw.writes,complianz:raw.complianz,cookieYesLegacy:raw.cookieYesLegacy,
+    klaroLocalSave: "klaroLocalSave" in raw ? raw.klaroLocalSave : undefined};
 }
 
 /** Serialized without imported closures; only own loaded data and bounded DOM
@@ -56,6 +58,7 @@ export function readConsentActionSnapshot(control?: Element | void) {
       __certscoreReadCmpPassiveEvents?: () => unknown;
       __certscoreReadPostAcceptWrites?: () => ActionStateWrite[];
       __certscoreReadPostRefusalWrites?: () => ActionStateWrite[];
+      __certscoreKlaroLocalRejectSave?: { read?: () => KlaroLocalSave | undefined };
     };
     const writes=(target.__certscoreReadPostAcceptWrites ?? target.__certscoreReadPostRefusalWrites)?.() ?? [];
     let passive:unknown;try { passive=target.__certscoreReadCmpPassiveEvents?.(); } catch { /* Optional diagnostics cannot discard writes. */ }
@@ -115,7 +118,9 @@ export function readConsentActionSnapshot(control?: Element | void) {
       }
       }
     } catch { /* Incomplete or unsupported current category proof stays unknown. */ }
-    return {writes, passive, complianz, cookieYesLegacy, legacyControlBound};
+    let klaroLocalSave: KlaroLocalSave | undefined;
+    try { klaroLocalSave = target.__certscoreKlaroLocalRejectSave?.read?.(); } catch { /* No bound save was available. */ }
+    return {writes, passive, complianz, cookieYesLegacy, legacyControlBound, klaroLocalSave};
 }
 
 /** One bounded passive baseline read on the already selected control. The
@@ -261,8 +266,22 @@ export async function verifiedCanonicalStateWrite(input: {
   let cookieRead: ReturnType<BrowserContext["cookies"]> | undefined;
   const storageReads = new Map<string, Promise<string | undefined>>();
   const klaro = input.klaroBaseline;
-  const klaroWrite = klaro && [...writes].reverse().find(write => write.storageType === "cookie" &&
-    write.name === "klaro" && write.documentUrl === klaro.documentUrl);
+  const local = klaro?.localStorage;
+  const save = "klaroLocalSave" in snapshot ? snapshot.klaroLocalSave : undefined;
+  const priorLocalDecision = local && klaro.priorValue !== undefined
+    ? decodeKlaroServiceDecision(klaro.priorValue, klaro) : undefined;
+  if (klaro && local && save?.nonce === local.nonce && save.storageKey === local.key &&
+      save.documentUrl === klaro.documentUrl && save.timeOrigin === klaro.timeOrigin &&
+      input.scope.url() === klaro.documentUrl &&
+      (klaro.priorValue === undefined || priorLocalDecision === "granted" || priorLocalDecision === "mixed")) {
+    const write = [...writes].reverse().find(row => row.storageType === "local_storage" && row.name === local.key);
+    if (write?.value === save.value && write.observedAtEpochMs <= save.savedAtEpochMs &&
+        decodeKlaroServiceDecision(save.value, klaro) === "denied") {
+      states.push({ key: "klaro", stateHash: sha256(save.value), decision: "denied", observedAtEpochMs: write.observedAtEpochMs });
+    }
+  }
+  const klaroWrite = klaro && !local ? [...writes].reverse().find(write => write.storageType === "cookie" &&
+    write.name === "klaro" && write.documentUrl === klaro.documentUrl) : undefined;
   if (klaro && klaroWrite?.value && klaroWrite.value !== klaro.priorValue && input.scope.url() === klaro.documentUrl) {
     cookieRead = input.context.cookies(klaro.documentUrl);
     const [current, cookies] = await Promise.all([input.scope.evaluate(readKlaroConfiguration).catch(() => undefined), cookieRead]);
