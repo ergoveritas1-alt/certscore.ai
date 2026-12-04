@@ -1,5 +1,5 @@
 import React from "react";
-import { siteRejectActivityLabel, siteRejectCoverageSummary, type ReportReviewFocus } from "@certscore/api-contracts";
+import { siteRejectActivityLabel, siteRejectChoiceLabel, siteRejectClickLabel, siteRejectCoverageSummary, type ReportReviewFocus } from "@certscore/api-contracts";
 import type { FullSiteScore } from "../../server/scans/full-site-score";
 import type { ConsentTrackingTile } from "../../lib/scans/consent-tracking-overview";
 import type { NetworkInventoryOverview } from "../../lib/scans/network-inventory-overview";
@@ -72,14 +72,14 @@ export function FullSiteRejectSummary({ coverage, openPage }: {
       <summary className="w-fit cursor-pointer font-medium text-sky-800">Reject observations by page</summary>
       <div className="mt-2 overflow-x-auto">
         <table className="w-full text-left">
-          <thead><tr>{["Page", "Reject click", "CMP confirmation", "Post-click activity"].map(label =>
+          <thead><tr>{["Page", "Reject click", "Saved choice", "Post-click activity"].map(label =>
             <th key={label} scope="col" className="px-2 py-1">{label}</th>)}</tr></thead>
           <tbody>{coverage.pages.map(page => <tr key={page.pageId} className="border-t border-slate-200">
             <th scope="row" className="break-all px-2 py-1 font-normal">{openPage
               ? <button onClick={() => openPage(page.pageId)} type="button" className="text-left text-sky-800 hover:underline">{page.url}</button>
               : page.url}</th>
-            <td className="px-2 py-1">{page.clickCompleted ? "Completed" : "Completion unavailable"}</td>
-            <td className="px-2 py-1">{page.cmpConfirmed ? "Confirmed" : "Confirmation unavailable"}</td>
+            <td className="px-2 py-1">{siteRejectClickLabel(page.clickCompleted)}</td>
+            <td className="px-2 py-1">{siteRejectChoiceLabel(page)}</td>
             <td className="px-2 py-1">{siteRejectActivityLabel(page.activity)}</td>
           </tr>)}</tbody>
         </table>

@@ -25,7 +25,28 @@ export type SiteRejectCoverage = z.infer<typeof siteRejectCoverageSchema>;
 
 export function siteRejectCoverageSummary(value: Omit<SiteRejectCoverage, "pages">): string {
   const { pagesScanned, clickCompletedPages, cmpConfirmedPages, activityMeasuredPages } = value;
-  return `Reject across ${pagesScanned} scanned ${pagesScanned === 1 ? "page" : "pages"}. Click completed on ${clickCompletedPages} of ${pagesScanned}. Consent manager confirmed Reject on ${cmpConfirmedPages} of ${pagesScanned}. Activity measured after Reject on ${activityMeasuredPages} of ${pagesScanned}. Each result comes from an independent visit to that page.`;
+  const pages = pagesScanned === 1 ? "page" : "pages";
+  const clicks = clickCompletedPages === 1 ? "click" : "clicks";
+  const completed = `Reject clicks completed on ${clickCompletedPages} of ${pagesScanned} scanned ${pages}.`;
+  const scope = "Each page was tested independently.";
+  if (clickCompletedPages === 0) return `${completed} Post-click measurement and choice confirmation were unavailable. ${scope}`;
+
+  const measured = activityMeasuredPages === clickCompletedPages
+    ? `Activity was measured after ${clickCompletedPages === 1 ? "the click" : `all ${clickCompletedPages} clicks`}.`
+    : `Activity was measured after ${activityMeasuredPages} of ${clickCompletedPages} completed ${clicks}.`;
+  const choice = cmpConfirmedPages === 0
+    ? `CertScore.ai could not verify whether the consent manager saved the choice on ${clickCompletedPages === 1 ? "that page" : `those ${clickCompletedPages} pages`}.`
+    : `CertScore.ai verified that the consent manager saved the choice on ${cmpConfirmedPages} of ${clickCompletedPages} ${clickCompletedPages === 1 ? "page" : "pages"} with a completed click.`;
+  return `${completed} ${measured} ${choice} ${scope}`;
+}
+
+export function siteRejectClickLabel(clickCompleted: boolean): string {
+  return clickCompleted ? "Completed" : "No completed click recorded";
+}
+
+export function siteRejectChoiceLabel(page: Pick<SiteRejectCoverage["pages"][number], "clickCompleted" | "cmpConfirmed">): string {
+  if (!page.clickCompleted) return "—";
+  return page.cmpConfirmed ? "Choice verified" : "Choice unverified";
 }
 
 export function siteRejectActivityLabel(activity: SiteRejectCoverage["pages"][number]["activity"]): string {

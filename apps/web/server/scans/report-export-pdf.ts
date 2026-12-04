@@ -1,4 +1,4 @@
-import { siteRejectActivityLabel, siteRejectCoverageSummary } from "@certscore/api-contracts";
+import { siteRejectActivityLabel, siteRejectChoiceLabel, siteRejectClickLabel, siteRejectCoverageSummary } from "@certscore/api-contracts";
 import { formNoticePlacement, formRequiredIndicator, formRequiredInstruction, formUploadDetails } from "../../lib/scans/form-review-details";
 import { formatReportSeconds, formatScanDurationSeconds, formatRetainedReportTiming } from "../../lib/scans/report-time";
 import { reportBrandDisplayName } from "../../lib/scans/report-brand-display-name";
@@ -414,9 +414,9 @@ function reportLines(report: CanonicalReportExport, image: PdfImage | null, appU
       ]) : []),
       ...(f.score?.rejectCoverage ? [
         ...wrappedLines(siteRejectCoverageSummary(f.score.rejectCoverage)),
-        ...pdfEvidenceTable("site-reject-observations", ["Page", "Reject click", "CMP confirmation", "Post-click activity"],
-          f.score.rejectCoverage.pages.map(page => [page.url, page.clickCompleted ? "Completed" : "Completion unavailable",
-            page.cmpConfirmed ? "Confirmed" : "Confirmation unavailable", siteRejectActivityLabel(page.activity)]), [212, 80, 102, 118]),
+        ...pdfEvidenceTable("site-reject-observations", ["Page", "Reject click", "Saved choice", "Post-click activity"],
+          f.score.rejectCoverage.pages.map(page => [page.url, siteRejectClickLabel(page.clickCompleted),
+            siteRejectChoiceLabel(page), siteRejectActivityLabel(page.activity)]), [212, 80, 102, 118]),
       ] : []),
       ...(report.reviewFocus === "gdpr_eprivacy" ? wrappedLines(`${f.scoreScope} (overall, GDPR/ePrivacy-weighted): ${f.score?.value ?? "Unavailable"}/100. ${f.score?.scope ?? "Scored evidence unavailable."}`) : []),
       ...wrappedLines(`${f.condition} ${f.countingScope}`),
