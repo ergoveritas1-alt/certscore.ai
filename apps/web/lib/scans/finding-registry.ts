@@ -439,7 +439,7 @@ export const CERT_SCORE_FINDING_REGISTRY: Record<string, CertScoreFindingDefinit
     section: "Cookies & Storage",
     defaultSurfacePriority: 88,
     whyItMatters:
-      "Persistent cookies with retained runtime expiry evidence above CertScore.ai review thresholds may warrant retention, minimization, consent, opt-out, and disclosure review; unclassified cookies require classification before stronger conclusions.",
+      "A retained cookie duration that meets a CertScore.ai review threshold warrants checking the cookie’s purpose and stated retention.",
     remediation:
       "Review cookie purposes and vendors, shorten unnecessary expiration periods, classify unknown cookies, and update cookie or privacy disclosures to explain retention periods or criteria."
   },

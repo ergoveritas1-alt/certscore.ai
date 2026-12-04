@@ -790,6 +790,22 @@ test("audit navigation guard evidence requires one matching original result", as
   assert.equal(project(),undefined);
 });
 
+test("a new materialization clears retention evidence inherited from an older bundle", async () => {
+  const { buildMaterializedLocalV2Detail } = await loadLocalV2DagReport();
+  const { gpcRuntimeFixture } = require("../../../../packages/certscore-contracts/src/test-fixtures/gpc-runtime");
+  const bundle = gpcRuntimeFixture({ enabled: false }) as CanonicalEvidenceBundle;
+  const record = makeScanRecord({
+    runtimeArtifacts: { retainedCookieRetention: {
+      version: "retained_cookie_retention.v1",
+      scanId: bundle.scanId,
+      sourceHash: "a".repeat(64),
+      rows: [{ name: "_ga", durationDays: 730 }],
+    } },
+  });
+  record.scan.id = bundle.scanId;
+  assert.equal(buildMaterializedLocalV2Detail(record, bundle).runtimeArtifacts?.retainedCookieRetention, undefined);
+});
+
 test("a verified usable visit keeps its California score basis when a partial runtime inventory has no tracking signals", async () => {
   const { buildMaterializedLocalV2Detail } = await loadLocalV2DagReport();
   const { gpcRuntimeFixture } = require("../../../../packages/certscore-contracts/src/test-fixtures/gpc-runtime");

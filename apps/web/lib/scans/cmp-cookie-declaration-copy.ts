@@ -44,3 +44,11 @@ export function cmpCookieDeclarationLines(cookie: Cookie): string[] {
       : `Compared with the before-choice cookie on the same captured document at ${match.pageUrl}.`,
   ];
 }
+
+export function formatCookieRemainingDays(seconds: number) {
+  return Number((seconds / 86400).toFixed(8)).toString();
+}
+
+export function cmpCookieRemainingAfterAccept(seconds: number) {
+  return `${formatCookieRemainingDays(seconds)} days (browser inspected after Accept click)`;
+}

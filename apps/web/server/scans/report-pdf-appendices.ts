@@ -4,7 +4,7 @@ import { readAfterRejectScoringAssessment } from "../../lib/scans/after-reject-s
 import {documentChoiceDetails} from './report-document-choice-details';
 import { reportRequestInventory } from "./report-request-inventory";
 import {describeCmpAuditAvailability} from "../../../../packages/certscore-api-contracts/src/cmp-audit-availability";
-import { cmpCookieDeclarationLines, cmpDeclarationSourceLabel } from "../../lib/scans/cmp-cookie-declaration-copy";
+import { cmpCookieDeclarationLines, cmpCookieRemainingAfterAccept, cmpDeclarationSourceLabel } from "../../lib/scans/cmp-cookie-declaration-copy";
 import { REPORT_TRANSPORT_CHECKS } from "../../lib/scans/report-runtime-inventory";
 import { pdfNarrativeFindings } from "./report-pdf-evidence";
 import type { CanonicalReportExport } from "./report-export";
@@ -196,12 +196,12 @@ export function appendixEvidenceLines(report: CanonicalReportExport, layout: Lay
       );
       if (inventory?.services?.length) a.push(...pdfEvidenceTable(`cmp-services-${row.id}`, ["CMP service", "Identification source", "Evidence reference"], inventory.services.map(item => [item.name, cmpServiceSourceLabel[item.source], value(item.sourceRef)]), [192, 160, 160]));
       for (const disclosure of inventory?.serviceDisclosures ?? []) a.push(...layout.text(`Named-service disclosure: ${disclosure.excerpt}`, 9));
-      if (inventory?.declarations?.length) a.push(...pdfEvidenceTable(`cmp-declarations-${row.id}`, ["Cookie / pattern and source", "CMP-stated purpose", "CMP-stated retention / observed expiry"], inventory.declarations.map(item => [`${item.name} · ${cmpDeclarationSourceLabel[item.source]}`,
+      if (inventory?.declarations?.length) a.push(...pdfEvidenceTable(`cmp-declarations-${row.id}`, ["Cookie / pattern and source", "CMP-stated purpose", "CMP-stated duration / observed time remaining"], inventory.declarations.map(item => [`${item.name} · ${cmpDeclarationSourceLabel[item.source]}`,
         `${item.purpose || "Not captured"}${item.inferredPurpose ? ` | Inferred separately: ${item.inferredPurpose.category}; ${item.inferredPurpose.basis}` : ""}`,
-        `${formatRetainedReportTiming(item.duration || "Not captured")}${item.observedExpiry ? ` | Observed ${item.observedExpiry.visit}: ${new Date(item.observedExpiry.expiresAtEpochSeconds * 1000).toISOString()}; ${Math.round(item.observedExpiry.remainingSeconds / 86400 * 10) / 10} days remaining` : ""}`]), [128, 192, 192]));
+        `${formatRetainedReportTiming(item.duration || "Not captured")}${item.observedExpiry ? ` | ${cmpCookieRemainingAfterAccept(item.observedExpiry.remainingSeconds)}` : ""}`]), [128, 192, 192]));
       if (inventory?.cookies?.length) a.push(...pdfEvidenceTable(`cmp-cookie-matches-${row.id}`, ["Observed cookie", "CMP comparison", "Capture"], inventory.cookies.map(item => [item.name,
         cmpCookieDeclarationLines(item).join(" · "),
-        `${item.observedIn.map(label).join(", ")}${item.observedExpiry ? `; expires ${new Date(item.observedExpiry.expiresAtEpochSeconds * 1000).toISOString()}` : ""}`]), [106, 290, 116]));
+        `${item.observedIn.map(label).join(", ")}${item.observedExpiry ? `; time remaining at browser inspection: ${cmpCookieRemainingAfterAccept(item.observedExpiry.remainingSeconds)}. Expires ${new Date(item.observedExpiry.expiresAtEpochSeconds * 1000).toISOString()}` : ""}`]), [106, 290, 116]));
       if (support?.requests?.length) a.push(...pdfEvidenceTable(`cmp-requests-${row.id}`, ["Vendor / purpose", "Request", "After Reject"], support.requests.map(item => [`${item.vendor}; ${item.category}`, `${item.hostname}${item.path}`, `+${formatReportSeconds(item.msAfterReject)}`]), [145, 257, 110]));
       if (support?.cookieComparison) {
         const c = support.cookieComparison;
