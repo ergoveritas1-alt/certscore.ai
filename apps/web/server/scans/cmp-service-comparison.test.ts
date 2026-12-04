@@ -77,6 +77,25 @@ test("a matching cookie provider field does not turn a cookie purpose into a ser
   assert.equal(projectCmpServiceComparison(bundle, row, scope)?.rows[0]?.match.status, "provider_only");
 });
 
+test("references the exact labelled service control and rejects entries without source records", () => {
+  const { bundle, row } = fixture();
+  row.inventory = { services: [{ name: "Google Analytics", source: "labelled_control" }] };
+  const comparison = projectCmpServiceComparison(bundle, row, {
+    ...scope, packet: "cmpPreferencesEvidence",
+    controls: [{ kind: "category", label: "Google Analytics" }, { kind: "service", label: " Google Analytics " }],
+  });
+  const match = comparison?.rows[0]?.match;
+  assert.equal(match?.status, "matched");
+  assert.equal(match.declaration.ref, "CanonicalEvidenceBundle.json#cmpPreferencesEvidence.controls[1]");
+
+  const noControl = projectCmpServiceComparison(bundle, row, scope);
+  assert.equal(noControl?.inventory, "unavailable");
+  assert.equal(noControl.rows[0]?.match.status, "unresolved");
+  row.inventory.services![0]!.source = "cmp_api_inventory";
+  const noConfiguredName = projectCmpServiceComparison(bundle, row, { ...scope, names: [] });
+  assert.equal(noConfiguredName?.rows[0]?.match.status, "unresolved");
+});
+
 test("reports unavailable service entries without inferring an inventory omission", () => {
   const { bundle, row } = fixture();
   delete row.inventory;

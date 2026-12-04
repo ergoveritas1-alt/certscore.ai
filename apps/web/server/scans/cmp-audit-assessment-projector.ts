@@ -80,7 +80,7 @@ function derivePreferenceAuditAssessment(bundle: CanonicalEvidenceBundle, geomet
   const services = rows.find(row => row.id === "services")!;
   if (bound && evidence.finalUrl && evidence.support.provider && !evidence.linkedPreferenceNavigation && services.inventory?.services?.length) {
     const comparison = projectCmpServiceComparison(bundle, services, {
-      page: evidence.finalUrl, cmp: evidence.support.provider, packet: "cmpPreferencesEvidence", names: evidence.serviceNames ?? [],
+      page: evidence.finalUrl, cmp: evidence.support.provider, packet: "cmpPreferencesEvidence", names: evidence.serviceNames ?? [], controls: evidence.controls,
     });
     if (comparison) services.serviceComparison = comparison;
   }
@@ -813,7 +813,7 @@ function deriveVerifiedCmpAuditAssessment(bundle: CanonicalEvidenceBundle, geome
   if (!services.serviceComparison &&
     (!services.inventory?.services?.length || services.evidenceRefs.includes("CanonicalEvidenceBundle.json#cmpBasicEvidence"))) {
     const comparison = projectCmpServiceComparison(bundle, services, {
-      page: basic.documentUrl, cmp: basic.provider, packet: "cmpBasicEvidence", names: basic.serviceNames,
+      page: basic.documentUrl, cmp: basic.provider, packet: "cmpBasicEvidence", names: basic.serviceNames, controls: basic.controls,
     });
     if (comparison) services.serviceComparison = comparison;
   }

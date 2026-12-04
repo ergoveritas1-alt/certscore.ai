@@ -10,17 +10,32 @@ type Service = NonNullable<NonNullable<AuditRow["inventory"]>["services"]>[numbe
 const normalizeName = (name: string) => name.trim().replace(/\s+/g, " ").toLowerCase();
 const rank = { matched: 0, provider_only: 1, unresolved: 2 } as const;
 
-function declarationRef(service: Service, packetRef: string, names: readonly string[]) {
+type CmpServiceScope = {
+  page: string;
+  cmp: string;
+  packet: "cmpBasicEvidence" | "cmpPreferencesEvidence";
+  names: readonly string[];
+  controls?: readonly { kind: string; label: string }[];
+};
+
+function declarationRef(service: Service, scope: CmpServiceScope) {
+  const packetRef = `CanonicalEvidenceBundle.json#${scope.packet}`;
   switch (service.source) {
     case "cmp_api_inventory": {
       if (service.sourceRef) return `${packetRef}.sdkServiceInventory/${service.sourceRef}`;
-      const index = names.findIndex(name => name.trim() === service.name);
-      return index < 0 ? `${packetRef}.serviceNames` : `${packetRef}.serviceNames[${index}]`;
+      const index = scope.names.findIndex(name => name.trim() === service.name);
+      return index < 0 ? undefined : `${packetRef}.serviceNames[${index}]`;
     }
-    case "cmp_loaded_inventory": return `${packetRef}.loadedInventory/${service.sourceRef}`;
-    case "cmp_visible_inventory": return `${packetRef}.visibleInventory/${service.sourceRef}`;
-    case "cmp_named_disclosure": return `${packetRef}.serviceDisclosures[0]`;
-    case "labelled_control": return `${packetRef}.controls`;
+    case "cmp_loaded_inventory":
+      return service.sourceRef ? `${packetRef}.loadedInventory/${service.sourceRef}` : undefined;
+    case "cmp_visible_inventory":
+      return service.sourceRef ? `${packetRef}.visibleInventory/${service.sourceRef}` : undefined;
+    case "cmp_named_disclosure":
+      return `${packetRef}.serviceDisclosures[0]`;
+    case "labelled_control": {
+      const index = scope.controls?.findIndex(control => control.kind === "service" && control.label.trim() === service.name) ?? -1;
+      return index < 0 ? undefined : `${packetRef}.controls[${index}]`;
+    }
   }
 }
 
@@ -30,17 +45,19 @@ function declarationRef(service: Service, packetRef: string, names: readonly str
 export function projectCmpServiceComparison(
   bundle: CanonicalEvidenceBundle,
   row: AuditRow,
-  scope: { page: string; cmp: string; packet: "cmpBasicEvidence" | "cmpPreferencesEvidence"; names: readonly string[] },
+  scope: CmpServiceScope,
 ): Comparison | undefined {
   const pageUrl = sanitizeEvidenceRequestUrl(scope.page, { query: "omit" });
   if (!pageUrl || !bundle.normalizedVendorObservations?.length) return undefined;
 
-  const packetRef = `CanonicalEvidenceBundle.json#${scope.packet}`;
-  const entries = (row.inventory?.services ?? []).map(service => ({
-    entry: { name: service.name, source: service.source, ref: declarationRef(service, packetRef, scope.names) } satisfies Entry,
-    label: resolveCanonicalVendorLabel(service.name),
-    normalizedName: normalizeName(service.name),
-  }));
+  const entries = (row.inventory?.services ?? []).flatMap(service => {
+    const ref = declarationRef(service, scope);
+    return ref ? [{
+      entry: { name: service.name, source: service.source, ref } satisfies Entry,
+      label: resolveCanonicalVendorLabel(service.name),
+      normalizedName: normalizeName(service.name),
+    }] : [];
+  });
   const requests = new Map(bundle.networkEvents.filter(event =>
     event.sourceScanner === "pre_consent_runtime" && event.scenario === "fresh_pre_consent" &&
     event.consentStateAtTime === "pre_consent" && event.directVsInferred === "direct" &&
