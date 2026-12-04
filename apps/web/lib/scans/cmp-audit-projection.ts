@@ -272,7 +272,9 @@ export function projectCmpAudit(input: {
 
   if (audit && ["cmp_audit_assessment.v5", "cmp_audit_assessment.v6", "cmp_audit_assessment.v7"].includes(audit.version)) {
     set("duration", { label: "CMP cookie expiry" });
-    set("found_not_declared", { label: "Unmatched cookie names" });
+    const comparison = rows.find(row => row.id === "found_not_declared");
+    set("found_not_declared", { label: comparison?.supportingEvidence?.inventory?.cookies?.some(row => row.declarationMatch)
+      ? "Cookie declaration comparison" : "Unmatched cookie names" });
     set("implementation", { label: "Activity after Accept / Reject" });
     const prominenceRow = rows.find(row => row.id === "prominence")!;
     if (prominenceRow.status === "Not assessed" && assessment?.visualEvidence?.status === "withheld") {

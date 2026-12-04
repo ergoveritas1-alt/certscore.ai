@@ -220,7 +220,7 @@ test("compact CMP tables retain all rows, exact matches and historical limitatio
   assert.match(html, /CMP services · 11/); assert.match(html, /Service 11/);
   assert.match(html, /Cookie details · 36/); assert.match(html, /cookie_35/);
   assert.match(html, /CMP-stated retention/); assert.match(html, />&lt;0\.1 s<\/td>/);
-  assert.match(html, /text-emerald-700/); assert.match(html, /_ga_\*/); assert.match(html, /No match/);
+  assert.match(html, /Name comparison: _ga_\*/); assert.match(html, /No match/);
   assert.match(html, /Before choice · After Accept/);
   assert.equal((html.match(/role="region"/g) ?? []).length, 5);
   assert.equal((html.match(/max-h-\[322px\]/g) ?? []).length, 5);
@@ -261,8 +261,9 @@ test("partial cookie comparisons show neutral unmatched labels and preserve avai
   Object.assign(audit.rows.find(row => row.id === "cookie_information")!, { status: "Partially assessed", supportingEvidence: { inventory: {
     declarations: [{ name: "_ga", purpose: "Measurement", duration: "", source: "cmp_visible_inventory" }] } } });
   const html = renderToStaticMarkup(<CmpDetails audit={audit} vendor="OneTrust" />);
-  assert.match(html, /No match in captured list/); assert.match(html, /Unmatched names are not confirmed omissions/);
-  assert.match(html, /text-emerald-700/); assert.match(html, /Measurement/); assert.match(html, /Not captured/);
+  assert.match(html, /No match established in the captured entries/); assert.match(html, /Unmatched names are not confirmed omissions/);
+  assert.match(html, /Name comparison: _ga/); assert.match(html, /Visible CMP text/);
+  assert.match(html, /Measurement/); assert.match(html, /Not captured/);
   assert.match(html, /Cookie matches · 2/);
 });
 
