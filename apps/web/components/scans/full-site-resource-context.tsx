@@ -3,6 +3,7 @@ import type { NetworkDestination } from "@certscore/contracts";
 import { resolveCanonicalVendorHeadquarters, documentedServiceRegions } from "@certscore/vendor-resolver";
 import { useId } from "react";
 import { CountryLabel } from "./country-label";
+import type { historicalServiceNoticeDisclosure } from "../../lib/scans/historical-privacy-notice-rows";
 import type { FullSiteResourceContext as Context } from "../../lib/scans/full-site-resource-context";
 const safeHref = (value: string) => { try { const url = new URL(value); return ["http:", "https:"].includes(url.protocol) ? url.href : undefined; } catch { return undefined; } };
 export function ProviderHeadquarters({ context }: { context?: Context }) {
@@ -45,17 +46,30 @@ function PolicyDisclosureEvidence({ context }: { context: Context }) {
       {policy.mentions.map((mention, i) => <div key={i} className="mt-3"><blockquote className="border-l-2 border-slate-300 pl-3">{mention.excerpt}</blockquote><p>Matched at {mention.scope} level.</p></div>)}
       {!policy.reviewed.length ? <p>No verified retained policy text is available for this lookup.</p> : policy.reviewed.map(doc => <div key={doc.sha256 + doc.url} className="mt-3"><a className="break-all text-sky-800 underline" href={safeHref(doc.url)} target="_blank" rel="noopener noreferrer">{doc.url}</a><p>Reviewed {doc.capturedAt} · {doc.complete ? "Complete retained text" : "Limited coverage"}</p><p className="break-all">Evidence SHA-256: {doc.sha256}</p></div>)}</div>;
 }
-export function PolicyDisclosure({ context, label }: { context: Context; label: string }) {
+export function PolicyDisclosure({ context, label, notice }: {
+  context: Context; label: string; notice?: ReturnType<typeof historicalServiceNoticeDisclosure>;
+}) {
   const id = useId();
-  const hasLookupProof = context.policy.reviewed.length > 0 || context.policy.mentions.length > 0;
-  const tone = context.policy.status === "mentioned" ? "!border-emerald-200 !bg-emerald-50 !text-emerald-800" : context.policy.status === "not_found" ? "!border-amber-200 !bg-amber-50 !text-amber-900" : "!border-slate-200 !bg-slate-100 !text-slate-600";
-  return <><button type="button" popoverTarget={id} aria-label={`Policy disclosure for ${label}: ${policyDisclosureLabel(context.policy.status)}`} title={hasLookupProof ? "View retained policy lookup evidence" : "View policy lookup coverage"} className={`inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md border px-2 py-1 text-xs font-medium shadow-sm transition-[box-shadow,filter] hover:brightness-95 hover:shadow active:shadow-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600 ${tone}`}>
-      {policyDisclosureLabel(context.policy.status)}
+  const statusLabel = notice?.status === "supported" ? "Explained in notice" : notice?.status === "unresolved" ? "Unresolved"
+    : notice?.status === "unavailable" ? "Artifact unavailable" : policyDisclosureLabel(context.policy.status);
+  const hasLookupProof = Boolean(notice) || context.policy.reviewed.length > 0 || context.policy.mentions.length > 0;
+  const positive = notice ? notice.status === "supported" : context.policy.status === "mentioned";
+  const tone = positive ? "!border-emerald-200 !bg-emerald-50 !text-emerald-800" : (notice?.status === "unresolved" || context.policy.status === "not_found") ? "!border-amber-200 !bg-amber-50 !text-amber-900" : "!border-slate-200 !bg-slate-100 !text-slate-600";
+  return <><button type="button" popoverTarget={id} aria-label={`Policy disclosure for ${label}: ${statusLabel}`} title={hasLookupProof ? "View retained policy lookup evidence" : "View policy lookup coverage"} className={`inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md border px-2 py-1 text-xs font-medium shadow-sm transition-[box-shadow,filter] hover:brightness-95 hover:shadow active:shadow-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600 ${tone}`}>
+      {statusLabel}
       {hasLookupProof ? <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 opacity-75"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg> : null}
     </button>
     <div id={id} popover="auto" aria-label={`Policy disclosure for ${label}`} className="m-auto w-[min(36rem,calc(100vw-2rem))] max-h-[80vh] overflow-auto rounded-xl border border-slate-200 bg-white p-5 shadow-xl">
-      <div className="mb-3 flex items-start justify-between gap-4"><div><h3 className="font-semibold text-slate-900">Policy disclosure · {policyDisclosureLabel(context.policy.status)}</h3><p className="mt-1 break-all text-xs text-slate-600">{label}</p></div><button type="button" popoverTarget={id} popoverTargetAction="hide" aria-label="Close policy disclosure">Close</button></div>
-      <PolicyDisclosureEvidence context={context} />
+      <div className="mb-3 flex items-start justify-between gap-4"><div><h3 className="font-semibold text-slate-900">Policy disclosure · {statusLabel}</h3><p className="mt-1 break-all text-xs text-slate-600">{label}</p></div><button type="button" popoverTarget={id} popoverTargetAction="hide" aria-label="Close policy disclosure">Close</button></div>
+      {notice?.status === "supported" ? <div className="space-y-2 text-xs text-slate-600">
+        <p>From the applicable privacy notice retained for this scan</p>
+        <blockquote className="border-l-2 border-slate-300 pl-3">{notice.passage.text}</blockquote>
+        <a className="break-all text-sky-800 underline" href={safeHref(notice.sourceUrl)} target="_blank" rel="noopener noreferrer">{notice.sourceUrl}</a>
+        <p className="break-all">{notice.artifactId} · UTF-16 offsets {notice.passage.start}–{notice.passage.end}</p>
+      </div> : <>
+        {notice ? <p className="text-xs text-slate-700">{notice.reason}</p> : null}
+        <PolicyDisclosureEvidence context={context} />
+      </>}
     </div></>;
 }
 export function FullSiteResourceContext({ context, destinations = [], serviceSummary = false }: { context: Context; serviceSummary?: boolean; destinations?: NetworkDestination[] }) {

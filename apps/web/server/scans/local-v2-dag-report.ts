@@ -2340,9 +2340,11 @@ export function buildRetainedPrivacyNoticeReview(input: {
     .filter(event => event.documentUrl === finalUrl && isStartingPageVisit(event.scenario))
     .map(event => [event.eventId, event]));
   const services = (bundle.normalizedVendorObservations ?? []).map(vendor => {
-    const uses = [...new Set([
-      ...(vendor.matchedEvidenceIds ?? []), ...(vendor.matchSources ?? []).flatMap(row => row.sourceEventId ? [row.sourceEventId] : []),
-    ])].flatMap(eventId => {
+    // A cookie carried by a request can identify the cookie's owner without
+    // identifying the service contacted by that request.
+    const endpointEventIds = (vendor.matchSources ?? []).flatMap(source =>
+      source.sourceEventId && ["network_request", "script_url", "iframe_url", "endpoint_pattern"].includes(source.source) ? [source.sourceEventId] : []);
+    const uses = [...new Set(endpointEventIds)].flatMap(eventId => {
       const event = events.get(eventId);
       return event ? [{ evidenceRef: `networkEvent:${eventId}`, pageUrl: finalUrl, phase: event.scenario ?? null }] : [];
     });

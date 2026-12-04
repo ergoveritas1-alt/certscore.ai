@@ -81,7 +81,9 @@ export function pdfPolicyEvidenceLines(report: CanonicalReportExport, layout: La
         const citation = row.evidenceRefs.find(ref => ref.startsWith("Supporting excerpt (")) ??
           row.evidenceRefs.find(ref => ref.startsWith("Related wording (")) ??
           (row.id === "privacy_notice_availability" ? row.evidenceRefs.slice(0, 3).join("\n") : undefined);
-        return [row.title, row.displayStatus, [row.summary, citation && (citation.length > 600 ? `${citation.slice(0, 597)}…` : citation)].filter(Boolean).join("\n")];
+        const limit = row.id === "historical_notice_detected_services" ? 1200 : 600;
+        const excerpt = citation && (citation.length > limit ? `${citation.slice(0, limit - 1)}…` : citation);
+        return [row.title, row.displayStatus, [row.summary, excerpt].filter(Boolean).join("\n")];
       }), [145, 77, 290]),
     ];
   }

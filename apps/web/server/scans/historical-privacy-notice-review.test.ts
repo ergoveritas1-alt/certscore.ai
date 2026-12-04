@@ -121,3 +121,14 @@ test("a service, form or address mention cannot supply the missing relationship"
   assert.equal(review(fixtureDocument(bound)).results["DSE-013"][0]?.status, "reviewer_input_required");
   assertExact(bound, matched);
 });
+
+test("a parent-company alias cannot support a sibling product's processing", () => {
+  const uses = [{ evidenceRef: "networkEvent:net_1", pageUrl: URL, phase: "fresh_pre_consent" }];
+  const result = review(fixtureDocument("We use MetricsCo Analytics to measure visits."), {
+    services: [
+      { label: "MetricsCo Analytics", aliases: ["MetricsCo Analytics", "MetricsCo"], purpose: "Analytics", evidenceRef: "vendor:analytics", uses },
+      { label: "MetricsCo Reporting", aliases: ["MetricsCo Reporting", "MetricsCo"], purpose: "Analytics", evidenceRef: "vendor:reporting", uses },
+    ],
+  });
+  assert.deepEqual(result.results["DSE-008"].map(row => row.status), ["passage_supported", "ambiguous_association"]);
+});

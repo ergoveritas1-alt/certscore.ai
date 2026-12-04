@@ -346,7 +346,7 @@ export function buildHistoricalPrivacyNoticeReview(input: {
     const named = passages.filter(row => service.aliases.some(alias => containsName(row.text, alias)));
     const processing = named.filter(row => PROCESSING.test(row.text) && PURPOSE.test(row.text) &&
       !excludesAssertion(row.text) && compatibleServicePurpose(service.purpose, row.text) &&
-      service.aliases.some(alias => boundServiceName(row.text, alias)));
+      boundServiceName(row.text, service.label));
     const refs = [service.evidenceRef, ...service.uses.map(use => use.evidenceRef)];
     if (!service.uses.length) {
       results["DSE-008"].push(answer(service.label, "insufficient_retained_evidence",
@@ -356,7 +356,9 @@ export function buildHistoricalPrivacyNoticeReview(input: {
     }
     results["DSE-008"].push(processing.length
       ? positive(service.label, `The notice names the observed service in the same processing clause as its retained service function (${service.purpose}).`, processing, refs)
-      : { ...fallback("DSE-008", service.label, named, "The name appears without an unambiguous processing description matching the observed service."), evidenceRefs: refs });
+      : { ...fallback("DSE-008", service.label, named, named.some(row => containsName(row.text, service.label))
+        ? "The service is named without a clear description of its processing."
+        : "The notice contains related wording. Processing for this service could not be confirmed."), evidenceRefs: refs });
   }
   if (!input.services.length) results["DSE-008"].push(answer("Observed services", "no_applicable_activity_established",
     "No source-bound service was established in the retained comparison scope. Service inventory completeness is open."));
