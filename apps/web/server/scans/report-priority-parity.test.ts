@@ -46,6 +46,44 @@ test("historical v8 web and both PDFs select one canonical priority from four na
   assert.deepEqual(report, before, "selection must not alter scores, policy outputs or retained evidence");
 });
 
+test("static social asset evidence keeps its qualified summary and link across the web and document priorities", () => {
+  const report = priorityReportFixture();
+  const socialId = "social_media_embed_pre_consent";
+  const social = priorityChecklistRow(socialId);
+  social.label = "Social/media embeds or plugins loaded before consent";
+  social.criticalEvidence.retainedEvidence = {
+    firstSocialMediaEmbedObservedMs: 1577,
+    providers: ["Example media provider"],
+    socialMediaEmbedObservations: [{ staticAssetOnly: true, strongInitiator: false }],
+  };
+  social.evidenceRefs = ["Evidence: retained pre-consent social/media asset request"];
+  const general = priorityChecklistRow("embedded_content_pre_consent");
+  general.label = "Embedded third-party services before consent";
+  general.criticalEvidence.retainedEvidence = {
+    observedRuntimeSignalOnly: true,
+    embeddedContentHosts: ["media.example.test"],
+  };
+  report.projection.checklist = [social, general];
+  const before = structuredClone(report);
+
+  const web = buildTimelineReportModel(priorityScanRecord(report));
+  assert.ok("findings" in web);
+  const view = buildRegulatoryAssessmentHighlights(web.findings, "gdpr_eprivacy", { kind: "page" });
+  assert.equal(view.topIssues.length, 1);
+  assert.equal(view.topIssues[0]?.id, `regulatory_gap__gdpr_eprivacy__${socialId}`);
+  assert.equal(view.topIssues[0]?.title, "Third-party asset requests before consent");
+  assert.match(view.topIssues[0]!.summary, /asset loaded before consent.*Example media provider.*behavior was not confirmed/);
+  assert.ok(view.highlights.links.some(link => link.targetId === `evidence-row-${socialId}`));
+  assert.deepEqual(pdfPriorityReview(report).topIssues, view.topIssues);
+  assert.equal(buildReportPdfV2Model(report).issues.length, 1);
+  assert.deepEqual(report, before);
+
+  social.assessmentStatus = "gap_observed";
+  social.status = "Gap observed";
+  social.criticalEvidence.retainedEvidence.socialMediaEmbedObservations = [{ staticAssetOnly: false, strongInitiator: true }];
+  assert.notEqual(pdfPriorityReview(report).topIssues[0]?.title, "Third-party asset requests before consent");
+});
+
 test("missing canonical choice evidence and neutral rows cannot become priorities from narrative presence", () => {
   const report = priorityReportFixture();
   report.projection.checklist[0]!.criticalEvidence.retainedEvidence.reportControlObserved = false;
