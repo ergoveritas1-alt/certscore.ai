@@ -6,7 +6,9 @@ import type { HistoricalPrivacyNoticeReportEvidence } from "../../server/scans/l
 import { SHADOW_REPORT } from "./report-lab/shadow-report-data";
 import { EvidenceDirectory } from "./report-lab/shadow-scan-report";
 import { historicalPrivacyNoticePassages } from "./historical-privacy-notice-evidence";
-import { historicalPrivacyNoticeRows } from "../../lib/scans/historical-privacy-notice-rows";
+import { historicalPrivacyNoticeEvidenceRefs, historicalPrivacyNoticeRows, historicalServiceNoticeDisclosure } from "../../lib/scans/historical-privacy-notice-rows";
+import { describeCrawlService } from "../../lib/scans/full-site-resource-context";
+import { PolicyDisclosure } from "./full-site-resource-context";
 import { buildDetailedEvidenceExport } from "../../lib/scans/detailed-evidence-report";
 import { buildReportDisplayExport } from "../../lib/api-v2/report-display-export";
 import { selectReportEvidenceSection } from "../../lib/api-v2/report-evidence-selection";
@@ -125,4 +127,32 @@ test("another scan, California review and unavailable artifacts cannot surface a
   assert.match(missing, /href="#historical-privacy-notice-source"[^>]*>View the notice capture limitation/);
   assert.doesNotMatch(missing, /You may complain to a supervisory authority\./);
   assert.doesNotMatch(missing, /Review captured privacy policy for Complaints to a regulator/);
+});
+
+test("a shared passage supports only the confirmed service in the popover and report evidence", () => {
+  const passage = { documentId, start: 10, end: 82, text: "We use Example Analytics to measure how people use the website." };
+  const serviceEvidence: HistoricalPrivacyNoticeReportEvidence = { ...evidence, results: { ...evidence.results, detected_services: [
+    { subject: "Example Analytics", status: "passage_supported", reason: "The notice describes website measurement.", passages: [passage],
+      evidenceRefs: ["normalizedVendorObservation:analytics", "networkEvent:net_1"] },
+    { subject: "Example Tag Manager", status: "ambiguous_association", reason: "Processing for this service could not be confirmed.", passages: [passage],
+      evidenceRefs: ["normalizedVendorObservation:tags", "networkEvent:net_2"] },
+  ] } };
+  const context = describeCrawlService(null, []);
+  const analytics = historicalServiceNoticeDisclosure(serviceEvidence, "Example Analytics");
+  const tagManager = historicalServiceNoticeDisclosure(serviceEvidence, "Example Tag Manager");
+  assert.equal(analytics?.status, "supported");
+  assert.equal(tagManager?.status, "unresolved");
+  assert.equal(historicalServiceNoticeDisclosure(serviceEvidence, "Example"), undefined);
+  const html = renderToStaticMarkup(<PolicyDisclosure context={context} label="Example Analytics" notice={analytics} />);
+  assert.match(html, /Explained in notice/);
+  assert.match(html, /measure how people use the website/);
+  assert.match(html, /policy_surface_text_fixture/);
+  const ambiguous = renderToStaticMarkup(<PolicyDisclosure context={context} label="Example Tag Manager" notice={tagManager} />);
+  assert.match(ambiguous, /Unresolved/);
+  assert.doesNotMatch(ambiguous, /Explained in notice/);
+  const refs = historicalPrivacyNoticeEvidenceRefs("services", serviceEvidence);
+  assert.ok(refs.some(ref => ref.startsWith("Supporting excerpt (Example Analytics).")));
+  assert.ok(refs.some(ref => ref.startsWith("Related wording (Example Tag Manager).")));
+  assert.ok(!refs.some(ref => ref.startsWith("Supporting excerpt") && ref.includes("Example Tag Manager")));
+  assert.ok(refs.includes("networkEvent:net_1") && refs.includes("networkEvent:net_2"));
 });

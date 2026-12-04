@@ -6,6 +6,8 @@ import type { ComponentProps } from "react";
 import type { ApiRuntimeEvidenceGraph } from "@certscore/api-contracts";
 import { Fragment, useEffect, useId, useState } from "react";
 import type { FullSiteReportResponse } from "../../server/scans/full-site-report";
+import { historicalServiceNoticeDisclosure } from "../../lib/scans/historical-privacy-notice-rows";
+import type { HistoricalPrivacyNoticeReportEvidence } from "../../server/scans/privacy-notice-report-evidence";
 import { PageCountDisclosure, PolicyDisclosure, DataTransferDisclosure, destinationLabel } from "./full-site-resource-context";
 import { VendorBrandIcon } from "./vendor-brand-chip";
 import { InventoryEvidenceIcon } from "./inventory-evidence-icon";
@@ -53,7 +55,7 @@ function ServiceDomains({ domains }: { domains: string[] }) {
   return <div className="flex max-w-40 items-center gap-1"><span className="truncate" title={domains[0]}>{domains[0]}</span>{domains.length > 1 ? <><button type="button" popoverTarget={id} aria-label={`Show all ${domains.length} domains`} className="shrink-0 rounded border border-slate-200 px-1.5 py-1 text-[10px] text-sky-700 hover:bg-sky-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-500">+{domains.length - 1}</button><div id={id} popover="auto" role="dialog" aria-label="Service domains" className="m-auto max-h-[70vh] w-80 overflow-auto rounded-xl border border-slate-200 bg-white p-4 shadow-xl"><div className="mb-3 flex justify-between"><strong>Service domains</strong><button type="button" popoverTarget={id} popoverTargetAction="hide">Close</button></div><ul className="space-y-2 text-xs">{domains.map(domain => <li className="break-all" key={domain}>{domain}</li>)}</ul></div></> : null}</div>;
 }
 
-export function FullSiteServices({ collapseVersion = 0, services, pageName, pageChoices, homepageGraph, scenario = "pre_consent" }: { collapseVersion?: number; scenario?: ApiRuntimeEvidenceGraph["scenario"]; services: Service[]; pageName: (id: string) => string; pageChoices: FullSiteReportResponse["pageChoices"]; homepageGraph?: ComponentProps<typeof InventoryResourceProvider>["projection"] }) {
+export function FullSiteServices({ collapseVersion = 0, services, pageName, pageChoices, homepageGraph, historicalNotice, scenario = "pre_consent" }: { collapseVersion?: number; scenario?: ApiRuntimeEvidenceGraph["scenario"]; services: Service[]; pageName: (id: string) => string; pageChoices: FullSiteReportResponse["pageChoices"]; homepageGraph?: ComponentProps<typeof InventoryResourceProvider>["projection"]; historicalNotice?: HistoricalPrivacyNoticeReportEvidence }) {
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
 
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: "priority", desc: false });
@@ -75,6 +77,9 @@ export function FullSiteServices({ collapseVersion = 0, services, pageName, page
           const open = expanded.has(branchKey);
           const summary = summarizeService(service.resources);
           const identitySummary = summarizeService(branch.ownResources);
+          const product = service.context.identity?.product;
+          const notice = product && branch.ownResources.some(row => row.kind === "request" && row.context.identity?.product === product)
+            ? historicalServiceNoticeDisclosure(historicalNotice, product) : undefined;
           const toggle = () => setExpanded(current => { const next = new Set(current); if (next.has(branchKey)) next.delete(branchKey); else next.add(branchKey); return next; });
           return <Fragment key={branchKey}>
             <tr className={`h-11 border-b border-zinc-100 ${open ? "bg-sky-50/60" : "hover:bg-zinc-50"}`}>
@@ -83,7 +88,7 @@ export function FullSiteServices({ collapseVersion = 0, services, pageName, page
               <th scope="row" className="px-3 font-normal"><div style={{ paddingLeft: path.length * 24 }} className="flex items-center gap-2">{path.length ? <span aria-hidden="true" className="text-slate-400">↳</span> : null}<ExpandRowsButton label={`${open ? "Collapse" : "Expand"} ${service.name}`} open={open} onClick={toggle} /><span className="inline-flex max-w-40 items-center gap-2 rounded-full border border-zinc-200 bg-white px-2 py-1 text-slate-800">{!branch.collection ? <VendorBrandIcon label={service.context.identity?.vendor ?? service.name} /> : null}<span className="min-w-0"><span title={service.name} className="block truncate">{service.name}</span>{open && (branch.directSite || unattributed || path.length || branch.residual) ? <span className="block truncate text-[10px] text-slate-500">{branch.directSite ? "Loaded directly by site" : unattributed || branch.residual ? "Source attribution unavailable" : branch.inferred ? "Loaded through parent · inferred" : "Loaded through parent"}</span> : null}</span></span></div></th>
               <td className="px-3 text-center">{summary.priority ? <InventoryEvidenceIcon evidence={summary.priority} description={`Highest branch priority · ${summary.priorityCount} ${summary.priority.toLowerCase()} ${summary.priorityCount === 1 ? "resource" : "resources"}`}/> : <span title="Unavailable">—</span>}</td>
               <td className="px-3"><InventoryPurposeList purposes={service.purposes}/></td>
-              <td className="px-3">{branch.collection ? <span title="See individual services">—</span> : <PolicyDisclosure context={service.context} label={service.name} />}</td>
+              <td className="px-3">{branch.collection ? <span title="See individual services">—</span> : <PolicyDisclosure context={service.context} label={service.name} notice={notice} />}</td>
               <td className="px-3">{branch.collection ? <span title="See individual services for headquarters and destinations">—</span> : <DataTransferDisclosure location requestUrls={service.resources.filter(resource => resource.kind === "request").map(resource => resource.name)} context={service.context} serviceSummary label={service.name}
                 destinations={service.resources.flatMap(resource => resource.destinations ?? [])}
                 coverage={{ assessed: service.resources.reduce((total, row) => total + (row.destinationAssessedCount ?? 0), 0),

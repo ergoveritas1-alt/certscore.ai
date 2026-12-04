@@ -6,7 +6,7 @@ import { SinglePageResourceInventory } from "./single-page-resource-inventory";
 import { useReportInventoryNavigation } from "./report-inventory-navigation";
 
 /** A single phase owns the timeline, inventory rows and all breakdown tallies. */
-export function ReportPhaseEvidence({ report, initialFallback, retainedPage = false }: { retainedPage?: boolean; report: Pick<ShadowReportData, "timeline" | "actionTimelines" | "gpcTimeline" | "runtimeEvidenceGraph" | "gpcResourceInventory" | "actionInventories" | "resourceInventory" | "afterAcceptFormsLimited" | "collectionTableRows"> & { scan: Pick<ShadowReportData["scan"], "id" | "url"> }; initialFallback?: React.ReactNode }) {
+export function ReportPhaseEvidence({ report, initialFallback, retainedPage = false }: { retainedPage?: boolean; report: Pick<ShadowReportData, "timeline" | "actionTimelines" | "gpcTimeline" | "runtimeEvidenceGraph" | "gpcResourceInventory" | "actionInventories" | "resourceInventory" | "historicalPrivacyNotice" | "afterAcceptFormsLimited" | "collectionTableRows"> & { scan: Pick<ShadowReportData["scan"], "id" | "url"> }; initialFallback?: React.ReactNode }) {
   const [local, setLocal] = useState<ReportEvidencePhase>("pre-consent");
   const navigation = useReportInventoryNavigation();
   const selected = navigation?.phase ?? local;

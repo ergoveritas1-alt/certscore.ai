@@ -105,6 +105,31 @@ export function verifiedDocument(evidence: HistoricalPrivacyNoticeReportEvidence
   return evidence.documents.find(document => document.id === documentId && document.textVerified && document.applicable);
 }
 
+type ServiceNoticeDisclosure =
+  | { status: "supported"; passage: Passage; sourceUrl: string; artifactId: string }
+  | { status: "unresolved" | "unavailable"; reason: string };
+
+/** Reuse the notice assessment for this exact canonical product. */
+export function historicalServiceNoticeDisclosure(
+  evidence: HistoricalPrivacyNoticeReportEvidence | undefined,
+  product: string,
+): ServiceNoticeDisclosure | undefined {
+  const answers = evidence?.results.detected_services.filter(answer => answer.subject === product);
+  if (!evidence || !answers?.length) return undefined;
+  for (const answer of answers) {
+    if (answer.status !== "passage_supported") continue;
+    for (const passage of answer.passages) {
+      const document = verifiedDocument(evidence, passage.documentId);
+      if (document?.artifact) return { status: "supported", passage,
+        sourceUrl: document.finalUrl ?? document.sourceUrl, artifactId: document.artifact.id };
+    }
+  }
+  const answer = answers.find(answer => answer.status === "ambiguous_association") ?? answers[0]!;
+  return answer.status === "artifact_unavailable" ? { status: "unavailable", reason: answer.reason }
+    : { status: "unresolved", reason: answer.status === "passage_supported"
+      ? "The supporting passage could not be verified in the saved notice." : answer.reason };
+}
+
 function replayRow(topicId: TopicId, evidence: HistoricalPrivacyNoticeReportEvidence, legacyId: string | undefined): PolicyRow {
   const topic: Topic = TOPICS[topicId];
   const id = topicId === "source" ? TOPICS.source.ids[0] : legacyId ?? topic.ids[0]!;
@@ -204,7 +229,9 @@ export function historicalPrivacyNoticeEvidenceRefs(topic: TopicId, evidence: Hi
   for (const { passage, supported, related } of historicalPrivacyNoticePassageMap(topic, evidence).values()) {
     const document = verifiedDocument(evidence, passage.documentId)!;
     const binding = document.artifact?.id ?? document.id;
-    refs.add(`${supported.size ? "Supporting excerpt" : "Related wording"} (${[...supported, ...related].join(", ")}). ${document.finalUrl ?? document.sourceUrl} · ${binding} · UTF-16 offsets ${passage.start}–${passage.end}: ${passage.text}`);
+    const source = `${document.finalUrl ?? document.sourceUrl} · ${binding} · UTF-16 offsets ${passage.start}–${passage.end}: ${passage.text}`;
+    if (supported.size) refs.add(`Supporting excerpt (${[...supported].join(", ")}). ${source}`);
+    if (related.size) refs.add(`Related wording (${[...related].join(", ")}). ${source}`);
   }
   for (const check of checks) for (const answer of evidence.results[check]) {
     if (answer.status !== "passage_supported") refs.add(`${answer.subject}: ${answer.reason}`);
