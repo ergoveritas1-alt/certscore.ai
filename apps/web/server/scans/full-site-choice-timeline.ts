@@ -47,6 +47,8 @@ export function sitePageTimeline(pageId: string, url: string, runtime: Record<st
 
 const count = z.number().int().nonnegative();
 const breakdownSchema = z.object({ nonEssential: count, review: count });
+// These counts describe the classified resource tiles. Full-site Reject
+// request-window coverage is projected independently from the retained capture.
 const activity = z.object({ flaggedItems: count, breakdown: breakdownSchema.optional(), measuredPages: count, partialPages: count });
 export const siteChoiceActivitySchema = z.object({accept: activity, reject: activity, gpc: z.object({ classifiedRequests: count, breakdown: breakdownSchema.optional(), measuredPages: count, partialPages: count })});
 export function addSiteChoiceActivity(totals: z.infer<typeof activity>, inventory: ActionResourceInventory | null) {

@@ -1,14 +1,17 @@
 import React from "react";
-import type { ReportReviewFocus } from "@certscore/api-contracts";
+import { siteRejectActivityLabel, siteRejectCoverageSummary, type ReportReviewFocus } from "@certscore/api-contracts";
 import type { FullSiteScore } from "../../server/scans/full-site-score";
 import type { ConsentTrackingTile } from "../../lib/scans/consent-tracking-overview";
 import type { NetworkInventoryOverview } from "../../lib/scans/network-inventory-overview";
 import { ConsentTrackingSummary } from "./consent-tracking-summary";
 import type { ReportInventoryMetric } from "./report-inventory-summary";
 
-export function FullSiteChoiceSummary({ focus, inventory, coverage, activity, forms, formsLimited, optOut, preliminary }: {
+export function FullSiteChoiceSummary({ focus, inventory, coverage, activity, rejectCoverage, openPage, forms, formsLimited, optOut, preliminary }: {
   focus?: ReportReviewFocus; inventory?: NetworkInventoryOverview; coverage?: FullSiteScore["choiceCoverage"];
-  activity?: FullSiteScore["choiceActivity"]; forms?: number; formsLimited?: boolean; optOut?: ConsentTrackingTile;
+  activity?: FullSiteScore["choiceActivity"];
+  rejectCoverage?: FullSiteScore["rejectCoverage"];
+  openPage?: (pageId: string) => void;
+  forms?: number; formsLimited?: boolean; optOut?: ConsentTrackingTile;
   preliminary?: ReportInventoryMetric[];
 }) {
   const ca = focus === "ccpa_cpra";
@@ -23,6 +26,10 @@ export function FullSiteChoiceSummary({ focus, inventory, coverage, activity, fo
     const receipts = action === "accept" ? coverage?.verifiedAcceptClicks : coverage?.verifiedRejectClicks;
     const result = tile(action, action === "accept" ? "After Accept click" : "After Reject click", metric?.measuredPages ? metric.flaggedItems : null,
       receipts == null ? undefined : `${receipts} verified ${receipts === 1 ? "click" : "clicks"}${metric?.measuredPages ? ` · ${metric.measuredPages} ${metric.measuredPages === 1 ? "page" : "pages"} measured${metric.partialPages ? ` (${metric.partialPages} partial)` : ""}` : ""}`);
+    if (action === "reject" && rejectCoverage) {
+      result.label = result.unit = "Flagged items after Reject";
+      result.caption = undefined;
+    }
     return { ...result, state: metric?.partialPages ? "partial" as const : result.state, breakdown: metric?.breakdown };
   });
   const gpc = tile("gpc", "GPC enabled", activity?.gpc.measuredPages ? activity.gpc.classifiedRequests : null,
@@ -49,7 +56,34 @@ export function FullSiteChoiceSummary({ focus, inventory, coverage, activity, fo
       { ...tile("services", "Services pre-consent", inventory?.identifiedServices), services: inventory?.identifiedServiceNames },
       { ...tile("storage", "Cookies & storage", inventory?.distinctStorage), breakdown: counts?.storage }]), formTile]} />
     {coverage && <p className="text-xs text-slate-600">
-      Verified clicks across the crawl · Accept {coverage.verifiedAcceptClicks} · Reject {coverage.verifiedRejectClicks}
+      Verified clicks across the crawl · Accept {coverage.verifiedAcceptClicks}{!rejectCoverage && ` · Reject ${coverage.verifiedRejectClicks}`}
     </p>}
+    {rejectCoverage && <FullSiteRejectSummary coverage={rejectCoverage} openPage={openPage} />}
+  </div>;
+}
+
+export function FullSiteRejectSummary({ coverage, openPage }: {
+  coverage: NonNullable<FullSiteScore["rejectCoverage"]>;
+  openPage?: (pageId: string) => void;
+}) {
+  return <div className="space-y-2 text-xs text-slate-600">
+    <p>{siteRejectCoverageSummary(coverage)}</p>
+    <details>
+      <summary className="w-fit cursor-pointer font-medium text-sky-800">Reject observations by page</summary>
+      <div className="mt-2 overflow-x-auto">
+        <table className="w-full text-left">
+          <thead><tr>{["Page", "Reject click", "CMP confirmation", "Post-click activity"].map(label =>
+            <th key={label} scope="col" className="px-2 py-1">{label}</th>)}</tr></thead>
+          <tbody>{coverage.pages.map(page => <tr key={page.pageId} className="border-t border-slate-200">
+            <th scope="row" className="break-all px-2 py-1 font-normal">{openPage
+              ? <button onClick={() => openPage(page.pageId)} type="button" className="text-left text-sky-800 hover:underline">{page.url}</button>
+              : page.url}</th>
+            <td className="px-2 py-1">{page.clickCompleted ? "Completed" : "Completion unavailable"}</td>
+            <td className="px-2 py-1">{page.cmpConfirmed ? "Confirmed" : "Confirmation unavailable"}</td>
+            <td className="px-2 py-1">{siteRejectActivityLabel(page.activity)}</td>
+          </tr>)}</tbody>
+        </table>
+      </div>
+    </details>
   </div>;
 }

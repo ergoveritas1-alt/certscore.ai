@@ -752,6 +752,7 @@ export async function loadFullSiteReportPreview(scanId: string, retainedCrawl?: 
         pageScores: score.pageScores,
         choiceCoverage: score.choiceCoverage,
         choiceActivity: score.choiceActivity,
+        rejectCoverage: score.rejectCoverage,
         additionalAcceptForms: score.additionalAcceptForms,
         additionalAcceptFormsLimited: score.additionalAcceptFormsLimited,
         assessedNonEssentialStorage: score.assessedNonEssentialStorage } : null,

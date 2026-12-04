@@ -1,4 +1,4 @@
-import type { SiteAssessment, PostureScores, ReportEvidencePage } from "./types.js";
+import type { SiteAssessment, SiteRejectCoverage, PostureScores, ReportEvidencePage } from "./types.js";
 
 import type { DetailedEvidenceReport, PublicCmpAudit, PublicCmsSecurity } from "./detailed-evidence-types.js";
 export type { ReportRequestDetail, CmpAuditAvailability, DetailedEvidenceCounts, DetailedEvidenceRow, DetailedEvidenceSection, DetailedEvidenceReport, PublicCmpAudit, PublicCmsSecurity, ConsentControlMeasurement } from "./detailed-evidence-types.js";
@@ -7,6 +7,7 @@ export type { ReportRequestDetail, CmpAuditAvailability, DetailedEvidenceCounts,
 export interface ReportEvidenceDocument {
   postureScores?: PostureScores;
   siteAssessment?: SiteAssessment;
+  fullSiteReport?: Record<string, unknown> & { score?: Record<string, unknown> & { rejectCoverage?: SiteRejectCoverage } };
   findings?: Array<{
     id: string;
     status: string;

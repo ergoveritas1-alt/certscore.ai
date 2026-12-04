@@ -1,4 +1,4 @@
-import { describeCaliforniaGpcStatusDisplay, describeGpcCmpStateComparison, describeGpcGuidance } from "@certscore/api-contracts";
+import { siteRejectCoverageSummary, describeCaliforniaGpcStatusDisplay, describeGpcCmpStateComparison, describeGpcGuidance } from "@certscore/api-contracts";
 import { pulseResponseSchema, privacyAuditEvidenceSchema, privacyAuditSummarySchema, apiV2GpcResponseSchema, apiV2ChoicePathExecutionSchema, scanFormsSummarySchema, scanScoreExplanationSchema, apiAccessibilityAuditSummarySchema, describeGpcActivityComparison } from "@certscore/api-contracts";
 
 import { bundleReviewNavigation } from "./review-navigation.js";
@@ -1565,7 +1565,8 @@ export function scanBundleText(bundle: Record<string, any>, options: { toolProfi
     const scoredScope = typeof site.scoredPages === "number" ? ` across ${site.scoredPages} scored pages` : "";
     append(`${coverageText}Full-site scores${scoredScope} · GDPR/ePrivacy ${site.gdprEprivacyScore ?? "unavailable"} · CCPA/CPRA ${site.ccpaCpraScore ?? "unavailable"}.`);
     const coverage = site.choiceCoverage;
-    if (coverage) append(`Pages with verified clicks · Accept ${coverage.verifiedAcceptClicks} · Reject ${coverage.verifiedRejectClicks}. GPC delivered on ${coverage.gpcDelivered} pages, with ${coverage.visibleGpcAcknowledgments} visible acknowledgments.`);
+    if (site.rejectCoverage) append(siteRejectCoverageSummary(site.rejectCoverage));
+    if (coverage) append(`Pages with verified clicks · Accept ${coverage.verifiedAcceptClicks}${site.rejectCoverage ? "" : ` · Reject ${coverage.verifiedRejectClicks}`}. GPC delivered on ${coverage.gpcDelivered} pages, with ${coverage.visibleGpcAcknowledgments} visible acknowledgments.`);
   }
   if (bundle.postureScores) {
     const eu = bundle.postureScores.gdprEprivacy;
