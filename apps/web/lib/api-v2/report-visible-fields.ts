@@ -40,7 +40,7 @@ export function visibleFullSiteReport(value: Row) {
   const pages = rows(value.pages?.rows).filter(row => !['excluded', 'cancelled'].includes(row.status));
   return {
     ...pick(value, 'summary priorityTotals collectionSurfaces coverage inventoryMix charts'),
-    ...(value.score ? { score: pick(value.score, 'value priorityReview scoredPages limitedPages evidencePages californiaSiteScore choiceCoverage choiceActivity choiceTimelines') } : {}),
+    ...(value.score ? { score: pick(value.score, 'value priorityReview scoredPages limitedPages evidencePages californiaSiteScore choiceCoverage choiceActivity choiceTimelines rejectCoverage') } : {}),
     ...(value.pages ? { pages: { total: pages.length, rows: pages.map(row => pick(row,
       'id url finalUrl source status httpStatus services cookies requestEvents embedInstances additionalServices durationMs limitations limitation')) } } : {}),
     ...(value.resources ? { resources: { total: value.resources.total, rows: rows(value.resources.rows).map(resource) } } : {}),

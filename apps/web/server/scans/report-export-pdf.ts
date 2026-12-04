@@ -1,3 +1,5 @@
+import { siteRejectActivityLabel, siteRejectChoiceLabel, siteRejectClickLabel, siteRejectCoverageSummary } from "@certscore/api-contracts";
+import { describeRuntimeCookieDuration } from "../../lib/scans/runtime-cookie-evidence";
 import { formNoticePlacement, formRequiredIndicator, formRequiredInstruction, formUploadDetails } from "../../lib/scans/form-review-details";
 import { formatReportSeconds, formatScanDurationSeconds, formatRetainedReportTiming } from "../../lib/scans/report-time";
 import { reportBrandDisplayName } from "../../lib/scans/report-brand-display-name";
@@ -407,10 +409,16 @@ function reportLines(report: CanonicalReportExport, image: PdfImage | null, appU
       ...wrappedLines(f.score?.choiceCoverage ? f.scope : `${f.scope}. Additional pages: Not assessed for consent, CMP, policy, GDPR transparency or transport.`),
       ...(f.score?.choiceCoverage ? pdfEvidenceTable("site-choice-coverage", ["Consent and tracking across the crawl", "Pages"], [
         ["Verified Accept click", String(f.score.choiceCoverage.verifiedAcceptClicks)],
-        ["Verified Reject click", String(f.score.choiceCoverage.verifiedRejectClicks)],
+        ...(!f.score.rejectCoverage ? [["Verified Reject click", String(f.score.choiceCoverage.verifiedRejectClicks)]] : []),
         ["GPC delivered", String(f.score.choiceCoverage.gpcDelivered)],
         ["Visible GPC acknowledgment", String(f.score.choiceCoverage.visibleGpcAcknowledgments)],
       ]) : []),
+      ...(f.score?.rejectCoverage ? [
+        ...wrappedLines(siteRejectCoverageSummary(f.score.rejectCoverage)),
+        ...pdfEvidenceTable("site-reject-observations", ["Page", "Reject click", "Saved choice", "Post-click activity"],
+          f.score.rejectCoverage.pages.map(page => [page.url, siteRejectClickLabel(page.clickCompleted),
+            siteRejectChoiceLabel(page), siteRejectActivityLabel(page.activity)]), [212, 80, 102, 118]),
+      ] : []),
       ...(report.reviewFocus === "gdpr_eprivacy" ? wrappedLines(`${f.scoreScope} (overall, GDPR/ePrivacy-weighted): ${f.score?.value ?? "Unavailable"}/100. ${f.score?.scope ?? "Scored evidence unavailable."}`) : []),
       ...wrappedLines(`${f.condition} ${f.countingScope}`),
       ...wrappedLines(`Max pages including homepage: ${state.requested.maxPages}; requested concurrency: ${state.requested.concurrency}; wait between starts: ${formatReportSeconds(state.requested.waitSeconds * 1_000)}; region: ${state.region}.`),
@@ -537,7 +545,10 @@ function reportLines(report: CanonicalReportExport, image: PdfImage | null, appU
       if (row.vendor === "Unknown" && related.length) lines.push(...wrappedLines(`Related service inventory: ${related.join("; ")}. Matched cookie name only; this cookie's purpose and setter remain unconfirmed.`, { size: 8 }));
       lines.push(...wrappedLines(`Domain / origin: ${join(row.domains)}. Setter attribution: ${row.setByThirdPartyScript === true ? "Third-party script observed" : "Not determined"}.`, { size: 8 }));
       for (const cookie of row.cookieDetails) {
-        lines.push(...wrappedLines(`Cookie: ${cookie.cookieName}; path ${cookie.path ?? "unavailable"}; observed expiry ${cookie.expiresAt ?? "unavailable"}; remaining lifetime ${cookie.lifespanSeconds ?? "unavailable"} seconds.`, { size: 8 }));
+        const duration = describeRuntimeCookieDuration(cookie);
+        lines.push(...wrappedLines(`Cookie: ${cookie.cookieName}; path ${cookie.path ?? "unavailable"}${cookie.expiresAt ? `; recorded expiry ${cookie.expiresAt}` : ""}.${
+          duration ? ` ${duration.label}: ${duration.seconds.toLocaleString("en-US")} seconds.` : ""
+        }`, { size: 8 }));
         if (cookie.description) lines.push(...wrappedLines(cookie.description, { size: 8 }));
         if (cookie.setterScriptUrl || cookie.sourceRequestUrl) lines.push(...wrappedLines(`Initiator: ${cookie.setterScriptUrl ?? cookie.sourceRequestUrl}`, { size: 8 }));
       }

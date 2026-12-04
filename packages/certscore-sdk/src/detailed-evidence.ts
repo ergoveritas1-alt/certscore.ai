@@ -1,4 +1,4 @@
-import type { SiteAssessment, PostureScores, ReportEvidencePage } from "./types.js";
+import type { SiteAssessment, SiteRejectCoverage, PostureScores, ReportEvidencePage } from "./types.js";
 
 import type { DetailedEvidenceReport, PublicCmpAudit, PublicCmsSecurity } from "./detailed-evidence-types.js";
 export type { ReportRequestDetail, CmpAuditAvailability, DetailedEvidenceCounts, DetailedEvidenceRow, DetailedEvidenceSection, DetailedEvidenceReport, PublicCmpAudit, PublicCmsSecurity, ConsentControlMeasurement } from "./detailed-evidence-types.js";
@@ -7,11 +7,26 @@ export type { ReportRequestDetail, CmpAuditAvailability, DetailedEvidenceCounts,
 export interface ReportEvidenceDocument {
   postureScores?: PostureScores;
   siteAssessment?: SiteAssessment;
+  fullSiteReport?: Record<string, unknown> & { score?: Record<string, unknown> & { rejectCoverage?: SiteRejectCoverage } };
   findings?: Array<{
     id: string;
     status: string;
     severity?: string;
     summary: string;
+    cookieRetention?: {
+      cookieName: string;
+      domain: string;
+      path: string | null;
+      pageUrl: string | null;
+      sourceRequestUrl: string | null;
+      sourceRefs?: string[];
+      durationDays: number;
+      durationBasis: "browser_expiry" | "max_age" | "expires" | "retained_duration";
+      thresholdDays: number;
+      thresholdOperator: "greater_than_or_equal";
+      thresholdOwner: "CertScore.ai";
+      summary: string;
+    };
     applicabilityGuidance?: {
       when: string;
       checks: string[];
