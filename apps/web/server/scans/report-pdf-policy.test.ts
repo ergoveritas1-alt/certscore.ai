@@ -59,3 +59,24 @@ test("policy source references do not attribute a second document's excerpt to t
   assert.match(rows[1]!.cells![2]!.join(" "), /^S2\./);
   assert.ok(lines.some(line => line.text === "S2: https://example.test/second-policy"));
 });
+
+test("the document policy table preserves separate supporting activity citations", () => {
+  const report = fixture();
+  const source = "https://example.test/privacy · policy-text";
+  const passages = [
+    `Supporting excerpt (Newsletter). Purpose · ${source} · UTF-16 offsets 0–41: We use email addresses to send newsletters.`,
+    `Supporting excerpt (Newsletter). Legal basis · ${source} · UTF-16 offsets 42–61: We rely on consent.`,
+    `Supporting excerpt (Newsletter). Retention · ${source} · UTF-16 offsets 62–108: We retain the data until you unsubscribe.`,
+    `Related wording (Other activity). Retention · ${source} · UTF-16 offsets 109–180: This passage does not establish retention.`,
+  ];
+  report.appendix.retainedPolicy = {
+    id: "policy", rows: [{
+      id: "historical_notice_detected_forms", title: "Detected forms in the notice", displayStatus: "Observed", evidenceRefs: passages,
+    }],
+  } as NonNullable<CanonicalReportExport["appendix"]["retainedPolicy"]>;
+  const lines = pdfPolicyEvidenceLines(report, { text: text => [{ text: String(text) }], heading: text => ({ text }) });
+  const sourceCells = lines.find(line => line.kind === "tableRow")?.sourceCells?.[2];
+  assert.ok(sourceCells);
+  for (const passage of passages.slice(0, 3)) assert.ok(sourceCells.includes(passage));
+  assert.ok(!sourceCells.includes(passages[3]!));
+});

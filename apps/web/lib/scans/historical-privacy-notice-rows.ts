@@ -5,6 +5,7 @@ import type { CollectionSurfaceTableRow } from "./collection-surface-table-row";
 export type CheckId = keyof HistoricalPrivacyNoticeReportEvidence["results"];
 type Answer = HistoricalPrivacyNoticeReportEvidence["results"][CheckId][number];
 type Passage = Answer["passages"][number];
+export const NOTICE_ACTIVITY_TOPIC_LABELS = { purpose: "Purpose", legal_basis: "Legal basis", retention: "Retention" };
 type Topic = {
   ids: readonly string[];
   title: string;
@@ -248,7 +249,10 @@ export function historicalPrivacyNoticeEvidenceRefs(topic: TopicId, evidence: Hi
     const document = verifiedDocument(evidence, passage.documentId)!;
     const binding = document.artifact?.id ?? document.id;
     const source = `${document.finalUrl ?? document.sourceUrl} · ${binding} · UTF-16 offsets ${passage.start}–${passage.end}: ${passage.text}`;
-    if (supported.size) refs.add(`Supporting excerpt (${[...supported].join(", ")}). ${source}`);
+    if (supported.size) {
+      const activity = passage.activityTopic ? `${NOTICE_ACTIVITY_TOPIC_LABELS[passage.activityTopic]} · ` : "";
+      refs.add(`Supporting excerpt (${[...supported].join(", ")}). ${activity}${source}`);
+    }
     if (related.size) refs.add(`Related wording (${[...related].join(", ")}). ${source}`);
   }
   for (const check of checks) for (const answer of evidence.results[check]) {
