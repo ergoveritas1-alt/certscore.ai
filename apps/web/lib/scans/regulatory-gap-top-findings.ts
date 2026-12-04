@@ -158,6 +158,15 @@ const PRECONSENT_TRACKING_CLUSTER_ROW_IDS = new Set([
   "social_media_embed_pre_consent"
 ]);
 
+const STATIC_MEDIA_ASSET_TITLE = "Third-party asset requests before consent";
+
+function hasOnlyStaticMediaAssetEvidence(evidence: Record<string, unknown> | null | undefined) {
+  const observations = evidence?.socialMediaEmbedObservations;
+  return Array.isArray(observations) && observations.length > 0 && observations.every(
+    observation => observation?.staticAssetOnly === true && observation.strongInitiator === false
+  );
+}
+
 function regulatoryRowId(finding: CertScoreFinding) {
   const rowId = finding.evidenceDetails?.policyEvidenceDetails?.rowId;
   return typeof rowId === "string" ? rowId : null;
@@ -188,11 +197,15 @@ function clusterRelatedRuntimeTopFindings(findings: CertScoreFinding[]) {
     clusteredRowIds.has("third_party_iframe_pre_consent") ||
     clusteredRowIds.has("embedded_content_pre_consent") ||
     clusteredRowIds.has("social_media_embed_pre_consent");
-  const groupedLabel = hasTrackingRow && hasEmbeddedRow
-    ? "Tracking and embedded content before consent"
-    : hasEmbeddedRow
-      ? "Third-party embeds before consent"
-      : "Pre-consent non-essential tracking";
+  const primaryEvidence = primary.evidenceDetails?.policyEvidenceDetails;
+  const staticMediaReview = regulatoryRowId(primary) === "social_media_embed_pre_consent" &&
+    supportingRows.every(row => row.id === "embedded_content_pre_consent") &&
+    primaryEvidence?.assessmentStatus === "review_signal" &&
+    hasOnlyStaticMediaAssetEvidence(primaryEvidence.retainedEvidence as Record<string, unknown> | null);
+  let groupedLabel = "Pre-consent non-essential tracking";
+  if (staticMediaReview) groupedLabel = STATIC_MEDIA_ASSET_TITLE;
+  else if (hasTrackingRow && hasEmbeddedRow) groupedLabel = "Tracking and embedded content before consent";
+  else if (hasEmbeddedRow) groupedLabel = "Third-party embeds before consent";
   const groupedPrimary: CertScoreFinding = {
     ...primary,
     label: groupedLabel,
@@ -258,9 +271,12 @@ function findingsForArea(
       const statusLabel = row.statusLabel ?? humanizeStatus(row.status ?? "gap_observed");
       const descriptiveCopy = row.id === "post_reject_tracking_reduction"
         ? describePostRejectFinding(row.criticalEvidence?.retainedEvidence ?? row.retainedEvidence) : null;
-      const label = row.id === "privacy_notice_availability" && concernKind === "potential_gap"
-        ? "Privacy policy not found"
-        : descriptiveCopy?.title ?? row.label;
+      let label = descriptiveCopy?.title ?? row.label;
+      if (row.id === "privacy_notice_availability" && concernKind === "potential_gap") label = "Privacy policy not found";
+      if (row.id === "social_media_embed_pre_consent" && row.assessmentStatus === "review_signal" &&
+          hasOnlyStaticMediaAssetEvidence(row.criticalEvidence?.retainedEvidence ?? row.retainedEvidence)) {
+        label = STATIC_MEDIA_ASSET_TITLE;
+      }
       const shortSummary = descriptiveCopy?.summary ?? getRegulatoryGapTopFindingSummary(row, config);
       const policySourceUrl = getPolicySourceUrl(row);
       return {
