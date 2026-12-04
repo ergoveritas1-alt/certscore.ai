@@ -2163,6 +2163,144 @@ export const detailedEvidenceOpenApiSchemas = {
                       },
                       "maxItems": 100
                     },
+                    "categoryEvidence": {
+                      "type": "array",
+                      "items": {
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "visit",
+                              "phase",
+                              "page",
+                              "kind",
+                              "sourceRef",
+                              "names"
+                            ],
+                            "properties": {
+                              "visit": {
+                                "type": "string",
+                                "enum": [
+                                  "initial_visit",
+                                  "separate_preference_visit"
+                                ]
+                              },
+                              "phase": {
+                                "type": "string",
+                                "enum": [
+                                  "before_choice",
+                                  "after_opening_preferences",
+                                  "unknown"
+                                ]
+                              },
+                              "page": {
+                                "type": "string",
+                                "format": "uri",
+                                "maxLength": 1800
+                              },
+                              "kind": {
+                                "const": "configured",
+                                "type": "string"
+                              },
+                              "sourceRef": {
+                                "type": "string",
+                                "enum": [
+                                  "CanonicalEvidenceBundle.json#cmpBasicEvidence.configuredCategories",
+                                  "CanonicalEvidenceBundle.json#cmpPreferencesEvidence.configuredCategories"
+                                ]
+                              },
+                              "names": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "maxLength": 240
+                                },
+                                "maxItems": 64
+                              }
+                            }
+                          },
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "visit",
+                              "phase",
+                              "page",
+                              "kind",
+                              "sourceRef",
+                              "controls"
+                            ],
+                            "properties": {
+                              "visit": {
+                                "type": "string",
+                                "enum": [
+                                  "initial_visit",
+                                  "separate_preference_visit"
+                                ]
+                              },
+                              "phase": {
+                                "type": "string",
+                                "enum": [
+                                  "before_choice",
+                                  "after_opening_preferences",
+                                  "unknown"
+                                ]
+                              },
+                              "page": {
+                                "type": "string",
+                                "format": "uri",
+                                "maxLength": 1800
+                              },
+                              "kind": {
+                                "const": "visible_controls",
+                                "type": "string"
+                              },
+                              "sourceRef": {
+                                "type": "string",
+                                "enum": [
+                                  "CanonicalEvidenceBundle.json#cmpBasicEvidence.controls",
+                                  "CanonicalEvidenceBundle.json#cmpPreferencesEvidence.controls"
+                                ]
+                              },
+                              "controls": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "additionalProperties": false,
+                                  "required": [
+                                    "name",
+                                    "enabled",
+                                    "checked"
+                                  ],
+                                  "properties": {
+                                    "name": {
+                                      "type": "string",
+                                      "maxLength": 240
+                                    },
+                                    "enabled": {
+                                      "type": "boolean"
+                                    },
+                                    "checked": {
+                                      "anyOf": [
+                                        {
+                                          "type": "boolean"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    }
+                                  }
+                                },
+                                "maxItems": 100
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      "maxItems": 4
+                    },
                     "services": {
                       "type": "array",
                       "items": {

@@ -1,3 +1,4 @@
+import { cmpCategoryEvidenceTables } from "../../lib/scans/cmp-category-evidence-copy";
 import { cmpServiceComparisonCells, cmpServiceComparisonNotes, cmpServiceSourceLabel } from "../../lib/scans/cmp-service-comparison-copy";
 import { formatReportSeconds, formatRetainedReportTiming } from "../../lib/scans/report-time";
 import { readAfterRejectScoringAssessment } from "../../lib/scans/after-reject-scoring-contract";
@@ -193,8 +194,11 @@ export function appendixEvidenceLines(report: CanonicalReportExport, layout: Lay
             ["Reject", geometry.reject.bounds.join(", "), `${geometry.reject.fillContrast}; ${geometry.reject.outerEmphasisFraction}`],
           ], [90, 242, 180]), ...layout.text(`Capture skew: ${formatReportSeconds(geometry.captureSkewMs)}.`, 8));
       }
-      if (inventory?.categories?.length) a.push(...chart("Captured category settings", distribution(inventory.categories.map(item => setting(item.checked)))),
-        ...pdfEvidenceTable(`cmp-categories-${row.id}`, ["Category", "Captured setting"], inventory.categories.map(item => [item.name, setting(item.checked)])));
+      for (const [index, table] of cmpCategoryEvidenceTables(row).entries()) {
+        a.push(layout.heading(table.title));
+        if ("context" in table && table.context) a.push(...layout.text(table.context, 9));
+        a.push(...pdfEvidenceTable(`cmp-categories-${row.id}-${index}`, table.columns, table.rows));
+      }
       if (inventory?.privacyChoices?.length) a.push(...pdfEvidenceTable(`cmp-choices-${row.id}`, ["Privacy choice", "Availability", "Captured setting"], inventory.privacyChoices.map(item => [item.label, item.enabled ? "Enabled" : "Inactive", setting(item.checked)]), [256, 128, 128]));
       if (support.serviceComparison) a.push(
         ...pdfEvidenceTable(`cmp-service-comparison-${row.id}`, ["Observed service or provider", "Request evidence", "CMP comparison"],

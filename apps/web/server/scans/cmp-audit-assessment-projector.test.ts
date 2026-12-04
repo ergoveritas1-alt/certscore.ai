@@ -597,7 +597,16 @@ test("category table retains selectable controls and captured settings through c
   const concerns = buildNormalizedConcerns({ runtimeArtifacts: { consentControlAssessment: assessment }, reviewFindingCandidates: [], validationFindings: [] });
   const row = projectCmpAudit({ scanId: input.scanId, consentControlAssessment: assessment, normalizedConcerns: concerns }).rows.find(row => row.id === "categories")!;
   assert.equal(row.status, "Observed");
-  assert.equal(row.detail, "3 categories were available.");
+  assert.match(row.detail!, /Visible category controls and their captured states.*Individual selections and saved changes were not observed/);
+  const visible = row.supportingEvidence?.inventory?.categoryEvidence?.[0];
+  assert.equal(visible?.kind, "visible_controls");
+  assert.equal(visible?.sourceRef, "CanonicalEvidenceBundle.json#cmpPreferencesEvidence.controls");
+  assert.equal(visible?.visit, "separate_preference_visit");
+  assert.equal(visible?.phase, "after_opening_preferences");
+  assert.deepEqual(visible?.controls, [
+    { name: "Essential", enabled: false, checked: true },
+    ...expected.map(state => ({ ...state, enabled: true })),
+  ]);
   assert.deepEqual(row.supportingEvidence!.inventory!.categories, expected);
   assert.equal(projectCmpAudit({ scanId: input.scanId, consentControlAssessment: assessment }).rows.find(row => row.id === "categories")!.supportingEvidence, undefined);
   const corrupted = structuredClone(concerns);
@@ -870,7 +879,7 @@ test("v3 basic checkpoints retain verified page facts when CMP readiness cannot 
   const concerns = buildNormalizedConcerns({ runtimeArtifacts: withCanonicalConsentAssessmentSnapshot({}, assessment), reviewFindingCandidates: [], validationFindings: [] });
   const projected = projectCmpAudit({ scanId: input.scanId, consentControlAssessment: assessment, normalizedConcerns: concerns });
   assert.equal(projected.rows.find(row => row.id === "categories")!.status, "Observed");
-  assert.equal(projected.rows.find(row => row.id === "categories")!.detail, "1 category was available.");
+  assert.match(projected.rows.find(row => row.id === "categories")!.detail!, /Visible category controls and their captured states/);
   assert.equal(projected.rows.find(row => row.id === "privacy_access")!.status, "Observed");
   assert.equal(projected.rows.find(row => row.id === "cookie_information")!.status, "Partially assessed");
   assert.equal(projected.rows.find(row => row.id === "services")!.status, "Not assessed");
@@ -932,6 +941,15 @@ test("required-lane basics survive a cancelled optional inspection through persi
   const category=deriveCmpAuditAssessment(configured)!.rows.find(row=>row.id==="categories")!;
   assert.equal(category.status,"partially_assessed");assert.match(category.detail,/controls were not verified/);
   assert.deepEqual(category.inventory?.categories,[{name:"Analytics",checked:null}]);
+  assert.deepEqual(category.inventory?.categoryEvidence, [{
+    kind: "configured", names: ["Analytics"], page: configured.cmpBasicEvidence!.documentUrl,
+    visit: "initial_visit", phase: "before_choice", sourceRef: "CanonicalEvidenceBundle.json#cmpBasicEvidence.configuredCategories",
+  }]);
+  const withSeparateControls = { ...configured, cmpPreferencesEvidence: bundle().cmpPreferencesEvidence };
+  const separated = deriveCmpAuditAssessment(withSeparateControls)!.rows.find(row => row.id === "categories")!;
+  assert.deepEqual(separated.inventory?.categoryEvidence?.map(item => [item.kind, item.visit]), [
+    ["visible_controls", "separate_preference_visit"], ["configured", "initial_visit"],
+  ]);
   assert.equal(audit.rows.find(row => row.id === "found_not_declared")?.status, "partially_assessed");
   assert.equal(audit.rows.find(row => row.id === "found_not_declared")?.cookieComparison?.declarationInventoryComplete, false);
   const redirected=structuredClone(input);
@@ -974,8 +992,8 @@ test("required-lane basics survive a cancelled optional inspection through persi
     assert.equal(deriveCmpAuditAssessment(unbound)?.rows.find(row=>row.id==="services")?.status,"incomplete");
   }
   const deeper = bundle(); Object.assign(deeper, {completedAt:input.completedAt,domSnapshots:input.domSnapshots, cmpBasicEvidence:input.cmpBasicEvidence});
-  assert.deepEqual(deriveCmpAuditAssessment(deeper)?.rows.find(row => row.id === "categories")?.inventory,
-    {categories:[{name:"Analytics",checked:false}]});
+  assert.deepEqual(deriveCmpAuditAssessment(deeper)?.rows.find(row => row.id === "categories")?.inventory?.categories,
+    [{ name: "Analytics", checked: false }]);
 });
 
 test("passive Consentmanager table follows persisted assessment and canonical CMP projection without claiming complete inventory", () => {

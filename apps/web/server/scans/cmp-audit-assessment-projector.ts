@@ -63,10 +63,9 @@ function derivePreferenceAuditAssessment(bundle: CanonicalEvidenceBundle, geomet
   applyChoiceActivity(bundle, set, rows, observations.filter(capture => capture.networkCompleted));
   applyInventoryFacts(bundle, evidence, { controlsUsable, declarationsUsable, privacyUsable, usable }, rows, set, observations,
     { url: evidence.finalUrl, token: evidence.documentToken, ref: "CanonicalEvidenceBundle.json#cmpPreferencesEvidence" });
-  if (declarationsUsable && evidence.configuredCategories?.length && rows.find(row=>row.id==="categories")!.status!=="observed") {
-    set("categories","partially_assessed",`${evidence.configuredCategories.length} categories named in the CMP configuration. Selectable category controls were not verified.`);
-    rows.find(row=>row.id==="categories")!.inventory={categories:evidence.configuredCategories.map(name=>({name,checked:null}))};
-  }
+  if (bound) applyCategoryEvidence(rows, set, evidence, { controlsUsable, declarationsUsable },
+    evidence.finalUrl, "cmpPreferencesEvidence", evidence.action.opened ? "after_opening_preferences"
+      : evidence.action.count === 0 ? "before_choice" : "unknown");
   applyActionLimitations(bundle, rows);
   applyVisualLimitations(bundle, rows, geometry);
   const failedPreference = evidence.status !== "completed" && evidence.support.state !== "unsupported" && evidence.support.reason !== "bounded_visible_preference_inspection";
@@ -539,6 +538,44 @@ function describePassivePrivacyLink(bundle: CanonicalEvidenceBundle, basic: CmpB
   if (destination && fetched) row.evidenceRefs.push(`CanonicalEvidenceBundle.json#policySurfaceObservations[${fetched[1]}]`);
 }
 
+type CategoryCapture = NonNullable<NonNullable<CmpAuditAssessment["rows"][number]["inventory"]>["categoryEvidence"]>[number];
+
+function applyCategoryEvidence(
+  rows: CmpAuditAssessment["rows"],
+  set: AuditSet,
+  evidence: Pick<CmpPreferencesEvidence, "controls" | "configuredCategories">,
+  coverage: { controlsUsable: boolean | undefined; declarationsUsable: boolean | undefined },
+  url: string | null,
+  packet: "cmpBasicEvidence" | "cmpPreferencesEvidence",
+  phase: CategoryCapture["phase"],
+) {
+  const page = sanitizeEvidenceRequestUrl(url, { query: "omit" });
+  if (!page) return;
+  const visit = packet === "cmpBasicEvidence" ? "initial_visit" : "separate_preference_visit";
+  const names = coverage.declarationsUsable ? evidence.configuredCategories : undefined;
+  const controls = coverage.controlsUsable ? evidence.controls
+    .filter(control => control.kind === "category" && control.label.trim())
+    .map(({ label, enabled, checked }) => ({ name: label.trim(), enabled, checked })) : [];
+  const captures: CategoryCapture[] = [];
+  if (names?.length) captures.push({ kind: "configured", page, visit, phase, names,
+    sourceRef: `CanonicalEvidenceBundle.json#${packet}.configuredCategories` });
+  if (controls.length) captures.push({ kind: "visible_controls", page, visit, phase, controls,
+    sourceRef: `CanonicalEvidenceBundle.json#${packet}.controls` });
+  if (!captures.length) return;
+
+  const row = rows.find(item => item.id === "categories")!;
+  const refs = [...new Set([...row.evidenceRefs, ...captures.map(capture => capture.sourceRef)])];
+  if (row.status === "observed") {
+    row.evidenceRefs = refs;
+  } else if (controls.length) {
+    set("categories", "partially_assessed", "Visible category controls were captured. No enabled category control was verified.", refs);
+  } else if (names?.length) {
+    set("categories", "partially_assessed", `${names.length} categories named in the CMP configuration. Selectable category controls were not verified.`, refs);
+    row.inventory = { ...row.inventory, categories: names.map(name => ({ name, checked: null })) };
+  }
+  row.inventory = { ...row.inventory, categoryEvidence: captures };
+}
+
 function applyInventoryFacts(bundle: CanonicalEvidenceBundle, evidence: InventoryFacts,
   { controlsUsable, declarationsUsable, privacyUsable, usable }: { controlsUsable: boolean; declarationsUsable: boolean; privacyUsable: boolean; usable: boolean },
   rows: CmpAuditAssessment["rows"], set: AuditSet, observations: ReturnType<typeof retainedChoiceCaptures>, document: DeclarationDocument) {
@@ -558,10 +595,10 @@ function applyInventoryFacts(bundle: CanonicalEvidenceBundle, evidence: Inventor
     return parsed.success ? parsed.data : undefined;
   };
   if (controlsUsable) {
-    const categories = evidence.controls.filter(control => control.kind === "category" && control.enabled);
+    const categories = evidence.controls.filter(control => control.kind === "category" && control.enabled && control.label.trim());
     const services = new Set(evidence.controls.filter(control => control.kind === "service" && control.label.trim()).map(control => control.label.trim()));
     if (categories.length) set("categories", "observed", `${categories.length} selectable categories observed in the inspected consent surface: ${categories.map(control => control.label).join("; ")}.`);
-    if (categories.length) rows.find(row => row.id === "categories")!.inventory = { categories: categories.filter(control => control.label.trim()).map(control => ({ name: control.label.trim(), checked: control.checked })) };
+    if (categories.length) rows.find(row => row.id === "categories")!.inventory = { categories: categories.map(control => ({ name: control.label.trim(), checked: control.checked })) };
     if (!categories.length && usable && evidence.controlInventoryComplete) set("categories", "not_observed", "No selectable category controls were observed in the inspected preference panel.");
     if (services.size) set("services", "observed", `${services.size} individual ${services.size === 1 ? "service was" : "services were"} identified by labelled controls in the inspected CMP view. Control functionality was not tested.`);
   }
@@ -816,10 +853,8 @@ function deriveVerifiedCmpAuditAssessment(bundle: CanonicalEvidenceBundle, geome
     {controlsUsable:basicControlsUsable,declarationsUsable:basicDeclarationsUsable,privacyUsable:basicPrivacyUsable,usable:false}, candidates,set,observations,
     { url: basic.documentUrl, token: basic.documentToken, ref: "CanonicalEvidenceBundle.json#cmpBasicEvidence" });
   describePassivePrivacyLink(bundle, basic, candidates.find(row => row.id === "privacy_access")!);
-  if(basicDeclarationsUsable && basic.configuredCategories?.length && candidates.find(row=>row.id==="categories")?.status!=="observed") {
-    set("categories","partially_assessed",`${basic.configuredCategories.length} categories named in the CMP configuration. Selectable category controls were not verified.`);
-    candidates.find(row=>row.id==="categories")!.inventory={categories:basic.configuredCategories.map(name=>({name,checked:null}))};
-  }
+  applyCategoryEvidence(candidates, set, basic, { controlsUsable: basicControlsUsable, declarationsUsable: basicDeclarationsUsable },
+    basic.documentUrl, "cmpBasicEvidence", "before_choice");
   const basicExpiries = applyClientFacts(bundle, set, candidates, observations, configuredCookieNames(basic.provider, basic.configuredConsentCookies));
   if (basicExpiries.length) candidates.find(row => row.id === "duration")!.inventory = { expiries: basicExpiries };
   if (basicDeclarationsUsable && basic.serviceNames.length) {
@@ -843,8 +878,16 @@ function deriveVerifiedCmpAuditAssessment(bundle: CanonicalEvidenceBundle, geome
       basic.privacyLinks.every(link=>link.access!==undefined);
     if (["not_assessed", "incomplete"].includes(row.status) && !passiveLinkDiagnostic) continue;
     const previous = assessment.rows.find(item => item.id === row.id)!;
-    if (["not_assessed", "incomplete"].includes(previous.status) && (!passiveLinkDiagnostic || previous.evidenceRefs.length===0))
+    if (["not_assessed", "incomplete"].includes(previous.status) && (!passiveLinkDiagnostic || previous.evidenceRefs.length === 0)) {
       Object.assign(previous, row, { limitation: undefined });
+    } else if (row.id === "categories" && row.inventory?.categoryEvidence) {
+      const categoryEvidence = [...(previous.inventory?.categoryEvidence ?? []), ...row.inventory.categoryEvidence];
+      if ((row.status === "observed" && !previous.inventory?.privacyChoices) || previous.status === "not_observed") {
+        Object.assign(previous, row, { limitation: undefined });
+      }
+      previous.inventory = { ...previous.inventory, categoryEvidence };
+      previous.evidenceRefs = [...new Set([...previous.evidenceRefs, ...categoryEvidence.map(capture => capture.sourceRef)])];
+    }
   }
   if (!original) {
     const assign: AuditSet = (id, status, detail, evidenceRefs = []) => Object.assign(assessment.rows.find(row => row.id === id)!, { status, detail, evidenceRefs });
