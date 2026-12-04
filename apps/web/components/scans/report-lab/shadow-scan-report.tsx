@@ -1292,7 +1292,7 @@ function TimelineVariant({ report, phaseInventories, allowRestrictedScanOptions,
     }>
       <ReportPhaseEvidenceWithPolicyDisclosure report={report} phaseInventories={phaseInventories} />
     </Suspense> : <ReportPhaseEvidence report={report} initialFallback={<RuntimeInventoryTable report={report} heading="Services & Resources" />} />}
-    <CollectionSurfacesTable afterAcceptLimited={report.afterAcceptFormsLimited} rows={report.collectionTableRows ?? []} loading={false} pagesWithoutInventory={report.collectionCoverage?.pagesWithoutInventory ?? 1} limitedPages={report.collectionCoverage?.limitedPages ?? 0} />
+    <CollectionSurfacesTable afterAcceptLimited={report.afterAcceptFormsLimited} rows={report.collectionTableRows ?? []} historicalNotice={report.historicalPrivacyNotice} loading={false} pagesWithoutInventory={report.collectionCoverage?.pagesWithoutInventory ?? 1} limitedPages={report.collectionCoverage?.limitedPages ?? 0} />
     <FormDestinationEvidence projection={report.formDestinations} warning={report.formDestinationWarning} />
     <EvidenceDirectory compact report={report} hasResourceInventory={Boolean(phaseInventories || report.resourceInventory || report.inventory.length)} />
   </div></ReportInventoryNavigation>;

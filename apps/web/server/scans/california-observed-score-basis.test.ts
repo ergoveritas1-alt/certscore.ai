@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { californiaPrivacyReviewSchema, consentControlAssessmentSchema, deriveConsentControlAssessment, type CanonicalEvidenceBundle } from "@certscore/contracts";
+import { californiaPrivacyReviewSchema, consentControlAssessmentSchema, deriveConsentControlAssessment, SITS_OCT08_SCORE_SOURCE_SHA256, type CanonicalEvidenceBundle } from "@certscore/contracts";
 import { californiaCoverageFixture, CA_FIXTURE_SOURCE, CA_FIXTURE_URL } from "./california-review-coverage.fixture";
 import { projectCaliforniaObservedScoreBasis, projectCrawlObservedScoreBasis } from "./california-observed-score-basis";
 import { projectCaliforniaPrivacyReview } from "./california-privacy-review-projection";
@@ -62,6 +62,37 @@ function fixture() {
   f.policyEvidence.projection.documents=[];f.policyEvidence.texts=[];
   return f;
 }
+
+test("historical score availability requires a source-bound v1 proof without changing its score rules", () => {
+  const { bundle } = fixture();
+  const scanId = bundle.scanId;
+  const documentUrl = CA_FIXTURE_URL;
+  bundle.policySurfaceInspection = undefined;
+  const source = { verificationStatus: "verified", sha256: SITS_OCT08_SCORE_SOURCE_SHA256 };
+  const historical = projectCaliforniaPrivacyReview(bundle, source, documentUrl);
+  assert.ok(historical?.contractVersion === "certscore.california-privacy-review.v1");
+  assert.equal(historical.choiceSurface, "unknown");
+  assert.equal(historical.observedScoreBasis, undefined, "The original bundle digest is insufficient without the authorized visit identity");
+  const observedScoreBasis = projectCaliforniaObservedScoreBasis(bundle, source, documentUrl);
+  assert.ok(observedScoreBasis?.policyVersion === "usable_starting_page_score.v1");
+  const review = { ...historical, observedScoreBasis };
+  const parent = deriveConsentControlAssessment({ scan: { scanId, finalUrl: documentUrl } });
+  const persisted = consentControlAssessmentSchema.parse(JSON.parse(JSON.stringify({ ...parent, californiaPrivacyReview: review })));
+  const score = (assessment: typeof persisted.californiaPrivacyReview) =>
+    deriveCaliforniaRegulatoryScore({ assessment, checklistRows: [], unifiedFindings: [] });
+  assert.equal(score(historical).score, null);
+  assert.equal(score(persisted.californiaPrivacyReview).score, 100);
+  assert.equal(score(persisted.californiaPrivacyReview).policyVersion, score(historical).policyVersion);
+  assert.equal(score(persisted.californiaPrivacyReview).coverage, "limited");
+  assert.deepEqual(score(persisted.californiaPrivacyReview).deductions, []);
+
+  assert.equal(projectCaliforniaPrivacyReview(bundle, { ...source, verificationStatus: "unverified" }, documentUrl), null);
+  for (const patch of [{scanId:"other-scan"}, {documentUrl:"https://other.test/"}, {sourceHash:"a".repeat(64)}]) {
+    assert.equal(californiaPrivacyReviewSchema.safeParse({ ...review, ...patch }).success, false);
+  }
+  assert.equal(californiaPrivacyReviewSchema.safeParse({ ...review, sourceHash:"a".repeat(64),
+    observedScoreBasis:{ ...observedScoreBasis, sourceHash:"a".repeat(64) } }).success, false);
+});
 
 test("query and fragment identity survive typed California projection and parent persistence", () => {
   const f=fixture();

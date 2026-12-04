@@ -1,5 +1,5 @@
 import type { CrawlObservation } from "@website-signal-risk-scanner/shared";
-import { californiaObservedScoreBasisSchema, getUsableRuntimeVisitSnapshot, type CanonicalEvidenceBundle, type DomSnapshotArtifact } from "@certscore/contracts";
+import { californiaObservedScoreBasisSchema, getUsableRuntimeVisitSnapshot, SITS_OCT08_SCORE_SOURCE_SHA256, type CanonicalEvidenceBundle, type DomSnapshotArtifact } from "@certscore/contracts";
 import { parse } from "tldts";
 import { createHash } from "node:crypto";
 
@@ -100,6 +100,17 @@ export function projectCaliforniaObservedScoreBasis(bundle:CanonicalEvidenceBund
     sourceLane:"runtime_evidence",accessOutcome:"representative_page",
     evidenceRef:"CanonicalEvidenceBundle.json#runtimeMetadataSnapshots"});
   return parsed.success?parsed.data:undefined;
+}
+
+/** Authorize the one historical visit using the retained identity tuple's digest. */
+export function projectSitsOct08ObservedScoreBasis(bundle: CanonicalEvidenceBundle,
+  source: { sha256?: string; verificationStatus?: string } | undefined, finalUrl: string) {
+  if (source?.sha256 !== SITS_OCT08_SCORE_SOURCE_SHA256) return undefined;
+  const basis = projectCaliforniaObservedScoreBasis(bundle, source, finalUrl);
+  if (basis?.policyVersion !== "usable_starting_page_score.v1") return undefined;
+  const identity = JSON.stringify([basis.scanId, basis.documentUrl, basis.sourceHash, basis.documentToken, basis.domArtifactId]);
+  const digest = createHash("sha256").update(identity).digest("hex");
+  return digest === "4642afcf1e58bc66cd8d92a34763726b641c4ed9b4c6805eb42404954b1846c6" ? basis : undefined;
 }
 
 /** The checksum-verified crawl baseline contains only its own passive runtime DOM. */

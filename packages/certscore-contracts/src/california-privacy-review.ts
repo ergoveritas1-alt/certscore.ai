@@ -267,8 +267,6 @@ const californiaPrivacyReviewFields = {
   noticeTopics: z.enum(["sale_sharing", "collection_purposes", "retention", "privacy_rights", "opt_out_methods"]).array().max(5),
   noticeEvidenceRefs: z.string().min(1).max(240).array().max(4),
 };
-const californiaPrivacyReviewV1 = z.object({ ...californiaPrivacyReviewFields,
-  contractVersion:z.literal("certscore.california-privacy-review.v1"), policyVersion:z.literal("california-privacy-review.v1") }).strict();
 const californiaPrivacyReviewV2 = z.object({ ...californiaPrivacyReviewFields,
   contractVersion:z.literal("certscore.california-privacy-review.v2"), policyVersion:z.literal("california-privacy-review.v2"),
   reviewCoverage:californiaCoverageV1Schema }).strict();
@@ -342,6 +340,20 @@ export const californiaObservedScoreBasisSchema = z.discriminatedUnion("policyVe
   }).strict(),
 ]);
 export type CaliforniaObservedScoreBasis = z.infer<typeof californiaObservedScoreBasisSchema>;
+
+/** The approved historical publication is limited to the original SITS visit and bundle. */
+export const SITS_OCT08_SCORE_SOURCE_SHA256 = "6936202288fb2d8a5ad3cdb0c22981557b48d861686c4c3fa375ebcc55a5d9e3";
+const sitsOct08ObservedScoreBasisSchema = californiaObservedScoreBasisV1Schema.extend({
+  sourceHash: z.literal(SITS_OCT08_SCORE_SOURCE_SHA256),
+}).strict();
+
+const californiaPrivacyReviewV1 = z.object({
+  ...californiaPrivacyReviewFields,
+  contractVersion: z.literal("certscore.california-privacy-review.v1"),
+  policyVersion: z.literal("california-privacy-review.v1"),
+  observedScoreBasis: sitsOct08ObservedScoreBasisSchema.optional(),
+}).strict();
+
 const californiaPrivacyReviewV10=californiaPrivacyReviewV9.extend({
   contractVersion:z.literal("certscore.california-privacy-review.v10"),policyVersion:z.literal("california-privacy-review.v10"),
   rightsReviewScorePolicy: z.literal(CALIFORNIA_RIGHTS_REVIEW_SCORE_VERSION).optional(),
@@ -477,7 +489,7 @@ const californiaPrivacyReviewValidatedSchema: z.ZodType<CaliforniaPrivacyReviewS
       ctx.addIssue({code:"custom",message:"Runtime link proof requires original complete inspection and independently reviewed choice scope."});
 
   }
-  if (row.contractVersion === "certscore.california-privacy-review.v10" && row.observedScoreBasis &&
+  if ("observedScoreBasis" in row && row.observedScoreBasis &&
       (row.observedScoreBasis.scanId !== row.scanId || row.observedScoreBasis.documentUrl !== row.documentUrl ||
        row.observedScoreBasis.sourceHash !== row.sourceHash)) {
     ctx.addIssue({code:"custom",message:"Observed score availability must bind the same verified scan, document and source."});
