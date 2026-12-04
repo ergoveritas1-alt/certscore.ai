@@ -109,6 +109,22 @@ const cmpServiceComparisonSchema = z.object({
   }).strict()).min(1).max(16),
 }).strict();
 
+const categoryCapture = {
+  visit: z.enum(["initial_visit", "separate_preference_visit"]),
+  phase: z.enum(["before_choice", "after_opening_preferences", "unknown"]),
+  page: z.string().url().max(1800),
+};
+const cmpCategoryEvidenceSchema = z.array(z.discriminatedUnion("kind", [
+  z.object({ ...categoryCapture, kind: z.literal("configured"),
+    sourceRef: z.enum(["CanonicalEvidenceBundle.json#cmpBasicEvidence.configuredCategories", "CanonicalEvidenceBundle.json#cmpPreferencesEvidence.configuredCategories"]),
+    names: z.array(z.string().min(1).max(240)).min(1).max(64),
+  }).strict(),
+  z.object({ ...categoryCapture, kind: z.literal("visible_controls"),
+    sourceRef: z.enum(["CanonicalEvidenceBundle.json#cmpBasicEvidence.controls", "CanonicalEvidenceBundle.json#cmpPreferencesEvidence.controls"]),
+    controls: z.array(z.object({ name: z.string().min(1).max(240), enabled: z.boolean(), checked: z.boolean().nullable() }).strict()).min(1).max(100),
+  }).strict(),
+])).min(1).max(4);
+
 export const publicCmpAuditSchema = z.object({
   version: z.enum(["cmp_audit_report.v1", "cmp_audit_report.v2", "cmp_audit_report.v3"]), scanId: z.string(), scope: z.literal("starting_page"),
   assessmentSourceHash: z.string().nullable(),
@@ -144,6 +160,7 @@ export const publicCmpAuditSchema = z.object({
         expiries: z.array(observedCookieExpirySchema).max(4).optional(),
         privacyChoices: z.array(z.object({label:z.string().min(1).max(240),enabled:z.boolean(),checked:z.boolean().nullable()}).strict()).min(1).max(100).optional(),
         categories: z.array(z.object({ name: z.string().min(1).max(240), checked: z.boolean().nullable() }).strict()).max(100).optional(),
+        categoryEvidence: cmpCategoryEvidenceSchema.optional(),
         services: z.array(z.object({ name: z.string().min(1).max(240), source: z.enum(["cmp_api_inventory", "labelled_control", "cmp_named_disclosure", "cmp_visible_inventory", "cmp_loaded_inventory"]), sourceRef: z.string().max(120).optional() }).strict()).max(100).optional(),
         serviceDisclosures: z.array(z.object({ version: z.literal("cmp_named_partner_disclosure.v1"), excerpt: z.string().min(1).max(600), names: z.array(z.string().min(1).max(80)).min(1).max(20) }).strict()).max(1).optional(),
         declarations: z.array(z.object({ name: z.string().min(1).max(160), purpose: z.string().max(240), duration: z.string().max(240), source: z.enum(["cmp_visible_inventory", "cmp_api_inventory", "cmp_loaded_inventory"]), inferredPurpose: z.object({ category: z.string().min(1).max(80), basis: z.literal("canonical_cookie_registry.v1") }).strict().optional(), observedExpiry: observedCookieExpirySchema.optional() }).strict().refine(row => !row.observedExpiry || (row.observedExpiry.name === row.name && row.observedExpiry.visit === "Accept"), "Observed expiry requires an exact cookie-name and capture match")).max(100).optional(),
@@ -164,6 +181,8 @@ export const publicCmpAuditSchema = z.object({
     const comparison = row.supportingEvidence?.cookieComparison;
     if (comparison && (comparison.possibleTemplateNameCount ?? 0) > comparison.unmatchedNameCount)
       context.addIssue({ code: z.ZodIssueCode.custom, message: "Possible template candidates are a subset of unverified matches." });
+    if (inventory?.categoryEvidence && row.id !== "categories")
+      context.addIssue({ code: z.ZodIssueCode.custom, message: "Category evidence belongs to the CMP categories row." });
     if (inventory?.privacyChoices && (row.id !== "categories" || row.status !== "Partially assessed"))
       context.addIssue({code:z.ZodIssueCode.custom,message:"Linked privacy choices retain their separate partial scope."});
     if ((inventory?.consentStorage && row.id !== "consent_record") || (inventory?.choiceActivity && row.id !== "implementation") ||

@@ -215,7 +215,7 @@ test("compact CMP tables retain all rows, exact matches and historical limitatio
   assert.match(html, /Consent-cookie expiry · 2/); assert.match(html, /Remaining days/);
   assert.match(html, /59\.99992611/); assert.match(html, /59\.99995527/);
   assert.match(html, /Time remaining when the cookie was captured/);
-  assert.match(html, /Category choices · 3/); assert.match(html, /Captured setting/);
+  assert.match(html, /Captured category controls · 3/); assert.match(html, /Captured setting/);
   assert.match(html, />Off<\/td>/); assert.match(html, />On<\/td>/); assert.match(html, />Not captured<\/td>/);
   assert.match(html, /CMP services · 11/); assert.match(html, /Service 11/);
   assert.match(html, /Cookie details · 36/); assert.match(html, /cookie_35/);

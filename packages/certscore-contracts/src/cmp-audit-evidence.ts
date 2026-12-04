@@ -104,6 +104,22 @@ export const cmpCookieExpiryEvidenceSchema = z.object({
   Math.abs(row.remainingSeconds - (row.expiresAtEpochSeconds - row.capturedAtEpochSeconds)) <= 0.000001,
   "Remaining time must match the retained capture and expiry timestamps.");
 
+const categoryCapture = {
+  visit: z.enum(["initial_visit", "separate_preference_visit"]),
+  phase: z.enum(["before_choice", "after_opening_preferences", "unknown"]),
+  page: z.string().url().max(1800),
+};
+const cmpCategoryEvidenceSchema = z.array(z.discriminatedUnion("kind", [
+  z.object({ ...categoryCapture, kind: z.literal("configured"),
+    sourceRef: z.enum(["CanonicalEvidenceBundle.json#cmpBasicEvidence.configuredCategories", "CanonicalEvidenceBundle.json#cmpPreferencesEvidence.configuredCategories"]),
+    names: z.array(z.string().min(1).max(240)).min(1).max(64),
+  }).strict(),
+  z.object({ ...categoryCapture, kind: z.literal("visible_controls"),
+    sourceRef: z.enum(["CanonicalEvidenceBundle.json#cmpBasicEvidence.controls", "CanonicalEvidenceBundle.json#cmpPreferencesEvidence.controls"]),
+    controls: z.array(z.object({ name: z.string().min(1).max(240), enabled: z.boolean(), checked: z.boolean().nullable() }).strict()).min(1).max(100),
+  }).strict(),
+])).min(1).max(4);
+
 /** Bounded, display-safe facts; never cookie values or a control test verdict. */
 export const cmpInventoryTablesSchema = z.object({
   consentStorage: z.array(z.object({ visit: z.enum(["Accept", "Reject"]), name: z.string().min(1).max(160), change: z.enum(["stored", "updated"]) }).strict()).max(8).optional(),
@@ -114,6 +130,7 @@ export const cmpInventoryTablesSchema = z.object({
   expiries: z.array(cmpCookieExpiryEvidenceSchema).max(4).optional(),
   privacyChoices: z.array(z.object({label:z.string().min(1).max(240),enabled:z.boolean(),checked:z.boolean().nullable()}).strict()).min(1).max(100).optional(),
   categories: z.array(z.object({ name: z.string().min(1).max(240), checked: z.boolean().nullable() }).strict()).max(100).optional(),
+  categoryEvidence: cmpCategoryEvidenceSchema.optional(),
   services: z.array(z.object({ name: z.string().min(1).max(240), source: z.enum(["cmp_api_inventory", "labelled_control", "cmp_named_disclosure", "cmp_visible_inventory", "cmp_loaded_inventory"]), sourceRef: z.string().max(120).optional() }).strict()).max(100).optional(),
   serviceDisclosures: z.array(cmpNamedDisclosureSchema).max(1).optional(),
   declarations: z.array(z.object({ name: z.string().min(1).max(160), purpose: z.string().max(240), duration: z.string().max(240), source: z.enum(["cmp_visible_inventory", "cmp_api_inventory", "cmp_loaded_inventory"]), inferredPurpose: z.object({ category: z.string().min(1).max(80), basis: z.literal("canonical_cookie_registry.v1") }).strict().optional(),
@@ -480,7 +497,7 @@ export const cmpAuditRowSchema = z.object({
   const inventory = row.inventory;
   if (row.serviceComparison && row.id !== "services")
     ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Service comparisons belong to the CMP services row." });
-  if (inventory && ((inventory.categories && row.id !== "categories") || (inventory.privacyChoices && (row.id !== "categories" || row.status !== "partially_assessed")) || (inventory.services && row.id !== "services") || (inventory.declarations && row.id !== "cookie_information") ||
+  if (inventory && (((inventory.categories || inventory.categoryEvidence) && row.id !== "categories") || (inventory.privacyChoices && (row.id !== "categories" || row.status !== "partially_assessed")) || (inventory.services && row.id !== "services") || (inventory.declarations && row.id !== "cookie_information") ||
     (inventory.consentStorage && row.id !== "consent_record") || (inventory.choiceActivity && row.id !== "implementation") || (inventory.cookies && row.id !== "found_not_declared") || (inventory.expiries && row.id !== "duration") || ["not_assessed", "incomplete", "not_applicable"].includes(row.status) || row.evidenceRefs.length === 0)) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Inventory tables require the corresponding assessed criterion and retained evidence." });
   }

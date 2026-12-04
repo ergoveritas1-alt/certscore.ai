@@ -16,7 +16,7 @@ export const CMP_AUDIT_CRITERIA = [
   { id: "banner", label: "Cookie banner available" },
   { id: "reject", label: "Option to reject cookies available" },
   { id: "prominence", label: "Accept / Reject prominence comparison" },
-  { id: "categories", label: "Selection by categories available" },
+  { id: "categories", label: "Consent categories" },
   { id: "services", label: "Individual services identified in the CMP" },
   { id: "privacy_link", label: "Link to privacy policy available" },
   { id: "privacy_access", label: "Privacy-policy link reachable before consent interaction" },
@@ -255,6 +255,14 @@ export function projectCmpAudit(input: {
     if (row.id === "prominence" && rows.find(item => item.id === "prominence")!.status !== "Not assessed") continue;
     // Preserve the more specific canonical failure reason when neither path is usable.
     if (row.id === "implementation" && row.status === "not_assessed" && rejectCoverage?.assessmentStatus === "coverage_limitation") continue;
+    const categoryEvidence = row.id === "categories" ? inventory?.categoryEvidence : undefined;
+    const visible = categoryEvidence?.some(capture => capture.kind === "visible_controls");
+    const configured = categoryEvidence?.some(capture => capture.kind === "configured");
+    const categoryDetail = categoryEvidence && !inventory?.privacyChoices?.length
+      ? `${configured ? "Category names were retained from the CMP configuration. " : ""}${visible
+        ? "Visible category controls and their captured states are shown in the evidence."
+        : "Visible category controls were not verified."} Individual selections and saved changes were not observed.`
+      : undefined;
     if (concern) set(row.id, { status: labels[row.status], limitation: row.limitation,
       ...(row.id === "categories" && row.inventory?.privacyChoices?.length ? {label:"Privacy choices available"} : {}),
       detail: restrictedCookieScope ? "Cookie names were compared with the captured CMP list; see retained evidence."
@@ -265,8 +273,8 @@ export function projectCmpAudit(input: {
         ? "CMP cookie expiry was captured. Time remaining is shown below."
         : row.id === "duration" && row.inventory?.expiries?.length
         ? "Consent-cookie expiry was captured. Long-term behavior was not tested."
-        : row.id === "categories" && row.inventory?.categories?.length
-        ? row.detail.replace(/^(\d+) selectable categories observed in the inspected consent surface:.*$/, (_match, count: string) => count === "1" ? "1 category was available." : `${count} categories were available.`) : row.detail || undefined,
+        : categoryDetail ?? (row.id === "categories" && row.inventory?.categories?.length
+        ? row.detail.replace(/^(\d+) selectable categories observed in the inspected consent surface:.*$/, (_match, count: string) => count === "1" ? "1 category was available." : `${count} categories were available.`) : row.detail || undefined),
       sourceIds: row.evidenceRefs,
       ...((row.cookieComparison || inventory || row.serviceComparison) ? { supportingEvidence: { ...(row.serviceComparison ? { serviceComparison: row.serviceComparison } : {}), ...(row.cookieComparison && !restrictedCookieScope ? { cookieComparison: row.cookieComparison } : {}), ...(inventory ? { inventory } : {}) } } : {}) });
   }
@@ -292,6 +300,18 @@ export function projectCmpAudit(input: {
   if (audit && ["cmp_audit_assessment.v6", "cmp_audit_assessment.v7"].includes(audit.version)) {
     set("consent_record", { label: "Consent storage observed" });
     set("implementation", { label: "Activity after Accept / Reject" });
+  }
+
+  const categoryRow = rows.find(row => row.id === "categories")!;
+  const hasVisibleChoices = categoryRow.status === "Observed" || categoryRow.supportingEvidence?.inventory?.privacyChoices?.length ||
+    categoryRow.supportingEvidence?.inventory?.categoryEvidence?.some(capture => capture.kind === "visible_controls");
+  const banner = rows.find(row => row.id === "banner")!;
+  const options = firstLayer?.reported.filter(control => control.intent === "options" &&
+    control.documentId && control.documentId === assessment?.document.canonicalDocumentId &&
+    (!assessment.document.canonicalDocumentToken || control.documentToken === assessment.document.canonicalDocumentToken)) ?? [];
+  if (banner.status === "Observed" && options.length && !hasVisibleChoices) {
+    banner.detail = `${banner.detail} An Options control was observed on the first layer. This observation leaves deeper options, individual selections, and saved changes unverified.`;
+    banner.sourceIds = [...new Set([...banner.sourceIds, ...options.map(control => control.evidenceId)])].slice(0, 30);
   }
 
   // Attribute only an already-applied, exactly attributable family amount.
