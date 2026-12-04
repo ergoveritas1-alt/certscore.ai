@@ -54,8 +54,12 @@ const BASIS_VALUE = /\b(?:consent|contract|legitimate interests?|legal obligatio
 const INTEREST = /\b(?:our (?:specific )?legitimate interest (?:is|in)|(?:our|the) legitimate interests?\b.{0,160}\b(?:as we|consists? in|namely))\s+.{8,}/i;
 const LEGITIMATE_BASIS = /\b(?:based on|rely on|(?:legal|lawful) basis\s*(?:is|:)?)\s+(?:our\s+)?legitimate interests?\b|\bart(?:icle)?\.?\s*6\s*\(1\)\s*(?:1\s*)?(?:lit\.?\s*)?\(?f\b/i;
 const CONSENT_BASIS = /\b(?:based on|rely on|(?:legal|lawful) basis\s*(?:is|:)?)\s+(?:your\s+)?(?:express\s+)?consent\b|\bart(?:icle)?\.?\s*6\s*\(1\)\s*(?:1\s*)?(?:lit\.?\s*)?\(?a\b/i;
+const NEWSLETTER_CONSENT_BASIS = /^Our lawful basis for processing your data is your consent\b/i;
 const RECIPIENT = /\b(?:(?:we (?:share|disclose|transfer|send|provide)|(?:shared|disclosed|transferred|sent|passed|provided))\b[^.!?]{1,135}\b(?:with|to)\s+[\p{L}]|(?:employees|providers|processors|authorities|recipients)\b[^.!?]{0,90}\b(?:have access|receive|process)\b|we (?:engage|use) (?:the |a |an )?(?:order |data )?processor\s+[\p{L}][^.!?]{1,80}\bto\s+[\p{L}])/iu;
 const WITHDRAWAL = /\b(?:(?:withdraw|revoke)\s+(?:your |the )?consent\b[^.!?]{0,100}\bat any time|at any time\b[^.!?]{0,100}\b(?:withdraw|revoke)\s+(?:your |the )?consent)\b/i;
+const CONSENT_BASIS_WITHDRAWAL = /\bconsent, which you can (?:withdraw|revoke) at any time\b/i;
+const WITHDRAWAL_ROUTE_CONTINUATION = /^(?:All you need to do is send us an informal e-mail|Please make the appropriate settings via our banner)\.$/i;
+const IMAGE_USE_WITHDRAWAL = /\b(?:remove or stop using|stop using) your images upon request\b/i;
 const COMPLAINT = /\bright to (?:lodge|file|submit|make|bring) (?:a |your )?complaint\b[^.!?]{0,140}\bsupervisory authority\b/i;
 const EMAIL = /[\w.+%-]+@[\w.-]+\.[a-z]{2,}\b/gi;
 const CONTACT = /\b(?:e-?mail|phone|tel\.?\s*:|postal address)\b|[\w.+%-]+@[\w.-]+\.[a-z]{2,}\b/i;
@@ -308,7 +312,12 @@ export function buildHistoricalPrivacyNoticeReview(input: {
   for (const [id, label, pattern] of activityRules) {
     const reviewedOnly = (activity: { rows: ActivityPassage[] }) => activity.rows.every(row => row.passage.activityTopic);
     const eligible = [...activities.values()].filter(activity => {
-      if (reviewedOnly(activity)) return Object.values(ACTIVITY_RULE).some(rule => rule === id);
+      if (reviewedOnly(activity)) {
+        if (id === "DSE-016") return activity.rows.some(({ passage }) =>
+          passage.activityTopic === "legal_basis" &&
+          (CONSENT_BASIS.test(passage.text) || NEWSLETTER_CONSENT_BASIS.test(passage.text)));
+        return Object.values(ACTIVITY_RULE).some(rule => rule === id);
+      }
       if (id === "DSE-015") return activity.rows.some(({ passage, fields }) => LEGITIMATE_BASIS.test(fields?.["DSE-005"] ?? passage.text) ||
         Boolean(fields?.["DSE-005"] && /\blegitimate interests?\b/i.test(fields["DSE-005"])));
       if (id === "DSE-016") return activity.rows.some(({ passage, fields }) => CONSENT_BASIS.test(fields?.["DSE-005"] ?? passage.text) ||
@@ -323,6 +332,9 @@ export function buildHistoricalPrivacyNoticeReview(input: {
       return true;
     };
     const matchingActivity = ({ passage, fields }: ActivityPassage) => {
+      if (id === "DSE-016" && passage.activityTopic === "legal_basis") {
+        return WITHDRAWAL.test(passage.text) || CONSENT_BASIS_WITHDRAWAL.test(passage.text);
+      }
       if (passage.activityTopic) return ACTIVITY_RULE[passage.activityTopic] === id;
       if (!fields) {
         // Test each sentence inside a source-bound activity section. One broad
@@ -352,9 +364,23 @@ export function buildHistoricalPrivacyNoticeReview(input: {
         reviewedOnly(activity) ? [] : references([...activity.rows.map(row => row.passage), ...unmatched]));
     });
     if (id === "DSE-016") {
-      const general = passages.filter(row => WITHDRAWAL.test(row.text) && !excludesAssertion(row.text));
-      if (general.length) results[id].push(positive("General consent withdrawal wording",
-        "The text states withdrawal at any time. Check which consent-based processing it covers using the activity rows.", general));
+      const assigned = results[id].filter(row => row.status === "passage_supported").flatMap(row => row.passages);
+      const other = docs.flatMap(doc => doc.passages.flatMap((row, index) => {
+        if (!WITHDRAWAL.test(row.text) || excludesAssertion(row.text) ||
+            assigned.some(clause => clause.documentId === row.documentId && clause.start < row.end && row.start < clause.end)) return [];
+        const next = doc.passages[index + 1];
+        const text = doc.source.text!;
+        if (next && /^ +$/.test(text.slice(row.end, next.start)) && WITHDRAWAL_ROUTE_CONTINUATION.test(next.text)) {
+          return [passage(row.documentId, text, row.start, next.end, row.section)];
+        }
+        return [row];
+      }));
+      const images = other.filter(row => IMAGE_USE_WITHDRAWAL.test(row.text));
+      if (images.length) results[id].push(positive("Use of your images",
+        "The notice describes withdrawing consent for use of your images.", images));
+      const unassigned = other.filter(row => !images.includes(row));
+      if (unassigned.length) results[id].push(positive("Other consent withdrawal wording",
+        "The notice states that consent may be withdrawn at any time in the circumstances described in the quoted text.", unassigned));
     }
     if (!eligible.length && (id === "DSE-015" || id === "DSE-016")) {
       const trigger = id === "DSE-015" ? LEGITIMATE_BASIS : CONSENT_BASIS;

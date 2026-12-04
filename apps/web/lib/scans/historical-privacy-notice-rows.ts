@@ -172,12 +172,25 @@ function replayRow(topicId: TopicId, evidence: HistoricalPrivacyNoticeReportEvid
     summary = status === "Observed" ? topic.observed : status === "Limited" ? topic.limited
       : status === "Not observed" ? "No matching wording was found within the covered notice text."
       : answers.length && answers.every(answer => answer.status === "artifact_unavailable") ? "" : topic.unconfirmed;
-    if (topicId === "rights" && status === "Limited") {
-      const rights = evidence.results.individual_rights;
-      const supportedRights = rights.filter(answer => answer.status === "passage_supported" &&
-        answer.passages.some(passage => verifiedDocument(evidence, passage.documentId)));
-      if (supportedRights.length > 0 && supportedRights.length < rights.length) {
-        summary = `Retained wording supports ${supportedRights.length} of ${rights.length} individual rights. The other rights could not be confirmed from the retained notice.`;
+    if (topicId === "rights") {
+      if (status === "Limited") {
+        const rights = evidence.results.individual_rights;
+        const supportedRights = rights.filter(answer => answer.status === "passage_supported" &&
+          answer.passages.some(passage => verifiedDocument(evidence, passage.documentId)));
+        if (supportedRights.length > 0 && supportedRights.length < rights.length) {
+          summary = `Retained wording supports ${supportedRights.length} of ${rights.length} individual rights. The other rights could not be confirmed from the retained notice.`;
+        }
+      }
+      const withdrawalPassages = evidence.results.consent_withdrawal.filter(answer => answer.status === "passage_supported")
+        .flatMap(answer => answer.passages).filter(passage => verifiedDocument(evidence, passage.documentId));
+      const signupPassages = evidence.results.detected_forms.filter(answer => answer.status === "passage_supported" && answer.evidenceRefs?.length)
+        .flatMap(answer => answer.passages).filter(passage => passage.activityTopic === "legal_basis");
+      if (withdrawalPassages.some(passage => passage.activityTopic === "legal_basis" &&
+          signupPassages.some(signup => signup.documentId === passage.documentId && signup.start === passage.start && signup.end === passage.end))) {
+        summary += " The scan captured newsletter signup forms. Use of the newsletter withdrawal route was not observed.";
+      }
+      if (withdrawalPassages.some(passage => /\bInsert link to cookie banner\b/i.test(passage.text))) {
+        summary += " The notice contains a cookie-banner link placeholder.";
       }
     }
     if ((topicId === "services" || topicId === "forms") && answers.length &&
@@ -213,17 +226,17 @@ export function historicalPrivacyNoticeRows(
 
 export function historicalPrivacyNoticePassageMap(topic: TopicId, evidence: HistoricalPrivacyNoticeReportEvidence) {
   const checks: readonly CheckId[] = TOPICS[topic].checks;
-  const answers = checks.flatMap(check => evidence.results[check]);
-  const passages = new Map<string, { passage: Passage; supported: Set<string>; related: Set<string> }>();
-  const add = (passage: Passage, subject: string, positive: boolean) => {
+  const passages = new Map<string, { passage: Passage; supported: Set<string>; related: Set<string>; withdrawal: boolean }>();
+  const add = (passage: Passage, subject: string, positive: boolean, withdrawal = false) => {
     if (!verifiedDocument(evidence, passage.documentId)) return;
     const key = `${passage.documentId}:${passage.start}:${passage.end}`;
-    const entry = passages.get(key) ?? { passage, supported: new Set<string>(), related: new Set<string>() };
+    const entry = passages.get(key) ?? { passage, supported: new Set<string>(), related: new Set<string>(), withdrawal: false };
     (positive ? entry.supported : entry.related).add(subject);
+    entry.withdrawal ||= positive && withdrawal;
     passages.set(key, entry);
   };
-  for (const answer of answers) for (const passage of answer.passages) {
-    add(passage, answer.subject, answer.status === "passage_supported");
+  for (const check of checks) for (const answer of evidence.results[check]) for (const passage of answer.passages) {
+    add(passage, answer.subject, answer.status === "passage_supported", check === "consent_withdrawal");
   }
   if (topic === "dpo") for (const contact of evidence.dpoContacts) {
     add(contact.passage, "DPO contact in the notice", true);
@@ -245,12 +258,13 @@ export function historicalPrivacyNoticeEvidenceRefs(topic: TopicId, evidence: Hi
   }
   const checks: readonly CheckId[] = TOPICS[topic].checks;
   const refs = new Set<string>();
-  for (const { passage, supported, related } of historicalPrivacyNoticePassageMap(topic, evidence).values()) {
+  for (const { passage, supported, related, withdrawal } of historicalPrivacyNoticePassageMap(topic, evidence).values()) {
     const document = verifiedDocument(evidence, passage.documentId)!;
     const binding = document.artifact?.id ?? document.id;
     const source = `${document.finalUrl ?? document.sourceUrl} · ${binding} · UTF-16 offsets ${passage.start}–${passage.end}: ${passage.text}`;
     if (supported.size) {
-      const activity = passage.activityTopic ? `${NOTICE_ACTIVITY_TOPIC_LABELS[passage.activityTopic]} · ` : "";
+      const label = withdrawal ? CHECK_LABELS.consent_withdrawal : passage.activityTopic && NOTICE_ACTIVITY_TOPIC_LABELS[passage.activityTopic];
+      const activity = label ? `${label} · ` : "";
       refs.add(`Supporting excerpt (${[...supported].join(", ")}). ${activity}${source}`);
     }
     if (related.size) refs.add(`Related wording (${[...related].join(", ")}). ${source}`);

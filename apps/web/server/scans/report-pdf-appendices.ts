@@ -84,7 +84,7 @@ export function pdfPolicyEvidenceLines(report: CanonicalReportExport, layout: La
           (row.id === "privacy_notice_availability" ? row.evidenceRefs.slice(0, 3).join("\n") : undefined);
         const limit = row.id === "historical_notice_detected_services" ? 1200 : 600;
         const activityCitations = row.evidenceRefs.filter(ref =>
-          /^Supporting excerpt \(.+\)\. (?:Purpose|Legal basis|Retention) · https?:\/\//.test(ref)).slice(0, 6);
+          /^Supporting excerpt \(.+\)\. (?:Purpose|Legal basis|Retention|Consent withdrawal) · https?:\/\//.test(ref)).slice(0, 6);
         const excerpts = [...new Set([citation, ...activityCitations])].flatMap(ref =>
           ref ? [ref.length > limit ? `${ref.slice(0, limit - 1)}…` : ref] : []);
         const formAssessments = row.id === "historical_notice_detected_forms"

@@ -67,6 +67,7 @@ test("the document policy table preserves separate supporting activity citations
     `Supporting excerpt (Newsletter). Purpose · ${source} · UTF-16 offsets 0–41: We use email addresses to send newsletters.`,
     `Supporting excerpt (Newsletter). Legal basis · ${source} · UTF-16 offsets 42–61: We rely on consent.`,
     `Supporting excerpt (Newsletter). Retention · ${source} · UTF-16 offsets 62–108: We retain the data until you unsubscribe.`,
+    `Supporting excerpt (Newsletter). Consent withdrawal · ${source} · UTF-16 offsets 181–240: Use the unsubscribe link to withdraw consent.`,
     `Related wording (Other activity). Retention · ${source} · UTF-16 offsets 109–180: This passage does not establish retention.`,
   ];
   report.appendix.retainedPolicy = {
@@ -77,6 +78,6 @@ test("the document policy table preserves separate supporting activity citations
   const lines = pdfPolicyEvidenceLines(report, { text: text => [{ text: String(text) }], heading: text => ({ text }) });
   const sourceCells = lines.find(line => line.kind === "tableRow")?.sourceCells?.[2];
   assert.ok(sourceCells);
-  for (const passage of passages.slice(0, 3)) assert.ok(sourceCells.includes(passage));
-  assert.ok(!sourceCells.includes(passages[3]!));
+  for (const passage of passages.slice(0, 4)) assert.ok(sourceCells.includes(passage));
+  assert.ok(!sourceCells.includes(passages[4]!));
 });
