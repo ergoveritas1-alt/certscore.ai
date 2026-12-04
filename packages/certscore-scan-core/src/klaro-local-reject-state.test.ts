@@ -16,6 +16,7 @@ const cases = [
   { name: "repair in the trusted click handler", key: "another-cmp-choice", mode: "repair", confirmed: false },
   { name: "mixed decision", key: "another-cmp-choice", mode: "mixed", confirmed: false },
   { name: "missing service", key: "another-cmp-choice", mode: "incomplete", confirmed: false },
+  { name: "manager store replaced during the click", key: "another-cmp-choice", mode: "changed_store", confirmed: false },
   { name: "renderer ownership unavailable", key: "another-cmp-choice", mode: "unbound", confirmed: false },
   { name: "standard cookie", key: "klaro", mode: "cookie", confirmed: true },
 ] as const;
@@ -47,6 +48,13 @@ test("the existing Reject lane confirms a fresh native Klaro save with complete 
       if(mode==="unbound"){
         const tree=root.__k;
         Object.defineProperty(root,"__k",{configurable:true,get(){return tree}});
+      }
+      if(mode==="changed_store") {
+        document.addEventListener("click", event=>{
+          if(event.isTrusted && event.composedPath().includes(button)) {
+            manager.store={set:value=>localStorage.setItem(key,value),get:()=>localStorage.getItem(key)};
+          }
+        },true);
       }
       if(["prior","repair","mixed","incomplete"].includes(mode)){
         document.addEventListener("click", event=>{

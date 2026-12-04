@@ -85,10 +85,13 @@ export function armKlaroLocalRejectSave(element: Element, nonce: string): KlaroB
   const timeOrigin = performance.timeOrigin;
   const documentUrl = location.href;
   const storage = window.localStorage;
+  const store = own(manager, "store");
+  if (own(store, "handle") !== storage || own(store, "key") !== storageKey) return undefined;
   const priorValue = Storage.prototype.getItem.call(storage, storageKey) ?? undefined;
   if (priorValue !== undefined && priorValue.length > 2048) return undefined;
 
   const sameConfiguration = () => own(manager, "config") === managerConfig &&
+    own(manager, "store") === store && own(store, "handle") === storage && own(store, "key") === storageKey &&
     own(managerConfig, "storageMethod") === "localStorage" && own(managerConfig, "storageName") === storageKey &&
     own(managerConfig, "services") === services && services.length === rows.length &&
     rows.every((row, index) => {
