@@ -1,7 +1,13 @@
 import type { Locator } from "playwright";
+import { randomUUID } from "node:crypto";
+import { armKlaroLocalRejectSave } from "./klaro-local-reject-state.js";
 
 export type KlaroConfiguration = { services: { name: string; required: boolean }[]; timeOrigin: number };
-export type KlaroBaseline = KlaroConfiguration & { documentUrl: string; priorValue?: string };
+export type KlaroBaseline = KlaroConfiguration & {
+  documentUrl: string;
+  priorValue?: string;
+  localStorage?: { nonce: string; key: string };
+};
 
 /** Read only the supported cookie configuration and its complete service list. */
 export function readKlaroConfiguration(): KlaroConfiguration | undefined {
@@ -40,9 +46,15 @@ export async function captureKlaroBaseline(control: Locator, action: "accept" | 
         !element.closest(".klaro #klaro-cookie-notice .cn-buttons") || window.top !== window) return undefined;
     const cookies = document.cookie.split(/;\s*/).filter(entry => entry.startsWith("klaro="));
     if (cookies.length > 1) return undefined;
-    return { documentUrl: location.href, timeOrigin: performance.timeOrigin, priorValue: cookies[0]?.slice(6) };
+    const config = Object.getOwnPropertyDescriptor(window, "klaroConfig")?.value;
+    const localCandidate = intent === "reject" && (!config || Object.getOwnPropertyDescriptor(config, "storageMethod")?.value === "localStorage");
+    return { documentUrl: location.href, timeOrigin: performance.timeOrigin, priorValue: cookies[0]?.slice(6), localCandidate };
   }, action, { timeout: 60 }).catch(() => undefined);
   if (!bound) return undefined;
+  if (bound.localCandidate) {
+    const local = await control.evaluate(armKlaroLocalRejectSave, randomUUID(), { timeout: 60 }).catch(() => undefined);
+    return local?.timeOrigin === bound.timeOrigin && local.documentUrl === bound.documentUrl ? local : undefined;
+  }
   // Playwright serializes this self-contained reader into the same document.
   const configuration = await control.page().evaluate(readKlaroConfiguration).catch(() => undefined);
   return configuration && configuration.timeOrigin === bound.timeOrigin ? { ...configuration, ...bound } : undefined;
