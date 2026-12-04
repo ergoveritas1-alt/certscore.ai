@@ -81,3 +81,18 @@ test("the document policy table preserves separate supporting activity citations
   for (const passage of passages.slice(0, 4)) assert.ok(sourceCells.includes(passage));
   assert.ok(!sourceCells.includes(passages[4]!));
 });
+
+test("the document policy table keeps transfer qualifications at the end of a retained citation", () => {
+  const report = fixture();
+  const quote = `Supporting excerpt (International transfer wording). https://example.test/privacy · policy-text · UTF-16 offsets 0–620: ${"Retained transfer context. ".repeat(20)} Standard Contractual Clauses apply where required.`;
+  const other = "Supporting excerpt (International transfer wording). https://example.test/privacy · policy-text · UTF-16 offsets 702–780: We may use another region for hosting.";
+  report.appendix.retainedPolicy = {
+    id: "policy", rows: [{
+      id: "international_transfers_disclosure", title: "International transfer disclosure", displayStatus: "Observed",
+      summary: "The governing privacy notice describes international transfers.", evidenceRefs: [quote, other],
+    }],
+  } as NonNullable<CanonicalReportExport["appendix"]["retainedPolicy"]>;
+  const lines = pdfPolicyEvidenceLines(report, { text: text => [{ text: String(text) }], heading: text => ({ text }) });
+  const cell = lines.find(line => line.kind === "tableRow")?.sourceCells?.[2];
+  assert.ok(cell?.includes(quote) && cell.includes(other));
+});
