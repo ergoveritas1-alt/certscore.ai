@@ -29,6 +29,12 @@ Reviewed every main detailed-evidence section against the 47-measure v2 dashboar
 | Coverage, navigation and publication | Partial | Existing outcomes/publication plus final-host change and missing/truncated evidence inventories | Historical attempts missing from the archive remain unknown; navigation status alone does not override no-go. |
 | Relationship graphs / request ancestry | Not tabulated | Recent verified projection/reference availability and node/edge reference counts | Deferred counts describe retained reference metadata. Full graph bytes and causal ancestry are not verified here; older exports lack the projection. No protected graph endpoint is requested. |
 
+### Consent choices update — December 4, 2026
+
+Future CertScore.ai scans can confirm a saved Reject choice on supported Klaro 0.7.22 local-storage setups when an authorized first-layer click causes the bound Klaro manager to newly save a complete refusal and the scanner verifies the readback. The released image confirmed saves under CertScore.ai’s configured key and an unrelated custom key. An existing denial, a repair write, or a mixed or incomplete decision stays unverified. Standard cookie-backed confirmation passed. [PR #242](https://github.com/ergoveritas1-alt/certscore.ai/pull/242) · [Verified AWS release receipt](releases/2026-12-04-klaro-reject-release-receipt.md)
+
+The retained historical scan still records **eight completed Reject clicks and zero verified saves**.
+
 ## Every additional canonical checklist check
 
 | Check | Measure group | Returned ID | Reports with a returned state |
