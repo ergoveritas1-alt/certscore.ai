@@ -5,7 +5,7 @@ import {
   findBoundedRetentionCriterion,
   type PolicySurfaceObservation,
 } from "@certscore/contracts";
-import type { CollectionSurfaceTableRow } from "../../lib/scans/collection-surface-table-row";
+import { isAfterAcceptForm, type CollectionSurfaceTableRow } from "../../lib/scans/collection-surface-table-row";
 
 const RULE_IDS = [
   "DSE-002", "DSE-003", "DSE-004", "DSE-005", "DSE-006", "DSE-008",
@@ -70,6 +70,11 @@ const RIGHTS = {
 };
 const TRUNCATION = /\s*\[Policy surface text truncated by (?:CertScore(?:\.ai)? )?artifact retention budget\.\]\s*$/i;
 const digest = (value: string) => createHash("sha256").update(value).digest("hex");
+const NEWSLETTER = /\bnewsletters?\b/i;
+const SIGNUP_TITLE = /\b(?:sign[\s-]*up|subscribe|subscriptions?)\b/i;
+const NEWSLETTER_DELIVERY = /(?:^|[.!?]\s+)(?:(?:\([ivxlcdm]+\)\s+)?Newsletters?\s+)?(We (?:use|engage)\b[^.!?]{1,200}\bto (?:deliver|send) (?:our |the |your )?(?:(?:daily|weekly|bi-weekly|monthly|quarterly|or) )*(?:e-)?newsletters?\.)$/i;
+const NEWSLETTER_SIGNUP = /^If you (?:sign up for|subscribe to) (?:our |the )?(?:e-)?newsletters?,\s+we (?:collect|store|use|process)\b[^.!?]{1,220}\be-?mail address\b[^.!?]{0,100}\bfor this purpose\.$/i;
+const DIRECT_CONTACT_CHANNELS = /^(?:Requests? by e-?mail, telephone or fax )?If you contact us by e-?mail, telephone or fax,/i;
 
 function passage(documentId: string, text: string, start: number, end: number, section?: string): Passage {
   return { documentId, start, end, text: text.slice(start, end), ...(section ? { section } : {}) };
@@ -317,6 +322,11 @@ export function buildHistoricalPrivacyNoticeReview(input: {
       results[id].push(answer(`Other ${label.toLowerCase()} wording`, "ambiguous_association",
         "These passages have no verified activity or table-row association.", unmatched));
   }
+  const directContact = passages.filter(row => DIRECT_CONTACT_CHANNELS.test(row.text) &&
+    PURPOSE.test(row.text) && !excludesAssertion(row.text));
+  if (directContact.length) results["DSE-004"].unshift(positive("Requests by email, telephone or fax",
+    "The notice states how enquiries through these contact channels are processed.", directContact));
+
   const explicitProcessor = passages.filter(row =>
     /^we (?:engage|use) (?:the |a |an )?(?:order |data )?processor\s+[\p{L}][^.!?]{1,80}\bto\s+[\p{L}]/iu.test(row.text) &&
     !excludesAssertion(row.text));
@@ -369,21 +379,58 @@ export function buildHistoricalPrivacyNoticeReview(input: {
     const uniqueType = input.forms.rows.filter(candidate => candidate.form.surfaceType === form.surfaceType).length === 1;
     const formName = uniqueType && /^(?:contact|newsletter|registration|application|search|booking)(?:_form)?$/.test(form.surfaceType)
       ? `${form.surfaceType.replace(/_form$/, "")} form` : null;
-    const uniqueTitle = form.title && input.forms.rows.filter(candidate => candidate.form.title === form.title).length === 1;
+    const normalizedTitle = form.title?.trim().toLowerCase();
+    const uniqueTitle = normalizedTitle && input.forms.rows.filter(candidate =>
+      candidate.form.title?.trim().toLowerCase() === normalizedTitle).length === 1;
     const aliases = [uniqueTitle ? form.title?.trim() : null, formName].filter((value): value is string => Boolean(value && !/^(?:form|generic form|submit)$/i.test(value)));
     const refs = [row.id, ...form.evidenceRefs.map(ref => ref.refId)];
     const named = passages.filter(candidate => aliases.some(alias => containsName(candidate.text, alias)));
     const linked = named.filter(candidate => PROCESSING.test(candidate.text) && PURPOSE.test(candidate.text) && !excludesAssertion(candidate.text) &&
       aliases.some(alias => boundFormName(candidate.text, alias)));
-    results["DSE-009"].push(linked.length
-      ? positive(label, "The notice describes processing and purpose for the same explicit form name or form type.", linked, refs)
-      : { ...fallback("DSE-009", label, named.length ? named : passages.filter(candidate => /\bcontact form\b/i.test(candidate.text)).slice(0, 3),
-        "The retained form identity does not support a unique processing match to the notice wording."), evidenceRefs: refs });
+    if (linked.length) {
+      results["DSE-009"].push(positive(label, "The notice describes processing and purpose for the same explicit form name or form type.", linked, refs));
+      continue;
+    }
+    const newsletterSignup = form.surfaceType === "newsletter" &&
+      NEWSLETTER.test(form.title ?? "") && SIGNUP_TITLE.test(form.title ?? "") &&
+      form.fields.some(field => field.semanticCategory === "email" || field.inputType === "email") &&
+      input.forms.rows.every(candidate => candidate === row ||
+        isAfterAcceptForm(candidate) !== isAfterAcceptForm(row) ||
+        (candidate.form.surfaceType !== "newsletter" && !NEWSLETTER.test(candidate.form.title ?? "")));
+    const signupPassages = newsletterSignup ? docs.flatMap(document => newsletterSignupPassages(document, form)) : [];
+    if (signupPassages.length) {
+      results["DSE-009"].push(positive(label,
+        "The captured form is a newsletter signup that links to this notice. The passage explains how newsletter subscriptions are processed.",
+        signupPassages, refs));
+      continue;
+    }
+    const unresolved = "The retained notice does not tie a processing explanation to this form’s captured identity.";
+    const result = fallback("DSE-009", label, named, unresolved);
+    results["DSE-009"].push({
+      ...result, evidenceRefs: refs,
+      ...(result.status === "insufficient_retained_evidence" && docs.length ? { reason: unresolved } : {}),
+    });
   }
   if (!input.forms.rows.length) results["DSE-009"].push(answer("Observed forms", "no_applicable_activity_established",
     "No applicable form could be established within the retained inventory and capture phases. Check the inventory coverage before treating this as absence."));
 
   return { results, topics, contactContext: { dpo: dpoContacts, processorCandidates: roleContacts } };
+}
+
+function newsletterSignupPassages(document: ReviewDocument, form: CollectionSurfaceTableRow["form"]) {
+  const { surface, text } = document.source;
+  const urls = [surface.finalUrl, surface.normalizedUrl, surface.url];
+  const linked = form.privacyDisclosure?.excerpts.some(excerpt => excerpt.association === "inside_form" &&
+    excerpt.links.some(link => urls.includes(link.url)));
+  if (!text || !linked) return [];
+  return document.passages.flatMap((current, index) => {
+    const previous = document.passages[index - 1];
+    const purpose = previous?.text.match(NEWSLETTER_DELIVERY)?.[1];
+    if (!previous || !purpose || !NEWSLETTER_SIGNUP.test(current.text) ||
+        excludesAssertion(purpose) || excludesAssertion(current.text) ||
+        text.slice(previous.end, current.start).trim()) return [];
+    return [passage(current.documentId, text, previous.end - purpose.length, current.end)];
+  });
 }
 
 function boundServiceName(text: string, name: string) {

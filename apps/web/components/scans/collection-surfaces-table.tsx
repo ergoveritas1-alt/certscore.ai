@@ -1,6 +1,8 @@
 "use client";
 import { formNoticePlacement, formRequiredIndicator, formRequiredInstruction, formUploadDetails } from "../../lib/scans/form-review-details";
 import { formSnapshotExplanation } from "../../lib/scans/form-snapshot-status";
+import { historicalFormNoticeDisclosure } from "../../lib/scans/historical-privacy-notice-rows";
+import type { HistoricalPrivacyNoticeReportEvidence } from "../../server/scans/privacy-notice-report-evidence";
 import { CopyJsonButton } from "./copy-json-button";
 
 import { useTableRowLimit } from "./use-table-row-limit";
@@ -75,7 +77,9 @@ function ControlState({ field }: { field: Form["fields"][number] }) {
  return <span className="inline-flex items-center gap-1">{state}{field.review?.preselectedMarketing ? <span role="img" aria-label="Preselected marketing opt-in — review" title="Marketing control was selected at capture. Review the opt-in; this does not establish valid consent." className="text-amber-700">⚠</span> : null}</span>;
 }
 
-export function FormPrivacyDisclosure({ form, open = false }: { form: Form; open?: boolean }) {
+export function FormPrivacyDisclosure({ form, open = false, notice }: {
+  form: Form; open?: boolean; notice?: ReturnType<typeof historicalFormNoticeDisclosure>;
+}) {
   const disclosure = form.privacyDisclosure;
   return <details open={open || undefined} className="my-3 max-w-xl rounded-lg border border-zinc-200 bg-white p-3">
     <summary className="cursor-pointer text-xs font-medium">Privacy disclosure <span className="ml-2 font-normal text-zinc-500">{disclosure?.excerpts.length ? `${disclosure.excerpts.length} excerpt${disclosure.excerpts.length === 1 ? "" : "s"}` : "Not captured"}</span></summary>
@@ -88,6 +92,17 @@ export function FormPrivacyDisclosure({ form, open = false }: { form: Form; open
       </div>) : <p>No disclosure text captured.</p>}
       {disclosure?.truncated ? <p>Partial excerpt</p> : null}
       {disclosure?.excerpts.length ? <p>{pageHref(form.pageUrl) ? <a href={pageHref(form.pageUrl)} target="_blank" rel="noopener noreferrer" className="text-sky-700 underline">Source page</a> : null}</p> : null}
+      {notice ? <div className="space-y-2 border-t border-zinc-200 pt-3" data-form-notice>
+        <p className="font-semibold text-zinc-900">{notice.label}</p>
+        <p>{notice.reason}</p>
+        {notice.sources.map(({ passage, sourceUrl, artifactId }) => <figure key={`${passage.documentId}:${passage.start}:${passage.end}`}>
+          <blockquote className="border-l-2 border-sky-200 pl-3 text-zinc-800">{passage.text}</blockquote>
+          <figcaption className="mt-2 break-words">
+            {pageHref(sourceUrl) ? <a className="text-sky-700 underline" href={pageHref(sourceUrl)} target="_blank" rel="noopener noreferrer">{sourceUrl}</a> : sourceUrl}
+            <p>{artifactId} · UTF-16 offsets {passage.start}–{passage.end} (end exclusive)</p>
+          </figcaption>
+        </figure>)}
+      </div> : null}
     </div>
   </details>;
 }
@@ -125,7 +140,7 @@ function FormSnapshotDialog({ title, url, onClose }: { title: string; url: strin
   </dialog>;
 }
 
-export function CollectionSurfacesTable({ rows, loading = false, scanning = false, pagesWithoutInventory = 0, limitedPages = 0, afterAcceptLimited = false, showWhenEmpty = false }: {
+export function CollectionSurfacesTable({ rows, loading = false, scanning = false, pagesWithoutInventory = 0, limitedPages = 0, afterAcceptLimited = false, showWhenEmpty = false, historicalNotice }: {
   rows: CollectionSurfaceTableRow[];
   loading?: boolean;
   scanning?: boolean;
@@ -133,6 +148,7 @@ export function CollectionSurfacesTable({ rows, loading = false, scanning = fals
   limitedPages?: number;
   afterAcceptLimited?: boolean;
   showWhenEmpty?: boolean;
+  historicalNotice?: HistoricalPrivacyNoticeReportEvidence;
 }) {
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const rowLimit = useTableRowLimit(3, expanded.size > 0 && rows.length < 4 ? 4 : 0);
@@ -167,6 +183,7 @@ export function CollectionSurfacesTable({ rows, loading = false, scanning = fals
             <tbody>
               {sortedRows.map((row) => {
                 const { form } = row;
+                const notice = historicalFormNoticeDisclosure(historicalNotice, row);
                 const requiredInstruction = formRequiredInstruction(form);
                 const samePageRows = rows.filter(item => item.form.pageUrl === form.pageUrl);
                 const occurrence = samePageRows.findIndex(item => item.id === row.id) + 1;
@@ -184,7 +201,7 @@ export function CollectionSurfacesTable({ rows, loading = false, scanning = fals
                     <td className="px-3 py-2"><span className="block max-w-44 truncate" title={form.actionHostname}>{form.actionHostname ?? (form.method === "dialog" ? "No submission" : "Not captured")}</span>{form.actionHostname ? <span className="block whitespace-nowrap text-zinc-500">{label(form.actionRelationship)}</span> : null}</td>
                     <td className="px-3 py-2"><a className="block max-w-44 truncate text-sky-800 hover:underline" href={pageHref(form.pageUrl)} title={form.pageUrl} target="_blank" rel="noopener noreferrer">{form.pageUrl.replace(/^https?:\/\//, "")}</a></td>
                     <td className="whitespace-nowrap px-3 py-2">{row.snapshot.status === "available" && row.snapshot.url.startsWith("/api/scans/") ? <button type="button" onClick={() => { if (row.snapshot.status === "available") setSnapshot({ title, url: row.snapshot.url }); }} aria-label={`View form: ${title}`} className="inline-block rounded-lg border border-zinc-200 px-3 py-1.5 text-sky-800 hover:border-sky-500">View form</button> : <span className="text-zinc-500" title={formSnapshotExplanation(row.snapshot.status === "available" ? undefined : row.snapshot.reason)}>{row.snapshot.status === "pending" ? "Pending" : row.snapshot.status === "withheld" ? "Withheld" : "Not captured"}</span>}</td>
-                    <td className="whitespace-nowrap px-3 py-2">{form.privacyDisclosure?.excerpts.length ? <button type="button" aria-label={`View privacy disclosure: ${title}`} onClick={() => {
+                    <td className="whitespace-nowrap px-3 py-2">{form.privacyDisclosure?.excerpts.length || notice ? <button type="button" aria-label={`View privacy disclosure: ${title}`} onClick={() => {
                       setExpanded(current => new Set(current).add(row.id)); setDisclosureOpen(row.id);
                     }} className="text-sky-800 underline decoration-sky-300 underline-offset-2">View disclosure</button> : <span className="text-zinc-500">{form.privacyDisclosure ? form.privacyDisclosure.truncated ? "Limited capture" : form.privacyDisclosure.version === 2 ? "Not observed" : "Not captured" : "Not captured"}</span>}</td>
                   </tr>
@@ -193,7 +210,7 @@ export function CollectionSurfacesTable({ rows, loading = false, scanning = fals
                     {row.capturePhase === "after_accept_click" ? <p className="my-2 max-w-xl text-xs text-zinc-500">Observed after the Accept click. This does not establish consent registration.{row.captureLimited ? " Capture was limited; other fields or forms may be missing." : ""}</p> : null}
                     <p className="mb-3 text-xs text-zinc-600">{form.method.toUpperCase()} · Checkboxes / toggles: {controlsSummary(form.fields)}{form.fields.some(field => field.review?.preselectedMarketing) ? " · Preselected marketing opt-in — review" : ""}</p>
                     {requiredInstruction ? <p className="mb-3 text-xs text-zinc-700">{requiredInstruction}</p> : null}
-                    <FormPrivacyDisclosure form={form} open={disclosureOpen === row.id} />
+                    <FormPrivacyDisclosure form={form} open={disclosureOpen === row.id} notice={notice} />
                     {form.fields.length ? <table className="w-full text-left text-xs">
                       <caption className="sr-only">Fields in {title}</caption>
                       <thead><tr>{["Field", "Input type", "Data type", "Required", "Selection", "State"].map(h => <th key={h} scope="col" className="whitespace-nowrap border-b border-slate-200 px-2 py-2 font-medium">{h}</th>)}</tr></thead>

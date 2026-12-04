@@ -1,5 +1,6 @@
 import type { HistoricalPrivacyNoticeReportEvidence } from "../../server/scans/privacy-notice-report-evidence";
 import type { ShadowEvidenceRow } from "../../components/scans/report-lab/shadow-report-data";
+import type { CollectionSurfaceTableRow } from "./collection-surface-table-row";
 
 export type CheckId = keyof HistoricalPrivacyNoticeReportEvidence["results"];
 type Answer = HistoricalPrivacyNoticeReportEvidence["results"][CheckId][number];
@@ -103,6 +104,23 @@ const topicIds = Object.keys(TOPICS) as TopicId[];
 
 export function verifiedDocument(evidence: HistoricalPrivacyNoticeReportEvidence, documentId: string) {
   return evidence.documents.find(document => document.id === documentId && document.textVerified && document.applicable);
+}
+
+export function historicalFormNoticeDisclosure(evidence: HistoricalPrivacyNoticeReportEvidence | undefined, row: CollectionSurfaceTableRow) {
+  if (!evidence || row.form.pageUrl !== evidence.startingPageUrl) return undefined;
+  const answers = evidence.results.detected_forms.filter(answer => answer.evidenceRefs?.[0] === row.id &&
+    row.form.evidenceRefs.some(ref => answer.evidenceRefs?.slice(1).includes(ref.refId)));
+  if (answers.length !== 1) return undefined;
+  const answer = answers[0]!;
+  const sources = answer.status === "passage_supported" ? answer.passages.flatMap(passage => {
+    const document = verifiedDocument(evidence, passage.documentId);
+    return document?.artifact ? [{ passage, sourceUrl: document.finalUrl ?? document.sourceUrl, artifactId: document.artifact.id }] : [];
+  }) : [];
+  return {
+    sources,
+    label: sources.length ? "Explained in notice" : answer.status === "artifact_unavailable" ? "Notice unavailable" : "Form-to-notice match unresolved",
+    reason: answer.status === "passage_supported" && !sources.length ? "The supporting passage could not be verified in the saved notice." : answer.reason,
+  };
 }
 
 type ServiceNoticeDisclosure =
@@ -234,7 +252,11 @@ export function historicalPrivacyNoticeEvidenceRefs(topic: TopicId, evidence: Hi
     if (related.size) refs.add(`Related wording (${[...related].join(", ")}). ${source}`);
   }
   for (const check of checks) for (const answer of evidence.results[check]) {
-    if (answer.status !== "passage_supported") refs.add(`${answer.subject}: ${answer.reason}`);
+    if (check === "detected_forms" && answer.evidenceRefs?.length) {
+      const status = answer.status === "passage_supported" ? "Explained in notice" :
+        answer.status === "artifact_unavailable" ? "Notice unavailable" : "Form-to-notice match unresolved";
+      refs.add(`Form observation (${answer.subject}) · ${status} · ${evidence.startingPageUrl} · ${answer.evidenceRefs.join(" · ")} · ${answer.reason}`);
+    } else if (answer.status !== "passage_supported") refs.add(`${answer.subject}: ${answer.reason}`);
     for (const reference of answer.evidenceRefs ?? []) refs.add(reference);
   }
   return [...refs];

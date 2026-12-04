@@ -132,3 +132,31 @@ test("a parent-company alias cannot support a sibling product's processing", () 
   });
   assert.deepEqual(result.results["DSE-008"].map(row => row.status), ["passage_supported", "ambiguous_association"]);
 });
+
+test("a newsletter passage is bound to the uniquely identified signup and its exact notice", () => {
+  const signup = {
+    id: "newsletter", form: { formRef: "newsletter", title: "Sign up to our newsletters", surfaceType: "newsletter",
+      fields: [{ inputType: "email" }], evidenceRefs: [{ refId: "signup-source" }],
+      privacyDisclosure: { version: 2, excerpts: [{ association: "inside_form", links: [{ url: URL }] }], truncated: false },
+    }, capturedAt: "", snapshot: { status: "unavailable" },
+  } as CollectionSurfaceTableRow;
+  const neighbor = { ...signup, id: "email-form", form: {
+    ...signup.form, formRef: "email-form", title: undefined, surfaceType: "generic_form" as const, evidenceRefs: [{ refId: "sibling-source" }],
+  } } as CollectionSurfaceTableRow;
+  const processing = "We use an email provider to deliver our monthly newsletters. If you sign up for our newsletter, we collect and store your email address for this purpose.";
+  const text = "See our Cookies Policy . Newsletter " + processing +
+    " If you contact us by email, telephone or fax, your enquiry will be stored for the purpose of handling your request.";
+  const withForms = (...rows: CollectionSurfaceTableRow[]) => review(fixtureDocument(text), {
+    forms: { rows, passiveStatus: "observed", afterAcceptStatus: "unavailable" },
+  });
+  const result = withForms(signup, neighbor);
+  assert.deepEqual(result.results["DSE-009"].map(row => [row.status, row.passages[0]?.text]), [
+    ["passage_supported", processing], ["insufficient_retained_evidence", undefined],
+  ]);
+  assert.ok(result.results["DSE-004"].some(row => row.subject === "Requests by email, telephone or fax" && row.status === "passage_supported"));
+  assertExact(text, result);
+  const duplicate = { ...signup, id: "same-page-second-signup" };
+  assert.ok(withForms(signup, duplicate).results["DSE-009"].every(row => row.status !== "passage_supported"));
+  const outside = { ...signup, form: { ...signup.form, privacyDisclosure: undefined } };
+  assert.equal(withForms(outside).results["DSE-009"][0]?.status, "insufficient_retained_evidence");
+});

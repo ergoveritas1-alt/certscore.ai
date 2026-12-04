@@ -6,7 +6,8 @@ import type { HistoricalPrivacyNoticeReportEvidence } from "../../server/scans/l
 import { SHADOW_REPORT } from "./report-lab/shadow-report-data";
 import { EvidenceDirectory } from "./report-lab/shadow-scan-report";
 import { historicalPrivacyNoticePassages } from "./historical-privacy-notice-evidence";
-import { historicalPrivacyNoticeEvidenceRefs, historicalPrivacyNoticeRows, historicalServiceNoticeDisclosure } from "../../lib/scans/historical-privacy-notice-rows";
+import { historicalFormNoticeDisclosure, historicalPrivacyNoticeEvidenceRefs, historicalPrivacyNoticeRows, historicalServiceNoticeDisclosure } from "../../lib/scans/historical-privacy-notice-rows";
+import type { CollectionSurfaceTableRow } from "../../lib/scans/collection-surface-table-row";
 import { describeCrawlService } from "../../lib/scans/full-site-resource-context";
 import { PolicyDisclosure } from "./full-site-resource-context";
 import { buildDetailedEvidenceExport } from "../../lib/scans/detailed-evidence-report";
@@ -50,6 +51,21 @@ const report = {
   scan: { ...SHADOW_REPORT.scan, id: scanId },
   historicalPrivacyNotice: evidence,
 };
+
+test("a form notice uses the retained observation and source reference together", () => {
+  const row = { id: "form-1", form: { pageUrl: evidence.startingPageUrl, evidenceRefs: [{ refId: "form-source-1" }] } } as CollectionSurfaceTableRow;
+  const passage = { documentId, start: 2, end: 6, text: "test" };
+  const projected: HistoricalPrivacyNoticeReportEvidence = { ...evidence, results: { ...evidence.results, detected_forms: [
+    { subject: "Sign up", status: "passage_supported", reason: "Scoped signup wording.", passages: [passage], evidenceRefs: [row.id, "form-source-1"] },
+  ] } };
+  assert.deepEqual(historicalFormNoticeDisclosure(projected, row)?.sources.map(source => source.passage), [passage]);
+  assert.equal(historicalFormNoticeDisclosure(projected, { ...row, id: "form-2" }), undefined);
+  assert.equal(historicalFormNoticeDisclosure(projected, { ...row, form: {
+    ...row.form, evidenceRefs: [{ ...row.form.evidenceRefs[0]!, refId: "form-source-2" }],
+  } }), undefined);
+  assert.ok(historicalPrivacyNoticeEvidenceRefs("forms", projected).some(ref =>
+    ref.startsWith("Form observation (Sign up) · Explained in notice") && ref.includes("form-source-1")));
+});
 
 test("the existing policy details use one set of report rows backed by retained evidence", () => {
   const html = renderToStaticMarkup(<EvidenceDirectory report={report} />);
