@@ -610,6 +610,7 @@ function sourceHash(
       scan: scanRecord.scan,
       snapshot: hashableSnapshot,
       runtimeArtifacts: scanRecord.runtimeArtifacts,
+      retainedPrivacyNotice: scanRecord.retainedPrivacyNotice,
       sourceSnapshot: distinctSourceSnapshot,
       sourceRuntimeArtifacts: distinctSourceRuntimeArtifacts,
       value

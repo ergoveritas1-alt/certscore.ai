@@ -1,4 +1,4 @@
-type PolicyText = { text: string; sha256: string; sizeBytes: number };
+type PolicyText = { text: string; sourceText?: string; sha256: string; sizeBytes: number };
 type Pointer = { uri: string; sha256: string | null; sizeBytes: number | null };
 
 /** Cache only immutable, verified server-side text. Failed reads remain retryable. */
@@ -23,7 +23,8 @@ export function createVerifiedPolicyTextCache(maxBytes = 8 * 1024 * 1024, maxEnt
         throw new Error("Verified policy text cache metadata mismatch.");
       }
       if (entries.get(key) === entry) {
-        entry.bytes = Buffer.byteLength(value.text, "utf8");
+        entry.bytes = Buffer.byteLength(value.text, "utf8") +
+          (value.sourceText && value.sourceText !== value.text ? Buffer.byteLength(value.sourceText, "utf8") : 0);
         retainedBytes += entry.bytes;
         while (retainedBytes > maxBytes && entries.size) remove(entries.keys().next().value!);
       }

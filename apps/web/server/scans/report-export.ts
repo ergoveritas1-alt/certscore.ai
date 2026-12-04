@@ -5,6 +5,8 @@ import { projectActionResourceInventory } from "../../lib/scans/action-resource-
 import {buildReportVisualReferences} from './report-visual-references';
 import {siteMetadataProjectionSchema,describeSiteTechnology} from '@certscore/contracts';
 import { redactGpcProducerBindings } from "../../lib/scans/gpc-public-evidence";
+import { buildTimelineReportModel } from "../../components/scans/report-lab/timeline-report-model";
+import { buildDetailedEvidenceExport } from "../../lib/scans/detailed-evidence-report";
 import { buildReportAppendixEvidence } from "./report-export-evidence";
 import { deriveCanonicalOverallScoreForReport } from "./canonical-overall-score";
 import { projectScanReportNoGo, resolveScanReportScore } from "../../lib/scans/scan-report-disposition";
@@ -360,6 +362,13 @@ export function buildCanonicalReportExport(scanRecord: ScanDetailResponse, fullS
   const siteIntegrity = selectSiteIntegrityFinding(canonical.ownerUnifiedFindings);
   const normalizedConcerns = canonical.normalizedConcerns as Array<Record<string, unknown>>;
   const focus = resolveReportReviewFocus(requestedFocus, scanRecord.scan.scanFromValue);
+  if (!noGo && focus === "gdpr_eprivacy" && !retainedPolicy && scanRecord.retainedPrivacyNotice?.scanId === scanRecord.scan.id) {
+    const model = buildTimelineReportModel(scanRecord);
+    if (model.resultDisposition !== "no_go") {
+      retainedPolicy = buildDetailedEvidenceExport({ ...model, reviewFocus: focus })
+        .detailedEvidence.sections.find(section => section.id === "policy");
+    }
+  }
   const scanExecution = reportScanExecution(scanRecord.scan);
   const privacyAuditEvidence = readPrivacyAuditEvidence(scanRecord.runtimeArtifacts, scanRecord.scan.id);
   const metadata=siteMetadataProjectionSchema.safeParse(scanRecord.runtimeArtifacts?.siteMetadata);
