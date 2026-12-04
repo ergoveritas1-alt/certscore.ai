@@ -1728,6 +1728,15 @@ test("a banner link keeps its placement, independent destination and pre-choice 
   assert.equal(missed.status, "not_assessed");
   assert.match(missed.detail, /click-target check could not reach it/);
   assert.ok(missed.detail.includes(`Independent fetch reached the privacy notice at ${finalUrl}`));
+
+  // The same href from a page-scoped read has no retained banner placement.
+  input.cmpBasicEvidence.privacyLinkInspection = {
+    version: "passive_public_privacy_links.v1", scope: "same_origin_page", documentToken: "banner-loader",
+  };
+  const pageLink = accessRow();
+  assert.ok(pageLink.detail.startsWith(`Privacy link captured on ${input.url}`));
+  assert.doesNotMatch(pageLink.detail, /banner/i);
+  assert.ok(pageLink.detail.includes(`Independent fetch reached the privacy notice at ${finalUrl}`));
 });
 
 test("CMP-scoped privacy diagnostics explain an unresolved check without a public-page marker",()=>{

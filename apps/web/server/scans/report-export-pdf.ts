@@ -25,7 +25,7 @@ import { normalizeReportHeaderTheme, REPORT_HEADER_PALETTES, type ReportHeaderTh
 import { fitPdfText, pdfTextWidth, wrapPdfText } from "./report-pdf-fonts";
 import { gpcReaderSummary } from "../../lib/scans/gpc-reader-summary";
 import {hasNoQualifiedGpcActivity} from "../../lib/scans/gpc-response-projection";
-import { policyDateSummary } from "@certscore/contracts";
+import { policyDateSummary, sanitizeEvidenceRequestUrl } from "@certscore/contracts";
 import { describeGpcObservedFacts } from "../../lib/scans/gpc-observed-facts";
 import { accessibilitySelectorHint, describeGpcActivityComparison,californiaCoverageFamilyLabel } from "@certscore/contracts";
 import { projectConsentControlReport, consentControlReportLabels } from "../../lib/scans/consent-control-report";
@@ -618,7 +618,13 @@ function reportLines(report: CanonicalReportExport, image: PdfImage | null, appU
     const instruction = formRequiredInstruction(form);
     if (instruction) lines.push(...wrappedLines(instruction, { indent: 10, size: 9 }));
     for (const excerpt of form.privacyDisclosure?.excerpts ?? []) {
-      lines.push(...wrappedLines(`Privacy disclosure: ${excerpt.text} ${formNoticePlacement(excerpt)}`, { indent: 10, size: 9 }));
+      const placement = excerpt.association === "inside_form" ? "Within this form"
+        : excerpt.association === "described_by" ? "Explicitly linked to this form" : "Beside this form";
+      lines.push(...wrappedLines(`Privacy disclosure: ${excerpt.text} ${placement}. ${formNoticePlacement(excerpt)}`, { indent: 10, size: 9 }));
+      for (const link of excerpt.links) {
+        const url = sanitizeEvidenceRequestUrl(link.url, { query: "omit" });
+        if (url) lines.push(...wrappedLines(`Captured privacy link: ${url}`, { indent: 10, size: 9 }));
+      }
     }
     form.fields.forEach((field, fieldIndex) => {
       const state = field.disabled ? "disabled" : field.readOnly ? "read-only" : "available";
