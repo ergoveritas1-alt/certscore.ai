@@ -1,3 +1,4 @@
+import { cmpServiceComparisonCells, cmpServiceComparisonNotes, cmpServiceSourceLabel } from "../../lib/scans/cmp-service-comparison-copy";
 import { formatReportSeconds, formatRetainedReportTiming } from "../../lib/scans/report-time";
 import { readAfterRejectScoringAssessment } from "../../lib/scans/after-reject-scoring-contract";
 import {documentChoiceDetails} from './report-document-choice-details';
@@ -188,7 +189,12 @@ export function appendixEvidenceLines(report: CanonicalReportExport, layout: Lay
       if (inventory?.categories?.length) a.push(...chart("Captured category settings", distribution(inventory.categories.map(item => setting(item.checked)))),
         ...pdfEvidenceTable(`cmp-categories-${row.id}`, ["Category", "Captured setting"], inventory.categories.map(item => [item.name, setting(item.checked)])));
       if (inventory?.privacyChoices?.length) a.push(...pdfEvidenceTable(`cmp-choices-${row.id}`, ["Privacy choice", "Availability", "Captured setting"], inventory.privacyChoices.map(item => [item.label, item.enabled ? "Enabled" : "Inactive", setting(item.checked)]), [256, 128, 128]));
-      if (inventory?.services?.length) a.push(...pdfEvidenceTable(`cmp-services-${row.id}`, ["CMP service", "Identification source", "Evidence reference"], inventory.services.map(item => [item.name, label(item.source), value(item.sourceRef)]), [192, 160, 160]));
+      if (support.serviceComparison) a.push(
+        ...pdfEvidenceTable(`cmp-service-comparison-${row.id}`, ["Observed service or provider", "Request evidence", "CMP comparison"],
+          support.serviceComparison.rows.map(cmpServiceComparisonCells), [92, 135, 285]),
+        ...cmpServiceComparisonNotes(support.serviceComparison).flatMap(note => layout.text(note, 9)),
+      );
+      if (inventory?.services?.length) a.push(...pdfEvidenceTable(`cmp-services-${row.id}`, ["CMP service", "Identification source", "Evidence reference"], inventory.services.map(item => [item.name, cmpServiceSourceLabel[item.source], value(item.sourceRef)]), [192, 160, 160]));
       for (const disclosure of inventory?.serviceDisclosures ?? []) a.push(...layout.text(`Named-service disclosure: ${disclosure.excerpt}`, 9));
       if (inventory?.declarations?.length) a.push(...pdfEvidenceTable(`cmp-declarations-${row.id}`, ["Cookie / pattern and source", "CMP-stated purpose", "CMP-stated retention / observed expiry"], inventory.declarations.map(item => [`${item.name} · ${cmpDeclarationSourceLabel[item.source]}`,
         `${item.purpose || "Not captured"}${item.inferredPurpose ? ` | Inferred separately: ${item.inferredPurpose.category}; ${item.inferredPurpose.basis}` : ""}`,
