@@ -43,6 +43,7 @@ export type CmpAuditRow = {
     prominence?: Pick<ConsentControlVisualComparison, "accept" | "reject" | "captureSkewMs">;
     requests?: Array<{ hostname: string; path: string; vendor: string; category: string; msAfterReject: number }>;
     inventory?: CmpAuditAssessment["rows"][number]["inventory"];
+    serviceComparison?: CmpAuditAssessment["rows"][number]["serviceComparison"];
     cookieComparison?: NonNullable<CmpAuditAssessment["rows"][number]["cookieComparison"]>;
   };
 };
@@ -267,7 +268,7 @@ export function projectCmpAudit(input: {
         : row.id === "categories" && row.inventory?.categories?.length
         ? row.detail.replace(/^(\d+) selectable categories observed in the inspected consent surface:.*$/, (_match, count: string) => count === "1" ? "1 category was available." : `${count} categories were available.`) : row.detail || undefined,
       sourceIds: row.evidenceRefs,
-      ...((row.cookieComparison || inventory) ? { supportingEvidence: { ...(row.cookieComparison && !restrictedCookieScope ? { cookieComparison: row.cookieComparison } : {}), ...(inventory ? { inventory } : {}) } } : {}) });
+      ...((row.cookieComparison || inventory || row.serviceComparison) ? { supportingEvidence: { ...(row.serviceComparison ? { serviceComparison: row.serviceComparison } : {}), ...(row.cookieComparison && !restrictedCookieScope ? { cookieComparison: row.cookieComparison } : {}), ...(inventory ? { inventory } : {}) } } : {}) });
   }
 
   if (audit && ["cmp_audit_assessment.v5", "cmp_audit_assessment.v6", "cmp_audit_assessment.v7"].includes(audit.version)) {

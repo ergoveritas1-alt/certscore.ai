@@ -1,3 +1,4 @@
+import { projectCmpServiceComparison } from "./cmp-service-comparison";
 import { projectScoredPostRefusalEvidence } from "./reject-identifier-projection";
 import { resolveRuntimeEvidenceClock } from "@certscore/contracts";
 import { hasBoundCmpPreferenceDocument } from "@certscore/contracts";
@@ -75,6 +76,13 @@ function derivePreferenceAuditAssessment(bundle: CanonicalEvidenceBundle, geomet
     if (row.status === "not_assessed" && checkpointMissing) Object.assign(row, { status: "incomplete",
       detail: preferenceInspectionDetail(evidence), evidenceRefs: ["CmpPreferencesEvidencePacket.json"],
       limitation: { group: "preferences", code: evidence.support.reason } });
+  }
+  const services = rows.find(row => row.id === "services")!;
+  if (bound && evidence.finalUrl && evidence.support.provider && !evidence.linkedPreferenceNavigation && services.inventory?.services?.length) {
+    const comparison = projectCmpServiceComparison(bundle, services, {
+      page: evidence.finalUrl, cmp: evidence.support.provider, packet: "cmpPreferencesEvidence", names: evidence.serviceNames ?? [], controls: evidence.controls,
+    });
+    if (comparison) services.serviceComparison = comparison;
   }
   const version = rows.some(row => row.cookieComparison?.unnamedCookieRefs?.length) ? "cmp_audit_assessment.v7" : "cmp_audit_assessment.v6";
   return cmpAuditAssessmentSchema.parse({ version, scanId: bundle.scanId,
@@ -800,6 +808,14 @@ function deriveVerifiedCmpAuditAssessment(bundle: CanonicalEvidenceBundle, geome
     const expiries = applyClientFacts(bundle, assign, assessment.rows, observations, configuredCookieNames(basic.provider, basic.configuredConsentCookies));
     if (expiries.length) assessment.rows.find(row => row.id === "duration")!.inventory = { expiries };
     applyChoiceActivity(bundle, assign, assessment.rows, observations.filter(capture => capture.networkCompleted)); applyActionLimitations(bundle, assessment.rows); applyVisualLimitations(bundle, assessment.rows, geometry);
+  }
+  const services = assessment.rows.find(row => row.id === "services")!;
+  if (!services.serviceComparison &&
+    (!services.inventory?.services?.length || services.evidenceRefs.includes("CanonicalEvidenceBundle.json#cmpBasicEvidence"))) {
+    const comparison = projectCmpServiceComparison(bundle, services, {
+      page: basic.documentUrl, cmp: basic.provider, packet: "cmpBasicEvidence", names: basic.serviceNames, controls: basic.controls,
+    });
+    if (comparison) services.serviceComparison = comparison;
   }
   assessment.sourceSha256 = createHash("sha256").update(JSON.stringify({ policy: "independent_cmp_basic_facts.v12-privacy-diagnostics", originalSourceSha256: original?.sourceSha256, basic, rows: assessment.rows })).digest("hex");
   return cmpAuditAssessmentSchema.parse(assessment);

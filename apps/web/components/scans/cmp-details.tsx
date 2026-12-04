@@ -1,3 +1,4 @@
+import { cmpServiceComparisonCells, cmpServiceComparisonNotes, cmpServiceSourceLabel } from "../../lib/scans/cmp-service-comparison-copy";
 import { formatReportSeconds, formatRetainedReportTiming } from "../../lib/scans/report-time";
 import { cmpCorrectionSteps } from "../../lib/scans/cmp-correction-steps";
 import { cmpCookieDeclarationLines, cmpDeclarationSourceLabel } from "../../lib/scans/cmp-cookie-declaration-copy";
@@ -174,10 +175,16 @@ function CmpSupportingEvidence({ evidence }: { evidence: NonNullable<CmpAuditRow
     {inventory?.categories?.length ? <CmpInventoryTable label={`Category choices · ${inventory.categories.length}`} columns={["Category", "Captured setting"]}
       copyRows={inventory.categories.map(category => [category.name, category.checked === null ? "Not captured" : category.checked ? "On" : "Off"])}
       rows={inventory.categories.map(category => [category.name, category.checked === null ? "Not captured" : category.checked ? "On" : "Off"])} /> : null}
+    {evidence.serviceComparison ? <>
+      <CmpInventoryTable label="Observed requests and CMP entries" columns={["Observed service or provider", "Request evidence", "CMP comparison"]}
+        copyRows={evidence.serviceComparison.rows.map(cmpServiceComparisonCells)}
+        rows={evidence.serviceComparison.rows.map(cmpServiceComparisonCells)} />
+      {cmpServiceComparisonNotes(evidence.serviceComparison).map(note => <p key={note}>{note}</p>)}
+    </> : null}
     {inventory?.services?.length ? <>
       <CmpInventoryTable label={`CMP services · ${inventory.services.length}`} columns={["Service", "Identified from"]}
-        copyRows={inventory.services.map(service => [service.name, service.source === "cmp_api_inventory" ? "CMP configuration" : service.source === "cmp_named_disclosure" ? "CMP disclosure" : "Labelled control"])}
-        rows={inventory.services.map(service => [<CmpInventoryIdentity name={service.name} kind="service" />, service.source === "cmp_api_inventory" ? "CMP configuration" : service.source === "cmp_named_disclosure" ? "CMP disclosure" : "Labelled control"])} />
+        copyRows={inventory.services.map(service => [service.name, cmpServiceSourceLabel[service.source]])}
+        rows={inventory.services.map(service => [<CmpInventoryIdentity name={service.name} kind="service" />, cmpServiceSourceLabel[service.source]])} />
     </> : null}
     {declarations.length ? <>
       <CmpInventoryTable label={`Cookie details · ${declarations.length}`}

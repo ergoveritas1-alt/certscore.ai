@@ -1551,6 +1551,220 @@ export const detailedEvidenceOpenApiSchemas = {
               "additionalProperties": false,
               "required": [],
               "properties": {
+                "serviceComparison": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "pageUrl",
+                    "phase",
+                    "visitRelation",
+                    "cmp",
+                    "inventory",
+                    "omittedServiceCount",
+                    "rows"
+                  ],
+                  "properties": {
+                    "pageUrl": {
+                      "type": "string",
+                      "format": "uri",
+                      "maxLength": 1800
+                    },
+                    "phase": {
+                      "const": "before_choice",
+                      "type": "string"
+                    },
+                    "visitRelation": {
+                      "type": "string",
+                      "enum": [
+                        "separate_visits",
+                        "same_page_visit_unverified"
+                      ]
+                    },
+                    "cmp": {
+                      "type": "string",
+                      "maxLength": 120
+                    },
+                    "inventory": {
+                      "type": "string",
+                      "enum": [
+                        "captured_sample",
+                        "unavailable"
+                      ]
+                    },
+                    "omittedServiceCount": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "rows": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "service",
+                          "requestHost",
+                          "requestRef",
+                          "observationRef",
+                          "requestKind",
+                          "match"
+                        ],
+                        "properties": {
+                          "service": {
+                            "type": "string",
+                            "maxLength": 240
+                          },
+                          "requestHost": {
+                            "type": "string",
+                            "pattern": "^[a-z0-9.-]{1,253}$"
+                          },
+                          "requestRef": {
+                            "type": "string",
+                            "pattern": "^networkEvent:[a-zA-Z0-9_-]{1,100}$"
+                          },
+                          "observationRef": {
+                            "type": "string",
+                            "pattern": "^normalizedVendorObservation:[a-zA-Z0-9_-]{1,100}$"
+                          },
+                          "requestKind": {
+                            "type": "string",
+                            "enum": [
+                              "script",
+                              "other"
+                            ]
+                          },
+                          "match": {
+                            "oneOf": [
+                              {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": [
+                                  "status",
+                                  "basis",
+                                  "endpointRule",
+                                  "declaration",
+                                  "processingDescriptionStatus"
+                                ],
+                                "properties": {
+                                  "status": {
+                                    "const": "matched",
+                                    "type": "string"
+                                  },
+                                  "basis": {
+                                    "const": "canonical_product_and_request_endpoint",
+                                    "type": "string"
+                                  },
+                                  "endpointRule": {
+                                    "type": "string",
+                                    "pattern": "^[a-z0-9_:-]{1,120}$"
+                                  },
+                                  "declaration": {
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "required": [
+                                      "name",
+                                      "source",
+                                      "ref"
+                                    ],
+                                    "properties": {
+                                      "name": {
+                                        "type": "string",
+                                        "maxLength": 240
+                                      },
+                                      "source": {
+                                        "type": "string",
+                                        "enum": [
+                                          "cmp_api_inventory",
+                                          "labelled_control",
+                                          "cmp_named_disclosure",
+                                          "cmp_visible_inventory",
+                                          "cmp_loaded_inventory"
+                                        ]
+                                      },
+                                      "ref": {
+                                        "type": "string",
+                                        "maxLength": 240
+                                      }
+                                    }
+                                  },
+                                  "processingDescriptionStatus": {
+                                    "const": "not_captured",
+                                    "type": "string"
+                                  }
+                                }
+                              },
+                              {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": [
+                                  "status",
+                                  "basis",
+                                  "candidates"
+                                ],
+                                "properties": {
+                                  "status": {
+                                    "const": "provider_only",
+                                    "type": "string"
+                                  },
+                                  "basis": {
+                                    "const": "canonical_provider",
+                                    "type": "string"
+                                  },
+                                  "candidates": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "additionalProperties": false,
+                                      "required": [
+                                        "name",
+                                        "source",
+                                        "ref"
+                                      ],
+                                      "properties": {
+                                        "name": {
+                                          "type": "string",
+                                          "maxLength": 240
+                                        },
+                                        "source": {
+                                          "type": "string",
+                                          "enum": [
+                                            "cmp_api_inventory",
+                                            "labelled_control",
+                                            "cmp_named_disclosure",
+                                            "cmp_visible_inventory",
+                                            "cmp_loaded_inventory"
+                                          ]
+                                        },
+                                        "ref": {
+                                          "type": "string",
+                                          "maxLength": 240
+                                        }
+                                      }
+                                    },
+                                    "maxItems": 3
+                                  }
+                                }
+                              },
+                              {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": [
+                                  "status"
+                                ],
+                                "properties": {
+                                  "status": {
+                                    "const": "unresolved",
+                                    "type": "string"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      "maxItems": 16
+                    }
+                  }
+                },
                 "prominence": {
                   "type": "object",
                   "additionalProperties": false,
