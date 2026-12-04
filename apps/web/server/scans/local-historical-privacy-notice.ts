@@ -85,43 +85,4 @@ export async function loadConfiguredHistoricalPrivacyNotice(scanId: string, host
   return loadLocalHistoricalPrivacyNoticeReplay(await readHistoricalPrivacyNoticeReceipt({ ...config, scanId, archive, receipt }));
 }
 
-/** Project the report fields only. Filesystem paths and storage pointers remain in the CLI receipt. */
-export function historicalPrivacyNoticeReportEvidence(
-  replay: Awaited<ReturnType<typeof loadLocalHistoricalPrivacyNoticeReplay>>["review"],
-) {
-  return {
-    scanId: replay.scanId,
-    startingPageUrl: replay.startingPageUrl,
-    governingDocumentId: replay.governingDocumentId,
-    coverageIssues: replay.coverageIssues,
-    unresolvedSupplementCandidates: replay.unresolvedSupplementCandidates.map(({ id, url, status }) => ({ id, url, status })),
-    documents: replay.documents.map(({ id, applicable, artifact, textVerified, textCoverage, sourceUrl, finalUrl, retrievedAt, language }) => ({
-      id, applicable, textVerified, textCoverage: textCoverage?.status ?? null, sourceUrl, finalUrl, retrievedAt, language,
-      artifact: artifact ? { id: artifact.id, sha256: artifact.sha256, sizeBytes: artifact.sizeBytes } : null,
-    })),
-    results: {
-      controller_details: replay.results["DSE-002"],
-      individual_rights: replay.results["DSE-003"],
-      processing_purposes: replay.results["DSE-004"],
-      legal_bases: replay.results["DSE-005"],
-      retention: replay.results["DSE-006"],
-      detected_services: replay.results["DSE-008"],
-      detected_forms: replay.results["DSE-009"],
-      dpo_address: replay.results["DSE-013"],
-      recipients: replay.results["DSE-014"],
-      legitimate_interests: replay.results["DSE-015"],
-      consent_withdrawal: replay.results["DSE-016"],
-      complaint_right: replay.results["DSE-017"],
-    },
-    dpoContacts: replay.contactContext.dpo,
-    serviceComparisonScope: replay.serviceComparisonScope,
-    recipientComparisonScope: replay.recipientComparisonScope,
-    formCoverage: {
-      passiveStatus: replay.formCoverage.passiveStatus,
-      afterAcceptStatus: replay.formCoverage.afterAcceptStatus,
-      afterAcceptRegistration: replay.formCoverage.afterAcceptRegistration,
-    },
-  };
-}
-
-export type HistoricalPrivacyNoticeReportEvidence = ReturnType<typeof historicalPrivacyNoticeReportEvidence>;
+export { historicalPrivacyNoticeReportEvidence, type HistoricalPrivacyNoticeReportEvidence } from "./privacy-notice-report-evidence";

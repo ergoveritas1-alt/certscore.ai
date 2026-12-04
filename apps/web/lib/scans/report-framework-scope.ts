@@ -34,7 +34,10 @@ export function scopeReportPresentation<T extends object>(input: T): T {
   const output: Record<string, unknown> = { ...source, reviewFocus: focus };
   if (!reportSectionInFocus("gpc", focus)) { delete output.gpcResponse; delete output.gpcLaneStatus; delete output.gpcTimeline; delete output.gpcResourceInventory; }
   if (!reportSectionInFocus("privacy", focus)) { delete output.privacyAuditEvidence; delete output.californiaPrivacyReview; }
-  if (!reportSectionInFocus("gdpr-transparency", focus) && Array.isArray(source.gdprTransparencyRows)) output.gdprTransparencyRows = [];
+  if (!reportSectionInFocus("gdpr-transparency", focus)) {
+    if (Array.isArray(source.gdprTransparencyRows)) output.gdprTransparencyRows = [];
+    delete output.historicalPrivacyNotice;
+  }
   for (const field of ["findings", "consentRows", "relatedRows", "trackingExternalRows", "preConsentRuntimeRows", "transportRows"] as const) {
     if (Array.isArray(source[field])) {
       const kept=source[field].filter((row: { id?: string }) => !row.id || reportRowInFocus(row.id, focus));

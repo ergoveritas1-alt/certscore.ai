@@ -9802,15 +9802,40 @@ test("transferred artifacts and original S3 artifacts produce the same complete 
   const scanId = "report-transfer-parity";
   const completedAt = "2026-10-08T12:00:00.000Z";
   const pageUrl = "https://example.test/";
+  const complaint = "You have the right to lodge a complaint with your supervisory authority.";
+  const text = [
+    "Privacy Notice. Example Test is the controller for personal information.",
+    "We collect and use personal information to provide and protect the service.",
+    "You can request access to your personal data and ask us to correct it.",
+    "Our service providers process data according to our instructions.",
+  ].join("\n").concat("\n").repeat(12) + complaint;
+  const textBody = Buffer.from(text);
+  const fileName = "policy_surface_text_verified_complaint.txt";
+  const artifactId = fileName.replace(/\.txt$/, "");
+  const prefix = `s3://transport-parity-us-west-1/${scanId}/`;
+  const pointers = {
+    manifestUri: prefix + "LocalV2DagLambdaManifest.json",
+    scanArtifactUri: prefix + "CanonicalEvidenceBundle.json",
+  };
+  const metadata = (body: Buffer) => ({ sha256: createHash("sha256").update(body).digest("hex"), sizeBytes: body.byteLength });
   const bundle = Buffer.from(JSON.stringify({ scanId, schemaVersion: "certscore.v2.canonical-evidence-bundle.v1",
     completedAt, startedAt: "2026-10-08T11:59:50.000Z", url: pageUrl, normalizedUrl: pageUrl,
     consentUiObservations: [], cookieEvents: [], modulesRun: [], networkEvents: [], normalizedVendorObservations: [],
-    policySurfaceObservations: [], screenshots: [], runtimeTimeline: [],
+    policySurfaceObservations: [{
+      observationId: "verified-notice", status: "fetched", surfaceType: "privacy_policy",
+      url: pageUrl + "privacy", normalizedUrl: pageUrl + "privacy", finalUrl: pageUrl + "privacy",
+      confidence: 0.99, ownershipConfidence: 0.99, targetRelationship: "target_controller",
+      documentRole: "policy_document", documentEvaluationState: "usable", documentLanguage: "en",
+      documentTextCoverage: { status: "complete", retainedTextChars: text.length, sourceTextChars: text.length, limitationKeys: [] },
+      textExcerpt: text, artifactRefs: [{ artifactId, path: "/private/retained/" + fileName, label: "policy_surface_text" }],
+    }], screenshots: [], runtimeTimeline: [],
     runtimeCoverage: { coverageStatus: "usable", fallbackModesUsed: [], limitationKeys: [], notes: [], silentEmpty: false,
       observationCounts: { cookieEvents: 0, cookiesBeforeConsent: 0, networkEvents: 0, normalizedVendors: 0, observedJourneys: 0, thirdPartyRequests: 0 } },
   }));
-  const manifest = Buffer.from(JSON.stringify({ scanId, processor: LOCAL_V2_DAG_SCAN_PROCESSOR, targetEnvironment: "production", auxiliaryArtifacts: [] }));
-  const metadata = (body: Buffer) => ({ sha256: createHash("sha256").update(body).digest("hex"), sizeBytes: body.byteLength });
+  const manifest = Buffer.from(JSON.stringify({
+    scanId, processor: LOCAL_V2_DAG_SCAN_PROCESSOR, targetEnvironment: "production", pointers,
+    auxiliaryArtifacts: [{ ...metadata(textBody), fileName, uri: prefix + "auxiliary/" + fileName }],
+  }));
   const original = makeScanRecord();
   const record = makeScanRecord({ scan: { ...original.scan, id: scanId, domainHostname: "example.test",
     scanConfigJson: { hostname: "example.test", normalizedUrl: pageUrl, processor: LOCAL_V2_DAG_SCAN_PROCESSOR,
@@ -9818,20 +9843,29 @@ test("transferred artifacts and original S3 artifacts produce the same complete 
     events: [{ id: "transfer-event", eventType: "v2_lambda_result.received", createdAt: completedAt, message: "Retained originals",
       metadataJson: { artifactOnly: true, productionFindingIntegration: false, artifactAccess: { productionReadMode: "verified_s3" }, processor: LOCAL_V2_DAG_SCAN_PROCESSOR,
         artifactMetadata: { manifestUri: metadata(manifest), scanArtifactUri: metadata(bundle) },
-        artifactPointers: { manifestUri: "s3://transport-parity/manifest", scanArtifactUri: "s3://transport-parity/bundle" } } }],
+        artifactPointers: pointers } }],
   });
   const send = S3Client.prototype.send;
   let reads = 0;
   S3Client.prototype.send = (async (command: { input: { Key: string } }) => {
-    reads++; return { Body: command.input.Key === "bundle" ? bundle : manifest };
+    reads++;
+    if (command.input.Key.endsWith(fileName)) return { Body: textBody };
+    return { Body: command.input.Key.endsWith("CanonicalEvidenceBundle.json") ? bundle : manifest };
   }) as typeof send;
   try {
     const remotelyRead = await materializeLocalV2DagScanDetail(record, { requireBundle: false });
-    assert.equal(reads, 2);
+    assert.equal(reads, 3);
     const transferred = await materializeLocalV2DagScanDetail(record, { requireBundle: true,
       artifactTransfer: buildReportArtifactTransfer({ scanId, bundle, manifest }) });
-    assert.equal(reads, 2, "transfer does not add any S3 read");
+    assert.equal(reads, 3, "transfer does not add any S3 read");
     assert.deepEqual(transferred, remotelyRead, "all canonical runtime, assessment, finding and report outputs must match");
+    const notice = transferred.retainedPrivacyNotice;
+    assert.equal(notice?.governingDocumentId, "verified-notice");
+    const answer = notice?.results.complaint_right[0];
+    assert.equal(answer?.status, "passage_supported", JSON.stringify(notice));
+    assert.equal(answer?.passages[0]?.text, complaint);
+    assert.equal(answer?.passages[0]?.start, text.indexOf(complaint));
+    assert.doesNotMatch(JSON.stringify(notice), /DSE-|s3:\/\/|\/private\/retained\//);
   } finally { S3Client.prototype.send = send; }
 });
 

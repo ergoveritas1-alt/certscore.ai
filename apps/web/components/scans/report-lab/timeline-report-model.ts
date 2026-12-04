@@ -773,6 +773,8 @@ export function buildTimelineReportModel(scanRecord: ScanDetailResponse, reviewe
     siteIntegritySummary: projectStartingPageSiteIntegrityReport(runtimeArtifacts?.siteIntegrity, canonical.ownerUnifiedFindings),
     executiveHeadline: "Executive overview",
     gdprTransparencyRows: privacyRows,
+    historicalPrivacyNotice: scanRecord.retainedPrivacyNotice?.scanId === scanRecord.scan.id
+      ? scanRecord.retainedPrivacyNotice : undefined,
     inventory,
     inventorySummary,
     resourceInventory,

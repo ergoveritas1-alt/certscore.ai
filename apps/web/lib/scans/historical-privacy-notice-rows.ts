@@ -1,4 +1,4 @@
-import type { HistoricalPrivacyNoticeReportEvidence } from "../../server/scans/local-historical-privacy-notice";
+import type { HistoricalPrivacyNoticeReportEvidence } from "../../server/scans/privacy-notice-report-evidence";
 import type { ShadowEvidenceRow } from "../../components/scans/report-lab/shadow-report-data";
 
 export type CheckId = keyof HistoricalPrivacyNoticeReportEvidence["results"];
@@ -128,6 +128,14 @@ function replayRow(topicId: TopicId, evidence: HistoricalPrivacyNoticeReportEvid
     summary = status === "Observed" ? topic.observed : status === "Limited" ? topic.limited
       : status === "Not observed" ? "No matching wording was found within the covered notice text."
       : answers.length && answers.every(answer => answer.status === "artifact_unavailable") ? "" : topic.unconfirmed;
+    if (topicId === "rights" && status === "Limited") {
+      const rights = evidence.results.individual_rights;
+      const supportedRights = rights.filter(answer => answer.status === "passage_supported" &&
+        answer.passages.some(passage => verifiedDocument(evidence, passage.documentId)));
+      if (supportedRights.length > 0 && supportedRights.length < rights.length) {
+        summary = `Retained wording supports ${supportedRights.length} of ${rights.length} individual rights. The other rights could not be confirmed from the retained notice.`;
+      }
+    }
     if ((topicId === "services" || topicId === "forms") && answers.length &&
         answers.every(answer => answer.status === "no_applicable_activity_established")) {
       summary = topicId === "services" ? "No applicable service could be established from the retained inventory."
@@ -184,6 +192,7 @@ export function historicalPrivacyNoticeEvidenceRefs(topic: TopicId, evidence: Hi
   if (topic === "source") {
     return [...evidence.documents.flatMap(doc => [
       `${doc.finalUrl ?? doc.sourceUrl} · ${doc.textVerified ? "Verified text artifact" : "Artifact unavailable"}`,
+      ...(doc.id === evidence.governingDocumentId ? [`Governing notice: ${doc.finalUrl ?? doc.sourceUrl}`] : []),
       ...(doc.artifact ? [`Artifact: ${doc.artifact.id} · SHA-256 ${doc.artifact.sha256}`] : []),
       ...(doc.retrievedAt ? [`Retrieved: ${doc.retrievedAt}`] : []),
       ...(doc.textCoverage === "truncated" ? ["Retained notice text was truncated."] : []),

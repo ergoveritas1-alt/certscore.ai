@@ -1,5 +1,5 @@
 import React from "react";
-import type { HistoricalPrivacyNoticeReportEvidence } from "../../server/scans/local-historical-privacy-notice";
+import type { HistoricalPrivacyNoticeReportEvidence } from "../../server/scans/privacy-notice-report-evidence";
 import { HISTORICAL_POLICY_SOURCE_ANCHOR } from "../../lib/scans/report-evidence-navigation";
 import { EvidenceJumpLink } from "./evidence-jump-link";
 import { EvidenceToolDisclosure } from "./report-finding-row";
@@ -28,6 +28,7 @@ function NoticeSources({ evidence }: { evidence: HistoricalPrivacyNoticeReportEv
       </li>)}
     </ul>
     {evidence.coverageIssues.includes("policy_lane_coverage_unverified") ? <p>Policy capture coverage could not be verified.</p> : null}
+    {evidence.coverageIssues.includes("notice_report_excerpt_limit") ? <p>Some excerpts exceeded the report evidence limit.</p> : null}
     {evidence.unresolvedSupplementCandidates.length ? <details>
       <summary className="cursor-pointer font-medium text-zinc-900">{evidence.unresolvedSupplementCandidates.length} linked supplement candidates need review</summary>
       <ul className="mt-2 space-y-1 break-all">

@@ -19,7 +19,7 @@ type Status = "passage_supported" | "ambiguous_association" | "artifact_unavaila
 export type HistoricalNoticeDocument = {
   surface: PolicySurfaceObservation;
   applicable: boolean;
-  artifact: { id: string; path: string; sha256: string; sizeBytes: number; uri: string } | null;
+  artifact: { id: string; path?: string; sha256: string; sizeBytes: number; uri: string } | null;
   artifactVerificationStatus?: string;
   text: string | null;
   limitations: string[];

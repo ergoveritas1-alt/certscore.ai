@@ -1659,4 +1659,6 @@ export async function getPublicScanByIdForReadOnlyAnalysis(scanId: string) {
   });
 }
 
-export type ScanDetailResponse = NonNullable<Awaited<ReturnType<typeof getAnonymousScanById>>>;
+export type ScanDetailResponse = NonNullable<Awaited<ReturnType<typeof getAnonymousScanById>>> & {
+  retainedPrivacyNotice?: import("./privacy-notice-report-evidence").HistoricalPrivacyNoticeReportEvidence;
+};
