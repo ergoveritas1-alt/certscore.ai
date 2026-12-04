@@ -305,6 +305,22 @@ export interface GpcResponse {
   evidenceUrl: string;
 }
 
+export interface SiteRejectCoverage {
+  pagesScanned: number;
+  clickCompletedPages: number;
+  cmpConfirmedPages: number;
+  activityMeasuredPages: number;
+  /** Each row describes an independent visit to that page. */
+  pages: Array<{
+    pageId: string;
+    url: string;
+    clickCompleted: boolean;
+    cmpConfirmed: boolean;
+    /** A null activity means measurement is unavailable. A complete measurement may have zero requests. */
+    activity: { windowMs: number; requestCount: number; coverage: "complete" | "limited" } | null;
+  }>;
+}
+
 export interface SiteAssessment {
   scope: "full_site";
   gdprEprivacyScore: number | null;
@@ -313,6 +329,7 @@ export interface SiteAssessment {
   pagesScanned?: number;
   scoredPages: number | null;
   limitedPages: number | null;
+  rejectCoverage?: Omit<SiteRejectCoverage, "pages">;
   choiceCoverage?: {
     verifiedAcceptClicks: number;
     verifiedRejectClicks: number;

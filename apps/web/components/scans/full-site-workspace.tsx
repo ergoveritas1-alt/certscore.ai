@@ -564,7 +564,7 @@ export function FullSiteWorkspace({
   const siteAfterAcceptLimited = afterAcceptFormsLimited || collectionSurfaces?.afterAcceptLimited || overview?.score?.additionalAcceptFormsLimited;
   const preliminary = initialPending && valuesUpdating && !overview?.score && !scannedPages && preliminarySiteInventoryMetrics(preConsentPreview);
   const inventorySummary = <FullSiteChoiceSummary focus={reviewFocus} inventory={inventoryOverview} preliminary={preliminary || undefined} coverage={overview?.score?.choiceCoverage}
-    activity={overview?.score?.choiceActivity} forms={formCount}
+    activity={overview?.score?.choiceActivity} rejectCoverage={overview?.score?.rejectCoverage} openPage={openPage} forms={formCount}
     formsLimited={formsLimited || siteAfterAcceptLimited || Boolean(overview?.score?.choiceCoverage && overview.score.additionalAcceptForms == null)}
     optOut={homepageOptOut && { ...homepageOptOut, evidence: undefined, caption: homepageOptOut.count == null ? undefined : "Starting page" }} />;
   const homePriorities = homepageFindings.map(finding => ({ ...finding, pages: homepageUrl ? [{ id: scanId, url: homepageUrl, homepage: true }] : [] }));

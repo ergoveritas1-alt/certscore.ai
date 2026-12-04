@@ -1,6 +1,7 @@
 "use client";
 import { formatReportSeconds } from "../../lib/scans/report-time";
 import { trackFullSiteCompletion } from "../../lib/analytics/scan-conversions";
+import { FullSiteRejectSummary } from "../scans/full-site-choice-summary";
 import { ReportInventorySummary } from "../scans/report-inventory-summary";
 import { useFullSiteReportContinuity } from "./full-site-report-continuity";
 import type { FullSiteScanNoticeData } from "../dashboard/full-site-scan-notice";
@@ -437,11 +438,13 @@ export function FullSiteWorkspace({
         </details>
   );
   const reportStatus = running ? progressLabel : !state ? "Loading report…" : state?.status === "cancelled" ? "Cancelled" : state?.status === "stopped" ? "Unsuccessful" : state?.status === "completed" && (counts?.blockedFailed || counts?.partial) ? "Completed with limitations" : state?.status === "completed" ? "Completed" : state?.status.replaceAll("_", " ") ?? "Loading";
-  const inventorySummary = <ReportInventorySummary updating={valuesUpdating} metrics={[
+  const inventorySummary = <div className="space-y-2"><ReportInventorySummary updating={valuesUpdating} metrics={[
     {label: "Cookies & storage", value: s ? s.totals.cookies + s.totals.storage : null, group: "cookies"},
     {label: "Network requests", value: s?.totals.requestEvents, group: "requests"},
     {label: "Embedded frames", value: s?.totals.embedInstances, group: "embeds"},
-  ].map(metric => ({...metric, counts: data?.priorityTotals?.[metric.group], overview: metric.group === "requests" ? data?.networkOverview : undefined}))} />;
+  ].map(metric => ({...metric, counts: data?.priorityTotals?.[metric.group], overview: metric.group === "requests" ? data?.networkOverview : undefined}))} />
+    {data?.score?.rejectCoverage && <FullSiteRejectSummary coverage={data.score.rejectCoverage} openPage={openPage} />}
+  </div>;
   return (
     <FullSiteRegionContext.Provider value={state?.region ?? initialNotice?.region}>
     <FullSiteTimingContext.Provider value={timing}>
