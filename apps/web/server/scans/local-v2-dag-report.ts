@@ -2358,8 +2358,13 @@ export function buildRetainedPrivacyNoticeReview(input: {
   });
   const complaintCoverage = summary.article13CoverageAssessments.some(row =>
     row.topic === "supervisory_authority" && row.coverageStatus === "sufficient");
+  const governingUrls = primary
+    ? uniqueStrings([primary.finalUrl, primary.normalizedUrl, primary.url, canonicalPolicySurfaceUrl(primary, finalUrl)]) : [];
+  const governingTransferExcerpts = summary.article13DisclosureSignals.flatMap(signal =>
+    signal.disclosureType === "international_transfers" && signal.status === "observed" && signal.evidenceText &&
+    signal.selectedPolicySectionUrl && governingUrls.includes(signal.selectedPolicySectionUrl) ? [signal.evidenceText] : []);
   const review = buildHistoricalPrivacyNoticeReview({
-    scanId, documents, forms, services, coverageIssues, customerProfile: input.customerProfile,
+    scanId, documents, governingDocumentId: primary?.observationId, governingTransferExcerpts, forms, services, coverageIssues, customerProfile: input.customerProfile,
     completeTopicIds: complaintCoverage ? ["DSE-017"] : [],
   });
   return {

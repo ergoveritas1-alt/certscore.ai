@@ -3,7 +3,7 @@ import type { ShadowEvidenceRow } from "../../components/scans/report-lab/shadow
 import type { CollectionSurfaceTableRow } from "./collection-surface-table-row";
 
 export type CheckId = keyof HistoricalPrivacyNoticeReportEvidence["results"];
-type Answer = HistoricalPrivacyNoticeReportEvidence["results"][CheckId][number];
+type Answer = NonNullable<HistoricalPrivacyNoticeReportEvidence["results"][CheckId]>[number];
 type Passage = Answer["passages"][number];
 export const NOTICE_ACTIVITY_TOPIC_LABELS = { purpose: "Purpose", legal_basis: "Legal basis", retention: "Retention" };
 type Topic = {
@@ -33,6 +33,12 @@ export const TOPICS = {
     observed: "The notice ties retention periods or criteria to described activities.",
     limited: "Some retention periods or criteria are linked to activities. Other wording is unresolved.",
     unconfirmed: "A retention period or criterion could not be linked to an activity in the saved notice.",
+  },
+  transfers: {
+    ids: ["international_transfers_disclosure"], title: "International transfer disclosure", checks: ["international_transfers"],
+    observed: "The governing privacy notice describes international transfers. See the quoted wording for destinations, safeguards, and conditions.",
+    limited: "The governing privacy notice describes possible international transfers and refers to safeguards in general terms.",
+    unconfirmed: "The original governing privacy notice text could not be verified for this scan.",
   },
   controller: {
     ids: ["controller_contact_disclosure"], title: "Controller and contact details", checks: ["controller_details"],
@@ -97,6 +103,7 @@ export const CHECK_LABELS = {
   "legitimate_interests": "Legitimate interests",
   "consent_withdrawal": "Consent withdrawal",
   "complaint_right": "Complaint right",
+  "international_transfers": "International transfers",
 } satisfies Record<CheckId, string>;
 
 export type TopicId = keyof typeof TOPICS;
@@ -153,7 +160,7 @@ function replayRow(topicId: TopicId, evidence: HistoricalPrivacyNoticeReportEvid
   const topic: Topic = TOPICS[topicId];
   const id = topicId === "source" ? TOPICS.source.ids[0] : legacyId ?? topic.ids[0]!;
   const governing = verifiedDocument(evidence, evidence.governingDocumentId ?? "");
-  const answers = topic.checks.flatMap(check => evidence.results[check]);
+  const answers = topic.checks.flatMap(check => evidence.results[check] ?? []);
   let status: ShadowEvidenceRow["status"];
   let summary: string;
   if (topicId === "source") {
@@ -171,7 +178,7 @@ function replayRow(topicId: TopicId, evidence: HistoricalPrivacyNoticeReportEvid
       : "Not confirmed";
     summary = status === "Observed" ? topic.observed : status === "Limited" ? topic.limited
       : status === "Not observed" ? "No matching wording was found within the covered notice text."
-      : answers.length && answers.every(answer => answer.status === "artifact_unavailable") ? "" : topic.unconfirmed;
+      : topicId !== "transfers" && answers.length && answers.every(answer => answer.status === "artifact_unavailable") ? "" : topic.unconfirmed;
     if (topicId === "rights") {
       if (status === "Limited") {
         const rights = evidence.results.individual_rights;
@@ -212,6 +219,10 @@ export function historicalPrivacyNoticeRows(
   if (!evidence) return [...original];
   const byLegacyId = new Map<string, TopicId>(topicIds.flatMap(topic => TOPICS[topic].ids.map(id => [id, topic] as const)));
   const seen = new Set<TopicId>(["source"]);
+  if (!evidence.results.international_transfers?.length) {
+    byLegacyId.delete(TOPICS.transfers.ids[0]);
+    seen.add("transfers");
+  }
   const rows = [replayRow("source", evidence, undefined)];
   for (const row of original) {
     const topic = byLegacyId.get(row.id);
@@ -235,7 +246,7 @@ export function historicalPrivacyNoticePassageMap(topic: TopicId, evidence: Hist
     entry.withdrawal ||= positive && withdrawal;
     passages.set(key, entry);
   };
-  for (const check of checks) for (const answer of evidence.results[check]) for (const passage of answer.passages) {
+  for (const check of checks) for (const answer of evidence.results[check] ?? []) for (const passage of answer.passages) {
     add(passage, answer.subject, answer.status === "passage_supported", check === "consent_withdrawal");
   }
   if (topic === "dpo") for (const contact of evidence.dpoContacts) {
@@ -269,7 +280,7 @@ export function historicalPrivacyNoticeEvidenceRefs(topic: TopicId, evidence: Hi
     }
     if (related.size) refs.add(`Related wording (${[...related].join(", ")}). ${source}`);
   }
-  for (const check of checks) for (const answer of evidence.results[check]) {
+  for (const check of checks) for (const answer of evidence.results[check] ?? []) {
     if (check === "detected_forms" && answer.evidenceRefs?.length) {
       const status = answer.status === "passage_supported" ? "Explained in notice" :
         answer.status === "artifact_unavailable" ? "Notice unavailable" : "Form-to-notice match unresolved";

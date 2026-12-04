@@ -81,6 +81,9 @@ const SIGNUP_TITLE = /\b(?:sign[\s-]*up|subscribe|subscriptions?)\b/i;
 const NEWSLETTER_DELIVERY = /(?:^|[.!?]\s+)(?:(?:\([ivxlcdm]+\)\s+)?Newsletters?\s+)?(We (?:use|engage)\b[^.!?]{1,200}\bto (?:deliver|send) (?:our |the |your )?(?:(?:daily|weekly|bi-weekly|monthly|quarterly|or) )*(?:e-)?newsletters?\.)$/i;
 const NEWSLETTER_SIGNUP = /^If you (?:sign up for|subscribe to) (?:our |the )?(?:e-)?newsletters?,\s+we (?:collect|store|use|process)\b[^.!?]{1,220}\be-?mail address\b[^.!?]{0,100}\bfor this purpose\.$/i;
 const DIRECT_CONTACT_CHANNELS = /^(?:Requests? by e-?mail, telephone or fax )?If you contact us by e-?mail, telephone or fax,/i;
+const TRANSFER_CONTEXT = /\b(?:outside|abroad|other countr(?:y|ies)|international(?:ly| (?:data )?transfers?)|overseas|cross-border)\b/i;
+const TRANSFER_MECHANISM = /\b(?:standard contractual clauses|adequacy (?:decisions?|regulations?)|binding corporate rules|data (?:privacy framework|bridge|transfer agreements?)|explicit consent)\b/i;
+const GENERIC_TRANSFER_SAFEGUARDS = /\b(?:legal|appropriate|adequate) safeguards\b/i;
 
 function passage(documentId: string, text: string, start: number, end: number, section?: string): Passage {
   return { documentId, start, end, text: text.slice(start, end), ...(section ? { section } : {}) };
@@ -231,6 +234,8 @@ function retainedDpoContacts(docs: ReviewDocument[]) {
 export function buildHistoricalPrivacyNoticeReview(input: {
   scanId: string;
   documents: HistoricalNoticeDocument[];
+  governingDocumentId?: string;
+  governingTransferExcerpts?: string[];
   coverageIssues: string[];
   completeTopicIds: RuleId[];
   services: HistoricalNoticeService[];
@@ -241,11 +246,22 @@ export function buildHistoricalPrivacyNoticeReview(input: {
   const passages = docs.flatMap(doc => doc.passages);
   const sections = docs.flatMap(doc => doc.sections);
   const all = [...sections, ...passages];
+  let transferDisclosure: Answer[] | undefined;
+  const governing = input.documents.find(doc => doc.applicable && doc.surface.observationId === input.governingDocumentId);
+  if (governing && (!governing.text || !governing.artifact)) {
+    transferDisclosure = [answer("Governing privacy notice", "artifact_unavailable",
+      "The original governing privacy notice text could not be verified for this scan.")];
+  }
   const topics = docs.flatMap(({ source, passages }) => {
     const matches = classifyGdprTransparencyTopics({ text: source.text, maxMatches: 64 }).matches;
     return matches.flatMap(match => {
       const excerpt = match.evidenceExcerpt.trim();
       const exact = excerpt && locateUnique(source.text!, excerpt);
+      if (source === governing && source.artifact && match.topic === "international_transfers" &&
+          (match.matchStrength === "direct" || match.matchStrength === "equivalent") &&
+          typeof exact === "number" && exact >= 0) {
+        transferDisclosure = transferPassageAnswers(source, passages, exact, exact + excerpt.length, input.governingTransferExcerpts ?? []);
+      }
       const located = typeof exact === "number" && exact >= 0
         ? passages.find(row => row.start <= exact && row.end >= exact + excerpt.length) ??
           sections.find(row => row.start <= exact && row.end >= exact + excerpt.length)
@@ -494,7 +510,57 @@ export function buildHistoricalPrivacyNoticeReview(input: {
   if (!input.forms.rows.length) results["DSE-009"].push(answer("Observed forms", "no_applicable_activity_established",
     "No applicable form could be established within the retained inventory and capture phases. Check the inventory coverage before treating this as absence."));
 
-  return { results, topics, contactContext: { dpo: dpoContacts, processorCandidates: roleContacts } };
+  return { results, topics, transferDisclosure, contactContext: { dpo: dpoContacts, processorCandidates: roleContacts } };
+}
+
+function transferPassage(text: string, sentences: Passage[], start: number, end: number) {
+  const firstIndex = sentences.findIndex(row => row.start <= start && row.end > start);
+  const first = sentences[firstIndex];
+  const lastIndex = sentences.findIndex(row => row.start < end && row.end >= end);
+  const last = sentences[lastIndex];
+  if (!first || !last || !/[.!?]$/.test(last.text)) return undefined;
+  const previous = sentences[firstIndex - 1];
+  // Keep contiguous context for a clause that refers back to a possible transfer.
+  // The report quotes it as written and does not infer destination-to-safeguard pairs.
+  const needsContext = /^(?:As a result|Whenever we transfer|We (?:will )?ensure)\b/i.test(first.text);
+  const contextStart = needsContext && previous && TRANSFER_CONTEXT.test(previous.text)
+    ? previous.start : first.start;
+  const following = sentences[lastIndex + 1];
+  const continuesTransfer = following && /[.!?]$/.test(following.text) &&
+    /\b(?:these transfers|such transfers|those service providers)\b/i.test(following.text) &&
+    (GENERIC_TRANSFER_SAFEGUARDS.test(following.text) || TRANSFER_MECHANISM.test(following.text)) &&
+    following.end - contextStart <= 720;
+  const contextEnd = continuesTransfer ? following.end : last.end;
+  if (contextEnd - contextStart > 720) return undefined;
+  const quote = passage(first.documentId, text, contextStart, contextEnd);
+  if (!TRANSFER_CONTEXT.test(quote.text)) return undefined;
+  return { quote, statement: text.slice(first.start, contextEnd) };
+}
+
+function transferPassageAnswers(source: HistoricalNoticeDocument, sentences: Passage[], start: number, end: number, retainedExcerpts: string[]) {
+  const text = source.text!;
+  const primary = transferPassage(text, sentences, start, end);
+  if (!primary) return undefined;
+  const { quote, statement } = primary;
+  const passages = [quote];
+  const answers = [answer("International transfer wording", "passage_supported",
+    "The governing notice contains this transfer wording.", passages)];
+  // Preserve a separately retained transfer clause when the full-text match
+  // points to a different section of the governing notice.
+  for (const excerpt of retainedExcerpts) {
+    const exact = locateUnique(text, excerpt);
+    if (exact < 0 || (exact < quote.end && exact + excerpt.length > quote.start)) continue;
+    const related = transferPassage(text, sentences, exact, exact + excerpt.length)?.quote;
+    if (related && (related.end <= quote.start || related.start >= quote.end)) {
+      passages.push(related);
+      break;
+    }
+  }
+  if (GENERIC_TRANSFER_SAFEGUARDS.test(statement) && !TRANSFER_MECHANISM.test(statement)) {
+    answers.push(answer("Transfer safeguards", "ambiguous_association",
+      "The cited passage refers to safeguards in general terms."));
+  }
+  return answers;
 }
 
 function newsletterFormLinksNotice(document: ReviewDocument, form: CollectionSurfaceTableRow["form"]) {

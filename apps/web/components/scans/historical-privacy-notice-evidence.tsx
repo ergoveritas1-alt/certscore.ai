@@ -41,7 +41,7 @@ function NoticeSources({ evidence }: { evidence: HistoricalPrivacyNoticeReportEv
 export function HistoricalPrivacyNoticeRowDetails({ topic, evidence }: { topic: TopicId; evidence: HistoricalPrivacyNoticeReportEvidence }) {
   if (topic === "source") return <NoticeSources evidence={evidence} />;
   const checks: readonly CheckId[] = TOPICS[topic].checks;
-  const rows = checks.flatMap(check => evidence.results[check]);
+  const rows = checks.flatMap(check => evidence.results[check] ?? []);
   const unavailable = rows.some(answer => answer.status === "artifact_unavailable");
   const hasPassages = rows.some(answer => answer.passages.some(passage => verifiedDocument(evidence, passage.documentId)));
   const refs = [...new Set(rows.flatMap(answer => answer.evidenceRefs ?? []))];
@@ -54,7 +54,7 @@ export function HistoricalPrivacyNoticeRowDetails({ topic, evidence }: { topic: 
     {topic === "recipients" ? <p>{evidence.recipientComparisonScope}</p> : null}
     {dpoAddresses.length ? <p>DPO contact in the notice <span className="font-medium">{dpoAddresses.join(", ")}</span></p> : null}
     {checks.map(check => {
-      const answers = evidence.results[check];
+      const answers = evidence.results[check] ?? [];
       const supported = answers.filter(answer => answer.status === "passage_supported").map(answer => answer.subject);
       const notes = new Map<string, string[]>();
       for (const answer of answers) {
@@ -87,8 +87,11 @@ export function historicalPrivacyNoticePassages(topic: TopicId, evidence: Histor
   return <>
     {documents.map(id => {
       const document = verifiedDocument(evidence, id)!;
+      const sourceUrl = document.finalUrl ?? document.sourceUrl;
       return <section key={id} className="space-y-3" aria-label="Verified notice source">
-        <p className="break-all text-sm font-medium text-zinc-900">{document.finalUrl ?? document.sourceUrl}</p>
+        <p className="break-all text-sm font-medium text-zinc-900">{topic === "transfers" && /^https?:\/\//i.test(sourceUrl)
+          ? <a className="text-sky-700 underline" href={sourceUrl} target="_blank" rel="noopener noreferrer">{sourceUrl}</a>
+          : sourceUrl}</p>
         <p className="break-all text-xs text-zinc-600">
           {document.retrievedAt ? <>Captured <time dateTime={document.retrievedAt}>{document.retrievedAt}</time> · </> : null}
           {document.artifact?.id ?? id}

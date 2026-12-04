@@ -28,6 +28,7 @@ export function historicalPrivacyNoticeReportEvidence(
       legitimate_interests: replay.results["DSE-015"],
       consent_withdrawal: replay.results["DSE-016"],
       complaint_right: replay.results["DSE-017"],
+      ...(replay.transferDisclosure ? { international_transfers: replay.transferDisclosure } : {}),
     },
     dpoContacts: replay.contactContext.dpo,
     serviceComparisonScope: replay.serviceComparisonScope,
@@ -50,6 +51,7 @@ export function boundMaterializedPrivacyNoticeEvidence(evidence: HistoricalPriva
   const results = { ...evidence.results };
   for (const key of Object.keys(results) as Array<keyof typeof results>) {
     const answers = results[key];
+    if (!answers) continue;
     results[key] = answers.map(answer => {
       const passages = answer.passages.filter(passage => passage.text.length <= 4000).slice(0, 8);
       if (passages.length === answer.passages.length) return answer;

@@ -47,6 +47,23 @@ function assertExact(text: string, result: ReturnType<typeof review>) {
   }
 }
 
+test("transfer evidence retains exact location and conditional safeguard wording from the governing artifact", () => {
+  const clauses = "We use IT service providers who are located in India, for example. As a result, your personal information may be transferred outside the UK. We will ensure that those service providers comply with any legal requirements that apply to the transfer of personal information outside the UK, including, where appropriate, requiring the service provider to enter into legal safeguards for transfers of data.";
+  const text = `🔎 Privacy policy. Transferring information to other countries ${clauses} Security We keep records secure.`;
+  const artifact = { id: "policy-text", sha256: createHash("sha256").update(text).digest("hex"), sizeBytes: Buffer.byteLength(text), uri: "s3://fixture/policy.txt" };
+  const options = { governingDocumentId: documentId };
+  const result = review({ ...fixtureDocument(text), artifact }, options);
+  const [supported, limited] = result.transferDisclosure ?? [];
+  assert.equal(supported?.status, "passage_supported");
+  assert.equal(limited?.status, "ambiguous_association");
+  const passage = supported?.passages[0];
+  assert.ok(passage?.text.endsWith(clauses));
+  assert.equal(passage?.end, text.indexOf(clauses) + clauses.length);
+  assert.equal(passage?.text, text.slice(passage?.start, passage?.end));
+  assert.equal(review({ ...fixtureDocument(null), artifact }, options).transferDisclosure?.[0]?.status, "artifact_unavailable");
+  assert.equal(review({ ...fixtureDocument(text), artifact }).transferDisclosure, undefined);
+});
+
 test("separate activities keep their own purposes, bases, periods and conditional context", () => {
   const newsletter = "For newsletter subscriptions, we process your email to send our newsletter; the legal basis is consent and we retain email for 30 days.";
   const invoices = "For invoice processing, we process your data to provide invoices; the legal basis is a legal obligation and we retain the records for 7 years.";
