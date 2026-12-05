@@ -66,6 +66,7 @@ function RuleEvidence({ rule, review = false }: { rule: AccessibilityRuleObserva
 
 export function AccessibilityEvidence({ audit, observation }: Props) {
   const followUp = accessibilityReportFollowUp(audit);
+  const manualChecks = audit.reviewRuleCount ?? 0;
   return <details id="accessibility-evidence" className="group/accessibility border-b border-r border-zinc-200 p-5">
     <EvidenceSectionHeader title={ACCESSIBILITY_REPORT_LABEL}
       recap={accessibilityEvidenceRecap(audit, observation?.limitations)}
@@ -75,7 +76,11 @@ export function AccessibilityEvidence({ audit, observation }: Props) {
         <p><strong className="font-semibold text-slate-900">WCAG 2.2 A/AA</strong> · Automated starting-page checks</p>
         <p>{audit.engine}{audit.engineVersion ? ` ${audit.engineVersion}` : ""}{observation?.frameCoverage ? ` · ${observation.frameCoverage.engineRuleCount} rules run` : observation?.rulesEvaluated.length ? ` · ${observation.rulesEvaluated.length} rules evaluated` : ""}</p>
       </div>
-      {observation?.frameCoverage ? <p className="rounded-md bg-amber-50 px-3 py-2 text-amber-900">Main-page findings retained. Embedded-frame results could not be verified.</p> : audit.status !== "completed" ? <p className="rounded-md bg-amber-50 px-3 py-2 text-amber-900">{audit.failedRuleCount === null ? accessibilityAuditUnavailableSummary(observation?.limitations) : `Coverage is limited${audit.reviewRuleCount ? `: ${audit.reviewRuleCount} ${audit.reviewRuleCount === 1 ? "check needs" : "checks need"} manual review` : ""}.`}</p> : null}
+      {observation?.frameCoverage ? <p className="rounded-md bg-amber-50 px-3 py-2 text-amber-900">Main-page findings retained. Embedded-frame results could not be verified.</p> : audit.status !== "completed" ? <p className="rounded-md bg-amber-50 px-3 py-2 text-amber-900">{audit.failedRuleCount === null
+        ? accessibilityAuditUnavailableSummary(observation?.limitations)
+        : manualChecks > 0
+          ? `The accessibility audit ran. ${manualChecks} ${manualChecks === 1 ? "check needs" : "checks need"} manual review.`
+          : "Coverage is limited."}</p> : null}
       {audit.failedRuleCount === 0 && !observation?.frameCoverage ? <p>No failures detected in the evaluated checks.</p> : null}
       {audit.failedRuleCount !== null && audit.failedRuleCount > 0 && !observation?.violations.length ? <p>Detailed examples are unavailable.</p> : null}
     </div>
