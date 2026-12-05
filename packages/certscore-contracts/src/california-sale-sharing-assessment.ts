@@ -28,7 +28,10 @@ export type CaliforniaSaleSharingAssessment=z.infer<typeof californiaSaleSharing
 export function assessCaliforniaSaleSharingClauses(documents:CaliforniaPolicyDocument[],sourceBundleSha256:string):CaliforniaSaleSharingAssessment {
   const clauses=californiaPolicyClauses(documents);
   const personal=/\b(?:personal (?:information|data)|your (?:information|data|details)|consumer (?:information|data)|data about you)\b/i;
-  const sale=/\b(?:sell|sells|selling|sold|sale)\b/i;
+  const dataObject = `(?:(?:any|the|your|our|their|consumers?['’]?|customers?['’]?|sensitive|certain|collected|categories of)\\s+)*${personal.source}`;
+  const saleObject = `(?:sell(?:s|ing)?|sold|sales?)(?:\\s+of|(?:,?\\s+(?:(?:or|and)\\s+)?(?:share|rent|disclose)){1,3})?\\s+${dataObject}`;
+  const sale = new RegExp(`\\b${saleObject}|${personal.source}\\s+(?:(?:(?:is|are|was|were|may be|will be|has been|have been|not|never)\\s+)+sold|(?:that |which )?we (?:may )?sell)\\b`, "i");
+  const businessSale = new RegExp(`\\b(?:we|company|business)\\s+(?:may |do |will )?${saleObject}`, "i");
   const cross=/\b(?:cross[ -]context(?:ual)?|behavio(?:u)?ral|targeted)\s+(?:behavio(?:u)?ral\s+)?advertis\w*\b/i;
   const operational=/\b(?:service providers?|third.party (?:partners?|providers?)|subcontractors?)\b/i;
   const disclosure=/\b(?:shar\w*|disclos\w*|provid\w*|transfer\w*)\b/i;
@@ -39,18 +42,18 @@ export function assessCaliforniaSaleSharingClauses(documents:CaliforniaPolicyDoc
   const topicRows=CALIFORNIA_SALE_SHARING_TOPICS.map(topic=>{
     const candidates=clauses.filter(clause=>{
       const text=clause.text;
-      if(topic === "sale")return sale.test(text) && personal.test(text);
+      if(topic === "sale")return sale.test(text);
       if(topic === "cross_context_sharing")return personal.test(text) && (/\bshar\w*\b/i.test(text) && cross.test(text) || /\b(?:sell|sale).{0,50}(?:or|and) shar\w*\b/i.test(text) && /\b(?:california|ccpa|cpra)\b/i.test(text));
       if(topic === "operational_disclosures")return disclosure.test(text) && operational.test(text) && /\b(?:information|data|service)\b/i.test(text);
       return analytics.test(text);
     });
     const denied=candidates.filter(clause=>{
       if(qualifiedClause(clause))return false;
-      const verb=topic === "sale"?"(?:sell|sold|selling)":topic === "analytics"?"(?:use|deploy)":"(?:shar\\w*|disclos\\w*)";
+      const verb=topic === "sale"?saleObject:topic === "analytics"?"(?:use|deploy)":"(?:shar\\w*|disclos\\w*)";
       return new RegExp(`\\b(?:we|(?:our )?(?:company|business))\\s+(?:do not|does not|don.t|never|will not)\\s+(?:${topic === "cross_context_sharing"?"sell (?:or|and) ":""})?${verb}\\b`,"i").test(clause.text);
     });
     const described=candidates.filter(clause=> !qualifiedClause(clause) && !/\b(?:not|never|don.t|opt.out|right to|you may|you can|whether|if we)\b/i.test(clause.text) &&
-      (topic === "sale"? /\b(?:we|company|business)\s+(?:may |do |will )?(?:sell|sells)\b/i.test(clause.text) : topic === "cross_context_sharing"?
+      (topic === "sale"? businessSale.test(clause.text) : topic === "cross_context_sharing"?
         /\b(?:we|company|business)\s+(?:may |do |will )?shar\w*\b/i.test(clause.text) : true));
     const qualified=candidates.some(qualifiedClause);
     const status=!candidates.length?"not_observed":denied.length && described.length?"conflicting":qualified?"qualified":denied.length?"denied":described.length?"described":"review";

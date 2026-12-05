@@ -713,7 +713,9 @@ function CompactAcceptPathCard({ projection }: { projection: NonNullable<ShadowR
     >
       <div className="flex items-center justify-between gap-2">
         <p className="text-[10px] font-semibold uppercase leading-[10px] tracking-[0.16em] text-slate-500">After Accept</p>
-        <span className={`rounded-full border px-2 py-0.5 text-[9px] font-semibold uppercase tracking-[0.12em] ${presentation.badgeTone}`}>{projection.execution ? choicePathExecutionLabel(projection.execution) : presentation.badge}</span>
+        {projection.execution?.status !== "succeeded" ? (
+          <span className={`rounded-full border px-2 py-0.5 text-[9px] font-semibold uppercase tracking-[0.12em] ${presentation.badgeTone}`}>{projection.execution ? choicePathExecutionLabel(projection.execution) : presentation.badge}</span>
+        ) : null}
       </div>
       <p className="mt-1 text-xs font-semibold leading-4 text-slate-950">{projection.label}</p>
       {projection.note ? <p className="mt-1 text-[11px] leading-4 text-slate-600">{projection.note}</p> : null}
@@ -785,7 +787,9 @@ function ChoicePathCard({ path, report }: { path: "accept" | "reject"; report: S
         <div className="flex items-center justify-between gap-3">
           <p className="text-[0.68rem] font-semibold uppercase tracking-wide text-sky-700">{isAccept ? "Accept path" : "Reject path"}</p>
           <span className="flex shrink-0 items-center gap-2">
-            <span className={`rounded-md border px-2 py-1 text-[0.64rem] font-semibold uppercase ${toneClasses}`}>{badge}</span>
+            {projection.execution?.status !== "succeeded" ? (
+              <span className={`rounded-md border px-2 py-1 text-[0.64rem] font-semibold uppercase ${toneClasses}`}>{badge}</span>
+            ) : null}
             <DisclosureChevron className="text-zinc-400 group-open/path:rotate-180" />
           </span>
         </div>

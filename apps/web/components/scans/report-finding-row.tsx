@@ -8,7 +8,7 @@ import { VendorBrandChip } from "./vendor-brand-chip";
 import { RegulatoryChecklistCorrectionSteps, RegulatoryChecklistEvidenceDetails, hasRegulatoryChecklistCorrectionSteps } from "./regulatory-checklist-evidence-details";
 import type { ShadowEvidenceStatus, ShadowFinding } from "./report-lab/shadow-report-data";
 import { EvidenceJumpLink } from "./evidence-jump-link";
-import { findingEvidenceAnchor } from "../../lib/scans/report-evidence-navigation";
+import { findingEvidenceAnchor, MIXED_COLLECTION_EVIDENCE_ANCHOR } from "../../lib/scans/report-evidence-navigation";
 import { topFindingReaderSummary, topFindingWhyItMatters } from "../../lib/scans/top-finding-reader-summary";
 import { ENFORCEMENT_REVIEWED_AT, regulatoryReviewContext } from "../../lib/scans/regulatory-review-catalog";
 import type { ReportReviewFocus } from "@certscore/api-contracts";
@@ -148,7 +148,7 @@ export function FindingRow({ finding, dense = false, priority = false, pages, ob
     ? regulatoryFindingReferences(applicability.citationRule) : mappedReferences;
   const references = regulatoryReferences.length || !priority
     ? regulatoryReferences : accessibilityFindingReferences(finding.id, finding.evidenceJson);
-  const evidenceAnchor = findingEvidenceAnchor(finding.id, finding.evidenceJson.presentationGroup);
+  const evidenceAnchor = findingEvidenceAnchor(finding.id, finding.evidenceJson.presentationGroup, finding.title);
   const readerSummary = priority || finding.id === "gpc_response" ? topFindingReaderSummary(finding) : finding.summary;
   const why = context?.why ?? (priority ? topFindingWhyItMatters(finding) : null);
   const id = `${idPrefix}${finding.id}`;
@@ -195,6 +195,10 @@ export function FindingRow({ finding, dense = false, priority = false, pages, ob
             {finding.vendors.map((vendor, index) => <VendorBrandChip key={`${vendor}:${index}`} label={vendor} showMeta={false} />)}
           </div>
         ) : null}
+        {evidenceAnchor === MIXED_COLLECTION_EVIDENCE_ANCHOR && <nav id={MIXED_COLLECTION_EVIDENCE_ANCHOR} aria-label="Evidence by visit" className="mb-3 flex flex-wrap gap-4 text-xs">
+          <EvidenceJumpLink targetId="gpc-evidence">GPC visit evidence</EvidenceJumpLink>
+          <EvidenceJumpLink targetId="consent-review-evidence">Reject visit evidence</EvidenceJumpLink>
+        </nav>}
         <ul className="grid gap-2 text-sm text-zinc-600 sm:grid-cols-2">
           {finding.evidence.map((item, index) => (
             <li className="border-l-2 border-sky-300 pl-3 leading-6" key={`${item}:${index}`}>{formatRetainedReportTiming(item)}</li>

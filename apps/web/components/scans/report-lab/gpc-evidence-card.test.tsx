@@ -131,6 +131,7 @@ test("GPC request comparison sits directly in the GPC details before nested comp
  const html=renderToStaticMarkup(<GpcEvidenceIndexCard projection={measured} california />);
  const chartLabel = 'aria-label="Request counts by category"';
  assert.equal(html.split(chartLabel).length - 1, 1);
+ assert.match(html, /Classified requests in the first 1 s after document commit on each visit/);
  assert.match(html, /<\/figure>.*aria-label="GPC visit evidence"/);
  assert.doesNotMatch(html, /Across the GPC visit|Baseline and GPC visits|Requests in matched windows<\/th>/);
  assert.match(html,/Advertising &amp; marketing/);

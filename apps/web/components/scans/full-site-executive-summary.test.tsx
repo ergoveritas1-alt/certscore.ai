@@ -86,7 +86,7 @@ test("GPC captions never expand a zero-count tile and each zero classification i
   }
 });
 
-test("the GPC grid uses the measured advertising request count even when flagged items are available", () => {
+test("the GPC tile shows one total across both measured GPC request categories", () => {
   const tile = { id: "gpc", label: "GPC enabled", count: null, unit: "flagged items", state: "unavailable" } as const;
   const activity = { baselineRequests: 24, gpcRequests: 18, baselineServices: 1, gpcServices: 1 };
   const analytics = { baselineRequests: 1, gpcRequests: 1, baselineServices: 1, gpcServices: 1 };
@@ -98,13 +98,19 @@ test("the GPC grid uses the measured advertising request count even when flagged
   for (const itemInventory of [{}, { state: "partial" as const, count: 13, breakdown: { nonEssential: 2, review: 11 } }]) {
     const html = renderToStaticMarkup(<ConsentTrackingSummary tiles={[{ ...observed, ...itemInventory }]} />);
     assert.match(html, /<button id="[^"]+-gpc"[^>]*aria-expanded="false"/);
-    assert.match(html, /title="18"[^>]*>18<\/span><\/span><\/button>/);
-    assert.doesNotMatch(html, /Advertising &amp; marketing requests|≥|title="2 non-essential"|title="11 review"|>13<|>NA</);
+    assert.match(html, /title="19"[^>]*>19<\/span><\/span><\/button>/);
+    assert.doesNotMatch(html, /Analytics &amp; session replay requests?/);
+    assert.doesNotMatch(html, /≥|title="2 non-essential"|title="11 review"|>13<|>NA</);
   }
-  const zero = renderToStaticMarkup(<ConsentTrackingSummary tiles={[{
-    ...observed, gpcWindow: { ...observed.gpcWindow, activity: { advertisingMarketing: { ...activity, gpcRequests: 0 }, analyticsReplay: analytics } },
-  }]} />);
-  assert.match(zero, /title="0"[^>]*>0<\/span><\/span><\/button>/);
+  for (const analyticsRequests of [0, 2]) {
+    const html = renderToStaticMarkup(<ConsentTrackingSummary tiles={[{
+      ...observed, gpcWindow: { ...observed.gpcWindow, activity: {
+        advertisingMarketing: { ...activity, gpcRequests: 0 },
+        analyticsReplay: { ...analytics, gpcRequests: analyticsRequests },
+      } },
+    }]} />);
+    assert.ok(html.includes(`title="${analyticsRequests}">${analyticsRequests}</span></span></button>`));
+  }
   assert.doesNotMatch(renderToStaticMarkup(<ConsentTrackingSummary tiles={[tile]} />), /GPC enabled/);
 });
 

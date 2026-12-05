@@ -17,6 +17,49 @@ test("repeated receipt writes share current readback without weakening freshness
   assert.equal(await verifiedCanonicalStateWrite({context: ambiguous, scope, actionAt: 20, registeredKeys: ["consent"]}), undefined);
 });
 
+test("AbeBooks confirmation binds the two observed choices to a fresh, exact cookie write", async () => {
+  const document = "https://www.abebooks.co.uk/";
+  const valueFor = (choice: string) => encodeURIComponent(JSON.stringify(choice));
+  const fixture = (value: string) => {
+    const cookie = {name: "abeconsent", domain: ".abebooks.co.uk", path: "/", secure: true, httpOnly: false, value};
+    const write: ActionStateWrite = {name: cookie.name, documentUrl: document, storageType: "cookie", value,
+      cookieAssignment: `abeconsent=${value}; Domain=.abebooks.co.uk; Path=/; Secure`, observedAtEpochMs: 21, sequence: 2};
+    const writes = [write];
+    const cookies = [cookie];
+    const scope = {url: () => document, mainFrame: () => ({}), evaluate: async () => writes};
+    return {cookie, cookies, write, writes, scope, read: () => verifiedCanonicalStateWrite({
+      context: {cookies: async () => cookies} as unknown as BrowserContext,
+      scope: scope as unknown as Page, actionAt: 20, afterSequence: 1,
+    })};
+  };
+  for (const [value, expected] of [["1:1,2:1,3:1,4:1", "granted"], ["1:1,2:0,3:0,4:0", "denied"]]) {
+    const state = await fixture(valueFor(value!)).read();
+    assert.equal(state?.decision, expected);
+    assert.equal(state?.observedAtEpochMs, 21);
+  }
+  for (const value of ["1:1,2:1,3:0,4:0", "1:0,2:0,3:0,4:0", "1:1,2:0,2:0,4:0", "1:1,2:0,3:0", "1:1,2:0,3:0,4:0,5:0"]) {
+    assert.equal(await fixture(valueFor(value)).read(), undefined, value);
+  }
+  const denied = valueFor("1:1,2:0,3:0,4:0");
+  for (const [name, mutate] of Object.entries({
+    otherSite: f => { f.scope.url = () => "https://example.test/"; },
+    differentPath: f => { f.scope.url = () => document + "cookie-preferences/"; },
+    differentDocument: f => { f.write.documentUrl = "https://example.test/"; },
+    preClickWrite: f => { f.write.observedAtEpochMs = 19; },
+    staleSequence: f => { f.write.sequence = 1; },
+    wrongStorage: f => { f.write.storageType = "local_storage"; },
+    wrongCookieScope: f => { f.cookie.path = "/other"; },
+    wrongAssignmentPath: f => { f.write.cookieAssignment = f.write.cookieAssignment!.replace("Path=/;", "Path=/other;"); },
+    mismatchedValue: f => { f.cookie.value = valueFor("1:1,2:1,3:1,4:1"); },
+    duplicate: f => { f.cookies.push({...f.cookie}); },
+    laterInvalidWrite: f => { f.writes.push({...f.write, value: "unknown", sequence: 3}); },
+  } satisfies Record<string, (f: ReturnType<typeof fixture>) => void>)) {
+    const f = fixture(denied);
+    mutate(f);
+    assert.equal(await f.read(), undefined, name);
+  }
+});
+
 test("a registration anchor binds the exact value, storage type, and fresh write", () => {
   const writes: ActionStateWrite[] = [
     { storageType: "cookie", name: "consent", value: "denied", observedAtEpochMs: 9, sequence: 1 },

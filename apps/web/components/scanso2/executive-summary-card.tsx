@@ -2290,9 +2290,11 @@ export function CompactRejectPathCard(input: {
         <p className="text-[10px] font-semibold uppercase leading-[10px] tracking-[0.16em] text-slate-500">
           After Reject
         </p>
-        <span className={`rounded-full border px-2 py-0.5 text-[9px] font-semibold uppercase tracking-[0.12em] ${presentation.badgeTone}`}>
-          {input.projection.execution ? choicePathExecutionLabel(input.projection.execution) : input.projection.state === "incomplete" ? afterClickCoverageLabel(input.projection.afterClickCoverage) : presentation.badge}
-        </span>
+        {input.projection.execution?.status !== "succeeded" ? (
+          <span className={`rounded-full border px-2 py-0.5 text-[9px] font-semibold uppercase tracking-[0.12em] ${presentation.badgeTone}`}>
+            {input.projection.execution ? choicePathExecutionLabel(input.projection.execution) : input.projection.state === "incomplete" ? afterClickCoverageLabel(input.projection.afterClickCoverage) : presentation.badge}
+          </span>
+        ) : null}
       </div>
       <p className="mt-1 text-xs font-semibold leading-4 text-slate-950">{input.projection.label}</p>
       {input.projection.note ? (

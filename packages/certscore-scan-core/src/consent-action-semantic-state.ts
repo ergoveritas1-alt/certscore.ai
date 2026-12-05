@@ -10,6 +10,7 @@ import { decodeCanonicalConsentDecision, type ConsentStateDecision, type OneTrus
 import { createHash } from "node:crypto";
 import type { BrowserContext, Frame, Page } from "playwright";
 import { matchesCanonicalCmpCookieName } from "./cmp-cookie-name.js";
+import { captureExactCookieWrite } from "./exact-cookie-write-capture.js";
 import { oneTrustCookieIdentityHash, verifyOneTrustCookieDecision, type OneTrustBaseline } from "./onetrust-consent-state.js";
 
 declare const cmplz_categories: unknown;
@@ -35,6 +36,29 @@ export type SemanticState = {
   observedAtEpochMs?: number;
   decision: Exclude<ConsentStateDecision, "unknown">;
 };
+
+const ABEBOOKS_DOCUMENT = "https://www.abebooks.co.uk/";
+const ABEBOOKS_RECEIPT = "abeconsent";
+
+function verifyAbeBooksReceipt(
+  write: ActionStateWrite, cookies: Awaited<ReturnType<BrowserContext["cookies"]>>,
+): SemanticState | undefined {
+  const [cookie, duplicate] = cookies.filter(row => row.name === ABEBOOKS_RECEIPT);
+  if (!cookie || duplicate || cookie.domain !== ".abebooks.co.uk" || cookie.path !== "/" ||
+      !cookie.secure || cookie.httpOnly || cookie.partitionKey ||
+      write.value !== cookie.value || cookie.value.length > 96 || !write.cookieAssignment) return;
+  const exact = captureExactCookieWrite({assignment: write.cookieAssignment, url: ABEBOOKS_DOCUMENT,
+    observedAtMs: Math.round(write.observedAtEpochMs), source: "main_document_setter"});
+  const stateHash = sha256(cookie.value);
+  if (exact?.identityHash !== sha256(JSON.stringify(["cookie_name_domain_path_partition", "abebooks.co.uk", "/", "", ABEBOOKS_RECEIPT])) ||
+      exact.valueHash !== stateHash) return;
+  let decoded: string;
+  try { decoded = decodeURIComponent(cookie.value); } catch { return; }
+  // Only the complete homepage choices observed in fresh Accept and Decline sessions.
+  const decision = decoded === '"1:1,2:1,3:1,4:1"' ? "granted"
+    : decoded === '"1:1,2:0,3:0,4:0"' ? "denied" : undefined;
+  if (decision) return {key: ABEBOOKS_RECEIPT, stateHash, decision, observedAtEpochMs: write.observedAtEpochMs};
+}
 
 export async function readActionStateWrites(scope: Page | Frame): Promise<ActionStateWrite[]> {
   return (await readActionStateSnapshot(scope)).writes;
@@ -265,6 +289,19 @@ export async function verifiedCanonicalStateWrite(input: {
   // still needs exact value equality, a fresh timestamp and semantic decoding.
   let cookieRead: ReturnType<BrowserContext["cookies"]> | undefined;
   const storageReads = new Map<string, Promise<string | undefined>>();
+  const recentWrites = writes.slice(-96);
+  if ("mainFrame" in input.scope && input.scope.url() === ABEBOOKS_DOCUMENT) {
+    const write = recentWrites.filter(row => row.name === ABEBOOKS_RECEIPT && row.storageType === "cookie").at(-1);
+    if (write?.documentUrl === ABEBOOKS_DOCUMENT && write.value) {
+      cookieRead = input.context.cookies(ABEBOOKS_DOCUMENT);
+      const cookies = await cookieRead;
+      retainReceiptCookies(receiptCaptureToken(input.scope), cookies, ABEBOOKS_RECEIPT);
+      if (input.scope.url() === ABEBOOKS_DOCUMENT) {
+        const state = verifyAbeBooksReceipt(write, cookies);
+        if (state) states.push(state);
+      }
+    }
+  }
   const klaro = input.klaroBaseline;
   const local = klaro?.localStorage;
   const save = "klaroLocalSave" in snapshot ? snapshot.klaroLocalSave : undefined;
@@ -307,9 +344,9 @@ export async function verifiedCanonicalStateWrite(input: {
       if (state) states.push(state);
     }
   }
-  for (const write of writes.slice(-96)) {
+  for (const write of recentWrites) {
     // Split receipts were considered together above; metadata is not a decision.
-    if (write.name.startsWith("cmplz_") || write.name === "klaro") continue;
+    if (write.name.startsWith("cmplz_") || write.name === "klaro" || write.name === ABEBOOKS_RECEIPT) continue;
     const registered = input.registeredKeys?.includes(write.name) === true;
     // Unknown unrelated writes are not consent receipt failures. Inspect only
     // registered keys or canonical consent identities for diagnostic purposes.
@@ -358,6 +395,7 @@ export async function verifiedCanonicalStateWrite(input: {
       return values;
     }).catch(() => []);
     for (const state of current) {
+      if (state.key === ABEBOOKS_RECEIPT) continue;
       const decision = decodeCanonicalConsentDecision(state.key, state.value, input.registeredKeys?.includes(state.key) === true);
       const stateHash = sha256(state.value);
       if (decision !== "unknown" && input.baselineStateHashes[`${state.type}\n${state.key}`] !== stateHash) {

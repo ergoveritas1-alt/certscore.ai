@@ -17,7 +17,7 @@ import { buildSitePriorityReview } from "../../lib/scans/full-site-priority-revi
 import { REGULATORY_PREVIEW_FINDINGS } from "../../app/dev-fixtures/regulatory-review/preview-data";
 import { FullSiteExecutiveSummary } from "./full-site-executive-summary";
 import { SitePriorityReview } from "./site-priority-review";
-import { CaliforniaCoverageDetails } from "./regulatory-review-focus";
+import { CaliforniaCoverageDetails, CaliforniaCoverageSummary } from "./regulatory-review-focus";
 
 type Family = typeof CALIFORNIA_REVIEW_FAMILIES[number];
 type Version = 1 | 2 | 3 | 4;
@@ -120,7 +120,9 @@ for (const scenario of cases) test(`completed report headings: ${scenario.name}`
     assert.ok(details.includes(scenario.detailLabel));
     assert.ok(details.includes(scenario.reason!));
     assert.match(details, /Categories of personal information include contact details/);
-    assert.equal((details.match(/<dt /g) ?? []).length, 6);
+    assert.equal((details.match(/group\/evidence-finding scroll-mt-6/g) ?? []).length, 6);
+    assert.match(details, /aria-label="Review captured privacy policy for Privacy notice"/);
+    assert.doesNotMatch(details, /aria-label="Review captured privacy policy for Privacy request methods"/);
   }
   assert.deepEqual(scenario.coverage, before, "Rendering must not repair or promote coverage or retained evidence.");
 });
@@ -192,4 +194,15 @@ test("completed EU reports retain incomplete consent proof in the canonical deta
   assert.doesNotMatch(executive, /assessment\s+(?:is\s+)?incomplete/i);
   assert.deepEqual(assessment, before);
   assert.equal(reject.evidenceState, "not_testable", "Executive rendering cannot turn unknown proof into a pass.");
+});
+
+test("California snapshot counts all six families by assessment state", () => {
+  const base = coverageFixture(4);
+  const coverage = californiaCoverageSchema.parse({ ...base, families: base.families.map((row, i) => ({
+    ...row, status: i ? "review" : "observed",
+    assessmentState: i === 0 ? "completed" : i < 4 ? "partial" : "limited",
+    followUp: i === 0 ? "none" : i < 4 ? "interpretation" : "capture",
+  })) });
+  const html = renderToStaticMarkup(<CaliforniaCoverageSummary coverage={coverage} />);
+  assert.match(html.split("</summary>")[0]!, /1 fully assessed · 3 partial · 2 limited/);
 });

@@ -17,7 +17,7 @@ const format = (count: number) => count.toLocaleString("en-US");
 const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
 const compactMobile = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 0 });
 const statusLabel = { recorded: "Recorded", partial: "Partial", not_tested: "Not tested", unavailable: "NA" } as const;
-const tileDescription = "Flagged-item totals count distinct non-essential resources and resources needing review. Repeated requests to the same endpoint count once per known method. Cookies count when observed stored or sent. When measured, the GPC tile counts individual advertising and marketing requests from the matched visit window. NA means the count is unavailable.";
+const tileDescription = "Flagged-item totals count distinct non-essential resources and resources needing review. Repeated requests to the same endpoint count once per known method. Cookies count when observed stored or sent. The GPC total adds the advertising and marketing request count to the analytics and session replay request count during the matched GPC window. Expand it to compare each category with baseline. NA means the count is unavailable.";
 
 function ClassificationSignal({ count, review = false }: { count: number; review?: boolean }) {
   const label = review ? "review" : "non-essential";
@@ -134,8 +134,10 @@ export function ConsentTrackingSummary({ tiles: initialTiles, requestDetails, cr
       {tiles.map(tile => {
         const open = active?.id === tile.id;
         const expandable = canOpen(tile);
-        const matchedGpcRequests = !crawl && tile.id === "gpc" ? tile.gpcWindow?.activity.advertisingMarketing.gpcRequests : undefined;
-        const count = matchedGpcRequests ?? tile.count;
+        const gpcWindow = !crawl && tile.id === "gpc" ? tile.gpcWindow : undefined;
+        const count = gpcWindow
+          ? gpcWindow.activity.advertisingMarketing.gpcRequests + gpcWindow.activity.analyticsReplay.gpcRequests
+          : tile.count;
         const counts = tile.count !== null && tile.count > 0 ? tile.breakdown : undefined;
         const partialBaseline = showsPartialInventory(tile);
         const retainedNonEssential = partialBaseline ? tile.metrics?.flatMap(metric => {
@@ -159,7 +161,7 @@ export function ConsentTrackingSummary({ tiles: initialTiles, requestDetails, cr
               </span>
             )}
           </span>
-          {matchedGpcRequests === undefined && <span className="mt-0.5 block min-h-4 text-[10px] leading-4 text-slate-600">
+          {!gpcWindow && <span className="mt-0.5 block min-h-4 text-[10px] leading-4 text-slate-600">
             {partialBaseline ? retainedNonEssential && `Non-essential · ${retainedNonEssential}` : counts ? <span className="flex flex-wrap items-center gap-x-1.5 whitespace-nowrap text-[9px] tabular-nums xl:gap-x-2 xl:text-[10px]">
               {counts.nonEssential > 0 ? <ClassificationSignal count={counts.nonEssential} /> : null}
               {counts.review !== undefined && counts.review > 0 ? <ClassificationSignal count={counts.review} review /> : null}

@@ -665,10 +665,11 @@ export async function stopCrawlsWithoutDispatchQueues(queueUrls: Record<string, 
 
 export function startFullSiteScheduler(options: {
   enabled: boolean;
+  localOnly?: boolean;
   queueUrls: Record<string, string | undefined>;
 }) {
-  if (!options.enabled) return;
-  startFullSiteCompletionEmails();
+  if (!options.enabled || (options.localOnly && !localInventoryEnabled())) return;
+  if (!options.localOnly) startFullSiteCompletionEmails();
   let running = false,
     nextIdleCheck = 0;
   const tick = async () => {

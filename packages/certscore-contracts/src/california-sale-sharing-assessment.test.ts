@@ -29,3 +29,26 @@ test("sale/sharing schemas reject forged claim basis, duplicate topics and missi
   assert.equal(californiaSaleSharingAssessmentSchema.safeParse({...result,topics:result.topics.map(()=>result.topics[0])}).success,false);
   assert.equal(californiaSaleSharingAssessmentSchema.safeParse({...result,topics:result.topics.map(row=>({...row,passages:[]}))}).success,false);
 });
+
+test("selling products to children supplies no evidence of a personal-data sale", () => {
+  const commerce = "Caltech websites are not directed to children under 13 years of age, do not sell products or services intended for purchase by children, and do not knowingly collect or store any personal information, even in aggregate, from children under the age of 13.";
+  const result = assess(commerce);
+  assert.equal(result.topics[0]!.status, "not_observed");
+  assert.deepEqual(result.topics[0]!.passages, []);
+  assert.equal(result.choiceBasis, "unresolved");
+  assert.equal(assess(commerce + " We may sell your personal information.").topics[0]!.status, "described");
+  assert.equal(assess("We do not sell or share personal information.").topics[0]!.status, "denied");
+  assert.equal(assess("Your personal information may be sold.").topics[0]!.status, "review");
+});
+
+test("analytics excerpts preserve URL punctuation and the original UTF-16 locator", () => {
+  const intro = "🔎 Privacy. ";
+  for (const url of ["http://tools.google.com/dlpage/gaoptout", "https://tools.example.test/ga.js?opt=out"]) {
+    const sentence = "To opt out of Google Analytics, visit " + url + ".";
+    const text = intro + sentence + " Contact us for details.";
+    const passage = assess(text).topics[3]!.passages[0]!;
+    assert.equal(passage.excerpt, sentence);
+    assert.equal(passage.start, intro.length);
+    assert.equal(text.slice(passage.start, passage.end), sentence);
+  }
+});

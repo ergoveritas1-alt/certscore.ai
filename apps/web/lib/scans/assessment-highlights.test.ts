@@ -5,6 +5,28 @@ import { ASSESSMENT_HIGHLIGHTS_MAX_LENGTH, buildAssessmentHighlights, buildAsses
 const page = { kind: "page" } as const;
 const privacy = Object.freeze({ id: "regulatory_gap__gdpr_eprivacy__privacy_notice_availability", title: "Privacy policy not found", status: "Potential gap", summary: "Completed discovery did not identify a privacy policy within the scanned scope.", correctionSteps: ["Publish a privacy policy explaining the site's personal-data practices."] });
 
+test("collapsed Caltech highlights include qualified GPC activity alongside accessibility", () => {
+  const accessibility = {
+    id: "accessibility_priority_group", title: "Semantic labeling accessibility issue and Links rely on color",
+    summary: "Automated accessibility checks found failures on 1 tested page (4 element failures). Input controls lacked accessible names; ARIA elements were missing required child roles. Links were not distinguishable from surrounding text without relying on color on 1 tested page (1 element failure). Automated checks: link-in-text-block.",
+    correctionSteps: ["Correct the flagged accessible names and control semantics and add a persistent non-color cue, such as an underline, to the flagged links; then retest."],
+  };
+  const gpc = {
+    id: "california_collection_review", title: "Non-essential activity under GPC", status: "Partial concern",
+    summary: "Google LLC (analytics): 2 retained cookie snapshot observations and 1 request under GPC; Cloudflare, Inc. (analytics): 1 retained request, first at +923 ms from GPC visit start. The sale/sharing purpose of this activity remains unresolved. Review recipient purposes, effective settings, processing arrangements and privacy-choice enforcement. A cookie Reject click does not establish a California sale/sharing opt-out. These observations do not establish a legal violation.",
+  };
+  const copy = buildAssessmentHighlightsPresentation([gpc, accessibility], page);
+  assert.ok(copy.text.length <= ASSESSMENT_HIGHLIGHTS_MAX_LENGTH);
+  assert.ok(copy.text.includes(accessibility.title));
+  assert.ok(copy.links.some(link => link.label.includes(gpc.title) && link.targetId === "gpc-evidence"));
+  assert.match(copy.text, /2 cookie snapshot observations and 1 request under GPC/);
+  assert.match(copy.text, /Cloudflare, Inc\. \(analytics\): 1 request under GPC/);
+  assert.match(copy.text, /Sale\/sharing purpose remains unresolved/);
+  const restricted = { ...gpc, summary: gpc.summary.replace("under GPC;", "under GPC, non-personalized ads declared;") };
+  const expanded = buildAssessmentHighlightsPresentation([restricted], page);
+  assert.match(expanded.text, /non-personalized ads declared/);
+});
+
 test("supported missing-policy gaps stay visible and retain their existing highlight priority", () => {
   const findings = Object.freeze([Object.freeze({ id: "other", title: "Other issue" }), privacy]);
   const copy = buildAssessmentHighlights(findings, page);

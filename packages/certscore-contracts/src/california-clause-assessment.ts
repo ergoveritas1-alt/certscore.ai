@@ -103,10 +103,18 @@ export const californiaCollectionNoticeV5Schema=z.object({
 export type CaliforniaCollectionNoticeV5=z.infer<typeof californiaCollectionNoticeV5Schema>;
 
 export function californiaPolicyClauses(documents:CaliforniaPolicyDocument[]) {
-  return documents.flatMap(document=>Array.from(document.text.matchAll(/[^.!?]+(?:[.!?]|$)/g),match=>{
-    const raw=match[0],trimmed=raw.trim(),start=match.index!+raw.indexOf(trimmed);
-    return {document,text:trimmed,start};
-  }).filter(clause=>clause.text.length>0));
+  return documents.flatMap(document => {
+    // Mask URL-internal sentence delimiters without moving UTF-16 source offsets.
+    const boundaries = document.text.replace(/\b(?:https?:\/\/|www\.)[^\s<>"“”]+/gi, url => {
+      const body = url.replace(/[.!?,;:)'’\]}]+$/, "");
+      return body.replace(/[.!?]/g, "_") + url.slice(body.length);
+    });
+    return Array.from(boundaries.matchAll(/[^.!?]+(?:[.!?]|$)/g), match => {
+      const raw = document.text.slice(match.index, match.index + match[0].length);
+      const text = raw.trim();
+      return { document, text, start: match.index + raw.indexOf(text) };
+    }).filter(clause => clause.text.length > 0);
+  });
 }
 export function retainedCaliforniaPassage(clause:ReturnType<typeof californiaPolicyClauses>[number],anchor?:RegExp):CaliforniaPassage {
   const rawOffset=Math.max(0,(anchor?.exec(clause.text)?.index ?? 0)-80);

@@ -106,6 +106,8 @@ const workerEnvSchema = z.object({
     emptyStringToUndefined,
     z.enum(["local", "production"]).default("local")
   ),
+  CERTSCORE_V2_DAG_LAMBDA_SIMULATED: z.preprocess(emptyStringToUndefined, z.enum(["true", "false"]).optional())
+    .transform((value) => value === "true"),
   CERTSCORE_V2_DAG_LAMBDA_RESULT_POLL_ENABLED: z.preprocess(emptyStringToUndefined, z.enum(["0", "1"]).optional())
     .transform((value) => value !== "0"),
   CERTSCORE_V2_DAG_LAMBDA_RESULT_POLL_SECONDS: z.preprocess(

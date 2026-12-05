@@ -1,6 +1,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {extractExportRow,exportedState} from './audit-progress-export';
 import {progressEngine} from './audit-progress-engine';
+import {assertPriorMetricContinuity} from './audit-progress-continuity';
 import {makeContracts,publicSource,namespaceSealed,monthMetricRegistry,PUBLIC_SOURCE_PAIRS} from './audit-progress-contracts';
 import {METRICS,mergeVerifiedProgress} from './audit-progress';
 import {QUANTITIES,evidenceMetricRegistry,retainedEvidenceMetricRegistry} from './audit-progress-evidence';
@@ -70,6 +71,32 @@ test('explicit nonrequired accessibility is excluded from states and quantities,
 test('every state, quantity and finding has a contract; unreviewed schemas fail closed',()=>{
  const metrics=[...METRICS,...evidenceMetricRegistry([row()])],c=makeContracts(metrics,QUANTITIES);assert.equal(c.metrics.length,metrics.length);assert.equal(c.quantities.length,40);for(const m of [...c.metrics,...c.quantities])for(const k of ['meaning','eligiblePopulation','numerator','denominator','source','field','stateMapping','supportedVersions','comparison'])assert.ok(k in m);
  assert.match(publicSource({}),/historical_unversioned/);assert.throws(()=>publicSource({meta:{projectionVersion:'pulse-public-v99'}}),/Unreviewed/);
+});
+
+test('continuity permits the four retired states to age out and protects other metrics', () => {
+  const previous = {
+    metrics: [
+      { id: 'checklist.consent_browsing_as_consent' },
+      { id: 'verdict.consent_browsing_as_consent' },
+      { id: 'sealed.checklist.consent_browsing_as_consent' },
+      { id: 'sealed.verdict.consent_browsing_as_consent' },
+      { id: 'checklist.reject_all_path_availability' },
+    ],
+    quantities: [{ id: 'accessibility.failed_rules' }],
+  };
+  const current = {
+    metrics: [{ id: 'sealed.checklist.reject_all_path_availability' }],
+    quantities: previous.quantities,
+  };
+  assert.doesNotThrow(() => assertPriorMetricContinuity(previous, current));
+  assert.throws(
+    () => assertPriorMetricContinuity(previous, { ...current, metrics: [] }),
+    /Prior metric lost: checklist\.reject_all_path_availability/,
+  );
+  assert.throws(
+    () => assertPriorMetricContinuity(previous, { ...current, quantities: [] }),
+    /Prior quantity lost: accessibility\.failed_rules/,
+  );
 });
 test('CSV uses the same per-source denominators, state deltas and null values as charts',()=>{
  const d=aggregate([row()]);const csv=progressEngine().stateCsv(d,[metric]);assert.match(csv,/source,state,count,denominator,percent,deltaPp/);assert.ok(csv.includes('"not_observed","1","1","100",""'));

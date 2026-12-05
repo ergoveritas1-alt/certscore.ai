@@ -130,3 +130,15 @@ test("technical references require a supported mapping in the selected mode or a
 });
 
 type SiteFinding = (typeof REGULATORY_PREVIEW_FINDINGS)[number];
+
+test("California collection evidence links identify the visits behind the finding", () => {
+  const id = "california_collection_review";
+  assert.equal(findingEvidenceAnchor(id), "evidence");
+  assert.equal(findingEvidenceAnchor(id, undefined, "Non-essential activity after Reject click"), "consent-review-evidence");
+  const html = renderToStaticMarkup(<FindingRow priority finding={{
+    ...REGULATORY_PREVIEW_FINDINGS[0]!, id, rank: 1, focus: "CCPA/CPRA", vendors: [], title: "Non-essential activity after Reject click and under GPC",
+  }} />);
+  assert.match(html, /id="collection-review-visit-evidence"/);
+  assert.match(html, /href="#gpc-evidence"/);
+  assert.match(html, /href="#consent-review-evidence"/);
+});
