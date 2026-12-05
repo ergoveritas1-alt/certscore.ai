@@ -77,7 +77,7 @@ RUN --mount=type=cache,id=wc01-validation-worker-pnpm-store,target=/pnpm/store \
 COPY apps/web ./apps/web
 COPY apps/validation-worker ./apps/validation-worker
 RUN rm -rf ./apps/validation-worker/dist
-RUN pnpm --filter @website-signal-risk-scanner/validation-worker build
+RUN NODE_OPTIONS=--max-old-space-size=4096 pnpm --filter @website-signal-risk-scanner/validation-worker build
 
 FROM build AS validation-worker-prod-deps
 
