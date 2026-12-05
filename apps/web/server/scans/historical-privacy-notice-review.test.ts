@@ -51,7 +51,7 @@ function reviewedGoverningSection(text: string, excerpt: string): HistoricalNoti
   const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
   const document = fixtureDocument(text);
   return { ...document, surface: { ...document.surface, retainedPolicySections: [{
-    sourceUrl: URL, heading: "Policy section", textExcerpt: excerpt,
+    sourceUrl: URL, heading: "Policy section", textExcerpt: excerpt, quality: "strong",
     extractionMethod: "visible_text_heading", extractionState: "complete", evidenceTextSha256: sha256(excerpt),
   }] }, artifact: { id: "policy-text", sha256: sha256(text), sizeBytes: Buffer.byteLength(text), uri: "s3://fixture/policy.txt" } };
 }
