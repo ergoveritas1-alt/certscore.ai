@@ -4,6 +4,7 @@ import { postAcceptReportProjectionSchema } from "@certscore/contracts";
 import { projectScanFormsSummary } from "../../lib/api-v2/scan-report-summary";
 import { buildTimelineReportModel } from "../../components/scans/report-lab/timeline-report-model";
 import { projectReportFormInventory } from "../../lib/scans/report-form-inventory";
+import { withFormDestinationEvidence } from "../../lib/scans/form-destination-evidence";
 import { reportFormsScanFixture } from "./report-forms.fixture";
 import { buildCanonicalReportExport } from "./report-export";
 import { canonicalReportDocumentContent, renderCanonicalReportPdf } from "./report-export-pdf";
@@ -94,4 +95,25 @@ test("historical exports without the combined inventory keep initial coverage an
   const inventory = reportFormInventory(report);
   assert.equal(inventory.totalForms, 0); assert.equal(inventory.afterAcceptForms, null);
   assert.match(canonicalReportDocumentContent(report).lines.map(line => line.text).join("\n"), /after Accept: unavailable in this export/);
+});
+
+test("configured destination attribution follows the native form observation only", () => {
+  const [base] = projectReportFormInventory(reportFormsScanFixture()).rows;
+  const form = { ...base!.form, actionHostname: "forms-eu1.hsforms.com",
+    evidenceRefs: [{ refId: "retained_form", eventType: "main_document_dom_form" }] };
+  const external = withFormDestinationEvidence({ ...base!, form });
+  assert.deepEqual(external.destinationEvidence, {
+    method: "post", hostname: "forms-eu1.hsforms.com", relationship: "third_party",
+    source: { kind: "html_form_action", documentUrl: form.pageUrl, evidenceRef: "retained_form" },
+    provider: { name: "HubSpot", basis: "canonical_destination_hostname", registryReference: "hubspot_forms_embed_runtime:canonical_entity_owner" },
+    submission: "not_established_by_inventory",
+  });
+  const sameSite = withFormDestinationEvidence({ ...base!, form: { ...form, actionHostname: "example.test", actionRelationship: "self" } });
+  assert.equal(sameSite.destinationEvidence?.hostname, "example.test");
+  assert.equal(sameSite.destinationEvidence?.provider, null);
+  const unknown = withFormDestinationEvidence({ ...base!, form: { ...form, actionHostname: undefined, actionRelationship: "unknown" } });
+  assert.equal(unknown.destinationEvidence?.hostname, null);
+  assert.equal(unknown.destinationEvidence?.provider, null);
+  const embed = withFormDestinationEvidence({ ...base!, form: { ...form, structure: "role_form", evidenceRefs: [{ refId: "frame_only", eventType: "iframe_src" }] } });
+  assert.equal(embed.destinationEvidence, undefined);
 });

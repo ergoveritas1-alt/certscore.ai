@@ -2,6 +2,7 @@ import { projectConsentControlReport } from "./consent-control-report";
 import { postAcceptReportProjectionSchema, reconcilePostAcceptFormInventory } from '@certscore/contracts';
 import { isAfterActionReportEligible, retainedConsentAssessment } from './after-action-report-eligibility';
 import type { CollectionSurfaceTableRow } from './collection-surface-table-row';
+import { withFormDestinationEvidence } from "./form-destination-evidence";
 
 /** Inventory evidence only: never contributes findings, control states or scoring. */
 export function projectPostAcceptForms(value: unknown): { rows: CollectionSurfaceTableRow[]; limited: boolean } {
@@ -9,8 +10,9 @@ export function projectPostAcceptForms(value: unknown): { rows: CollectionSurfac
   if (!value || typeof value !== 'object' || !isAfterActionReportEligible(retainedConsentAssessment(value), 'accept')) return empty;
   const root = value as Record<string, unknown>;
   const runtime = (root.runtimeArtifacts ?? root) as Record<string, unknown>;
-  return projectVerifiedPostAcceptForms(runtime.postAcceptEvidenceProjection ?? runtime.post_accept_evidence_projection,
+  const projected = projectVerifiedPostAcceptForms(runtime.postAcceptEvidenceProjection ?? runtime.post_accept_evidence_projection,
     projectConsentControlReport(retainedConsentAssessment(value))?.scanId);
+  return { ...projected, rows: projected.rows.map(withFormDestinationEvidence) };
 }
 
 export function projectVerifiedPostAcceptForms(projection: unknown, scanId?: string): { rows: CollectionSurfaceTableRow[]; limited: boolean } {

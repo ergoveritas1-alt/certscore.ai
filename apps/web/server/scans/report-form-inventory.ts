@@ -1,12 +1,15 @@
 import type { CanonicalReportExport } from "./report-export";
 import type { CollectionSurfaceTableRow } from "../../lib/scans/collection-surface-table-row";
+import { withFormDestinationEvidence } from "../../lib/scans/form-destination-evidence";
 
 /** Reads only exported canonical inventory. Historical exports retain their
  * initial-page scope; missing later evidence never becomes zero later forms. */
 export function reportFormInventory(report: CanonicalReportExport) {
   const initial = report.appendix.dataCollectionSurfaces;
   const retained = initial.reportInventory;
-  const rows: CollectionSurfaceTableRow[] = retained?.rows ?? (initial.forms ?? []).map(form => ({ id: form.formRef, form, capturedAt: "", snapshot: { status: "unavailable", reason: "not_retained_in_export" } }));
+  const rows: CollectionSurfaceTableRow[] = retained?.rows ?? (initial.forms ?? []).map(form => withFormDestinationEvidence({
+    id: form.formRef, form, capturedAt: "", snapshot: { status: "unavailable", reason: "not_retained_in_export" },
+  }));
   return { rows, totalForms: retained ? rows.length : initial.summary.totalForms, totalFields: retained ? rows.reduce((total, row) => total + row.form.fields.length, 0) : initial.summary.totalFields,
     initialForms: retained ? retained.passiveObserved : ["unavailable", "insufficient_evidence", "not_testable"].includes(initial.assessmentStatus) ? null : initial.summary.totalForms,
     afterAcceptForms: retained?.summary?.afterAcceptObserved ?? null,

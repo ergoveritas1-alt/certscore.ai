@@ -2,6 +2,17 @@ import type { CollectionSurfaceAssessment } from "@certscore/contracts";
 import type { FormFieldRequirement } from "./form-review-details";
 import type { historicalFormNoticeDisclosure } from "./historical-privacy-notice-rows";
 
+type Form = CollectionSurfaceAssessment["forms"][number];
+
+export type FormDestinationEvidence = {
+  method: Form["method"];
+  hostname: string | null;
+  relationship: Form["actionRelationship"];
+  source: { kind: "html_form_action"; documentUrl: string; evidenceRef: string };
+  provider: { name: string; basis: "canonical_destination_hostname"; registryReference: string } | null;
+  submission: "not_established_by_inventory";
+};
+
 export type CollectionSurfaceTableRow = {
   id: string;
   form: CollectionSurfaceAssessment["forms"][number];
@@ -15,6 +26,7 @@ export type CollectionSurfaceTableRow = {
     exactTargetSha256: string; actionDispatchedAtMs: number; capturedAtMs: number;
   };
   snapshot: { status: "available"; url: string } | { status: "unavailable" | "withheld" | "pending"; reason?: string };
+  destinationEvidence?: FormDestinationEvidence;
 };
 
 export function isAfterAcceptForm(row: CollectionSurfaceTableRow): boolean {

@@ -79,7 +79,8 @@ test("prepared first view preserves report facts, skips supporting reads, surviv
     fixture.acceptForms = Array.from({ length: 4 }, (_, index) => ({
       id: `page:after_accept:form_${index}`,
       capturePhase: "after_accept_click",
-      form: { formRef: `form_${index}`, pageUrl: "https://example.com/crawled", fields: [{ label: "Email" }] },
+      form: { formRef: `form_${index}`, pageUrl: "https://example.com/crawled", fields: [{ label: "Email" }],
+        ...(index === 0 ? { structure: "native_form", directVsInferred: "direct", actionHostname: "forms-eu1.hsforms.com" } : {}) },
     }));
     let supporting: typeof full.collectionSurfaces | undefined;
     const withForms = await module.loadFullSiteReport(scanId, new URLSearchParams("kind=all"), false, {

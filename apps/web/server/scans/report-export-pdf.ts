@@ -3,6 +3,7 @@ import { describeRuntimeCookieDuration } from "../../lib/scans/runtime-cookie-ev
 import { FORM_REQUIREMENT_LABELS, formFieldRequirement, formNoticeAssociation, formNoticePlacement, formRequirementDetails, formRequiredInstruction, formUploadDetails } from "../../lib/scans/form-review-details";
 import { formatReportSeconds, formatScanDurationSeconds, formatRetainedReportTiming } from "../../lib/scans/report-time";
 import { reportBrandDisplayName } from "../../lib/scans/report-brand-display-name";
+import { formDestinationCopy } from "../../lib/scans/form-destination-copy";
 import {documentGpcDetails,readDocumentGpc} from './report-document-choice-details';
 import { describeGpcCmpStateComparison, describeGpcGuidance, readBoundGpcCmpStateComparison } from "@certscore/contracts";
 import { reportExecutiveSummary } from "./report-executive-summary";
@@ -610,12 +611,15 @@ function reportLines(report: CanonicalReportExport, image: PdfImage | null, appU
       kind: "itemHeading",
     });
     lines.push(...wrappedLines(
-      `Page: ${form.pageUrl} | Structure: ${titleCase(form.structure)} | Surface type: ${titleCase(form.surfaceType)} | Method: ${titleCase(form.method)}`,
+      `Page: ${form.pageUrl} | Structure: ${titleCase(form.structure)} | Surface type: ${titleCase(form.surfaceType)}${row.destinationEvidence ? "" : ` | Method: ${titleCase(form.method)}`}`,
       { indent: 10, size: 9 },
     ));
     if (row.captureLimited) lines.push(...wrappedLines("Bounded form capture; missing forms and fields remain unknown.", { size: 9 }));
+    if (row.destinationEvidence) {
+      for (const line of formDestinationCopy(row.destinationEvidence)) lines.push(...wrappedLines(line, { indent: 10, size: 9 }));
+    }
     lines.push(...wrappedLines(
-      `Action: ${titleCase(form.actionRelationship)}${form.actionHostname ? ` (${form.actionHostname})` : ""} | Fields retained: ${form.retainedFieldCount} of ${form.candidateFieldCount} | Truncated: ${yesNo(form.fieldsTruncated)} | Confidence: ${formatConfidence(form.confidence)} | Basis: ${titleCase(form.directVsInferred)}`,
+      `${row.destinationEvidence ? "" : `Action: ${titleCase(form.actionRelationship)}${form.actionHostname ? ` (${form.actionHostname})` : ""} | `}Fields retained: ${form.retainedFieldCount} of ${form.candidateFieldCount} | Truncated: ${yesNo(form.fieldsTruncated)} | Confidence: ${formatConfidence(form.confidence)} | Basis: ${titleCase(form.directVsInferred)}`,
       { indent: 10, size: 9, gapAfter: 2 },
     ));
     lines.push(...wrappedLines(`Form snapshot: ${row.snapshot.status}. Image bytes are separate from this document.`, {indent:10,size:9}));
