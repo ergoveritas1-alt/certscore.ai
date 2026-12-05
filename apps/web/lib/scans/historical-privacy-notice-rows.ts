@@ -5,7 +5,7 @@ import type { CollectionSurfaceTableRow } from "./collection-surface-table-row";
 export type CheckId = keyof HistoricalPrivacyNoticeReportEvidence["results"];
 type Answer = NonNullable<HistoricalPrivacyNoticeReportEvidence["results"][CheckId]>[number];
 type Passage = Answer["passages"][number];
-export const NOTICE_ACTIVITY_TOPIC_LABELS = { purpose: "Purpose", legal_basis: "Legal basis", retention: "Retention", recipient: "Recipient" };
+export const NOTICE_ACTIVITY_TOPIC_LABELS = { purpose: "Purpose", legal_basis: "Legal basis", retention: "Retention", recipient: "Recipient", legitimate_interest: "Stated legitimate interest" };
 const RECIPIENT_LABELS = { named: "Named recipient", category: "Recipient category", general: "General recipient disclosure" };
 
 export function historicalNoticeRecipientLabel(passage: Passage) {
@@ -243,13 +243,14 @@ export function historicalPrivacyNoticeRows(
 
 export function historicalPrivacyNoticePassageMap(topic: TopicId, evidence: HistoricalPrivacyNoticeReportEvidence) {
   const checks: readonly CheckId[] = TOPICS[topic].checks;
-  const passages = new Map<string, { passage: Passage; supported: Set<string>; related: Set<string>; withdrawal: boolean }>();
+  const passages = new Map<string, { passage: Passage; supported: Set<string>; related: Set<string>; withdrawal: boolean; statedInterest: boolean }>();
   const add = (passage: Passage, subject: string, positive: boolean, withdrawal = false) => {
     if (!verifiedDocument(evidence, passage.documentId)) return;
     const key = `${passage.documentId}:${passage.start}:${passage.end}`;
-    const entry = passages.get(key) ?? { passage, supported: new Set<string>(), related: new Set<string>(), withdrawal: false };
+    const entry = passages.get(key) ?? { passage, supported: new Set<string>(), related: new Set<string>(), withdrawal: false, statedInterest: false };
     (positive ? entry.supported : entry.related).add(subject);
     entry.withdrawal ||= positive && withdrawal;
+    entry.statedInterest ||= positive && passage.activityTopic === "legitimate_interest";
     passages.set(key, entry);
   };
   for (const check of checks) for (const answer of evidence.results[check] ?? []) for (const passage of answer.passages) {
@@ -257,6 +258,11 @@ export function historicalPrivacyNoticePassageMap(topic: TopicId, evidence: Hist
   }
   if (topic === "dpo") for (const contact of evidence.dpoContacts) {
     add(contact.passage, "DPO contact in the notice", true);
+  }
+  if (topic === "legalBasis") for (const entry of passages.values()) {
+    if (entry.passage.activityTopic === "legal_basis") {
+      for (const subject of entry.supported) entry.related.delete(subject);
+    }
   }
   return passages;
 }
@@ -277,13 +283,15 @@ export function historicalPrivacyNoticeEvidenceRefs(topic: TopicId, evidence: Hi
   const refs = new Set<string>();
   const mapped = [...historicalPrivacyNoticePassageMap(topic, evidence).values()];
   if (topic === "recipients") mapped.sort((a, b) => Number(Boolean(b.passage.recipient)) - Number(Boolean(a.passage.recipient)));
-  for (const { passage, supported, related, withdrawal } of mapped) {
+  for (const { passage, supported, related, withdrawal, statedInterest } of mapped) {
     const document = verifiedDocument(evidence, passage.documentId)!;
     const binding = document.artifact?.id ?? document.id;
     const source = `${document.finalUrl ?? document.sourceUrl} · ${binding} · UTF-16 offsets ${passage.start}–${passage.end}: ${passage.text}`;
     if (supported.size) {
       const label = historicalNoticeRecipientLabel(passage) ??
-        (withdrawal ? CHECK_LABELS.consent_withdrawal : passage.activityTopic && NOTICE_ACTIVITY_TOPIC_LABELS[passage.activityTopic]);
+        (withdrawal ? CHECK_LABELS.consent_withdrawal
+          : statedInterest && passage.activityTopic === "legal_basis" ? "Legal basis and stated legitimate interest"
+          : passage.activityTopic && NOTICE_ACTIVITY_TOPIC_LABELS[passage.activityTopic]);
       const activity = label ? `${label} · ` : "";
       refs.add(`Supporting excerpt (${[...supported].join(", ")}). ${activity}${source}`);
     }
@@ -294,6 +302,9 @@ export function historicalPrivacyNoticeEvidenceRefs(topic: TopicId, evidence: Hi
       const status = answer.status === "passage_supported" ? "Explained in notice" :
         answer.status === "artifact_unavailable" ? "Notice unavailable" : "Form-to-notice match unresolved";
       refs.add(`Form observation (${answer.subject}) · ${status} · ${evidence.startingPageUrl} · ${answer.evidenceRefs.join(" · ")} · ${answer.reason}`);
+    } else if (check === "legitimate_interests" && answer.status === "ambiguous_association" &&
+      answer.passages.some(passage => passage.activityTopic === "legal_basis" && verifiedDocument(evidence, passage.documentId))) {
+      refs.add(`Legitimate interest unresolved (${answer.subject}). ${answer.reason}`);
     } else if (answer.status !== "passage_supported") refs.add(`${answer.subject}: ${answer.reason}`);
     for (const reference of answer.evidenceRefs ?? []) refs.add(reference);
   }

@@ -47,6 +47,64 @@ function assertExact(text: string, result: ReturnType<typeof review>) {
   }
 }
 
+function reviewedGoverningSection(text: string, excerpt: string): HistoricalNoticeDocument {
+  const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
+  const document = fixtureDocument(text);
+  return { ...document, surface: { ...document.surface, retainedPolicySections: [{
+    sourceUrl: URL, heading: "Policy section", textExcerpt: excerpt,
+    extractionMethod: "visible_text_heading", extractionState: "complete", evidenceTextSha256: sha256(excerpt),
+  }] }, artifact: { id: "policy-text", sha256: sha256(text), sizeBytes: Buffer.byteLength(text), uri: "s3://fixture/policy.txt" } };
+}
+
+test("direct requests retain the alternative bases and the stated interest within the named channels", () => {
+  const purpose = "Request by e-mail, telephone or fax If you contact us by e-mail, telephone or fax, your enquiry including all resulting personal data (name, enquiry) will be stored and processed by us for the purpose of processing your request.";
+  const basis = "The processing of this data is based on Art. 6 (1) lit. b GDPR if your request is related to the performance of a contract or is necessary for the implementation of pre-contractual measures. In all other cases, the processing is based on your consent (Art. 6 (1) lit. a GDPR) and/or on our legitimate interests (Art. 6 (1) lit. f GDPR)";
+  const interest = ", as we have a legitimate interest in effectively processing the enquiries addressed to us.";
+  const section = (ending: string) => `${purpose} We will not pass on this data without your consent. ${basis}${ending}`;
+  const reviewSection = (ending: string) => {
+    const excerpt = section(ending);
+    const text = `🔎 ${excerpt} Contact form. Our legitimate interest is in protecting the web server.`;
+    const result = review(reviewedGoverningSection(text, excerpt), { governingDocumentId: documentId });
+    assertExact(text, result);
+    return result.results;
+  };
+  const subject = "Requests by email, telephone or fax";
+  const withInterest = reviewSection(interest);
+  assert.deepEqual(withInterest["DSE-004"].filter(row => row.subject === subject).map(row => row.passages[0]?.text), [purpose]);
+  const legalBasis = withInterest["DSE-005"].find(row => row.subject === subject);
+  const statedInterest = withInterest["DSE-015"].find(row => row.subject === subject);
+  assert.equal(legalBasis?.status, "passage_supported");
+  assert.equal(statedInterest?.status, "passage_supported");
+  assert.equal(statedInterest?.passages[0]?.text, basis + interest);
+  assert.equal(legalBasis?.passages[0]?.text, basis + interest);
+  const basisOnly = reviewSection(".");
+  assert.equal(basisOnly["DSE-005"].find(row => row.subject === subject)?.status, "passage_supported");
+  const unresolved = basisOnly["DSE-015"].find(row => row.subject === subject);
+  assert.equal(unresolved?.status, "ambiguous_association");
+  assert.equal(unresolved?.passages[0]?.text, basis + ".");
+});
+
+test("a basis in the retained first table row does not acquire the next activity's interest", () => {
+  const scope = "Note that we may process your personal data for more than one lawful ground depending on the specific purpose for which we are using your data. Please contact us if you need details about the specific legal ground we are relying on to process your personal data where more than one ground has been set out in the table below.";
+  const headers = "Purpose/Activity Type of data Lawful basis for processing including basis of legitimate interest";
+  const first = "To provide you with a quote (for insurance or travel) and to register you as a new customer Identity Contact Performance of a contract with you Necessary for our legitimate interests";
+  const next = "For Ageas to do the following in relation to home or motor insurance products. Necessary for our legitimate interests in passing your query to Ageas.";
+  const text = [scope, headers, first, next].join(" ");
+  const subject = "Insurance or travel quotes and new-customer registration";
+  const doc = reviewedGoverningSection(text, text);
+  const result = review(doc, { governingDocumentId: documentId });
+  const basis = result.results["DSE-005"].find(row => row.subject === subject);
+  const interest = result.results["DSE-015"].find(row => row.subject === subject);
+  assert.equal(basis?.status, "passage_supported");
+  assert.equal(interest?.status, "ambiguous_association");
+  assert.equal(basis?.passages[0]?.text, [scope, headers, first].join(" "));
+  assert.equal(interest?.passages[0]?.text, basis?.passages[0]?.text);
+  assertExact(text, result);
+  for (const unverified of [review(doc), review({ ...doc, artifact: null }, { governingDocumentId: documentId })]) {
+    assert.ok(!unverified.results["DSE-005"].some(row => row.subject === subject));
+  }
+});
+
 test("transfer evidence retains exact location and conditional safeguard wording from the governing artifact", () => {
   const clauses = "We use IT service providers who are located in India, for example. As a result, your personal information may be transferred outside the UK. We will ensure that those service providers comply with any legal requirements that apply to the transfer of personal information outside the UK, including, where appropriate, requiring the service provider to enter into legal safeguards for transfers of data.";
   const text = `🔎 Privacy policy. Transferring information to other countries ${clauses} Security We keep records secure.`;

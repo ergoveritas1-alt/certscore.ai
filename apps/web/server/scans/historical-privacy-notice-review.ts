@@ -32,7 +32,7 @@ export type HistoricalNoticeService = {
   unboundEvidenceRefs?: string[];
   uses: { evidenceRef: string; pageUrl: string; phase: string | null }[];
 };
-const ACTIVITY_RULE = { purpose: "DSE-004", legal_basis: "DSE-005", retention: "DSE-006", recipient: "DSE-014" } as const;
+const ACTIVITY_RULE = { purpose: "DSE-004", legal_basis: "DSE-005", retention: "DSE-006", recipient: "DSE-014", legitimate_interest: "DSE-015" } as const;
 type ActivityTopic = keyof typeof ACTIVITY_RULE;
 type Passage = {
   documentId: string;
@@ -229,6 +229,37 @@ function newsletterAndSearchActivities(document: ReviewDocument) {
   });
 }
 
+/** Read only the reviewed, bounded layouts in verified governing text. */
+function scopedLegitimateInterestActivities(document: ReviewDocument): ActivityPassage[] {
+  const text = document.source.text!;
+  const rows = document.sections.flatMap((section): ActivityPassage[] => {
+    const cite = (subject: string, match: RegExpMatchArray, activityTopic: ActivityTopic, heading: string): ActivityPassage => {
+      const start = section.start + match.index!;
+      return { subject, passage: { ...passage(section.documentId, text, start, start + match[0].length, heading), activityTopic } };
+    };
+    if (/^Request by e-mail, telephone or fax If you contact us by e-mail, telephone or fax,/.test(section.text)) {
+      const purpose = section.text.match(/^Request by e-mail, telephone or fax If you contact us by e-mail, telephone or fax,[^.!?]+for the purpose of processing your request\./);
+      const basis = section.text.match(/(?<=\. We will not pass on this data without your consent\. )The processing of this data is based on Art\. 6 \(1\) lit\. b GDPR if your request is related to the performance of a contract or is necessary for the implementation of pre-contractual measures\. In all other cases, the processing is based on your consent \(Art\. 6 \(1\) lit\. a GDPR\) and\/or on our legitimate interests \(Art\. 6 \(1\) lit\. f GDPR\)(?:, as we have a legitimate interest in effectively processing the enquiries addressed to us)?\./);
+      if (!purpose || !basis) return [];
+      const subject = "Requests by email, telephone or fax";
+      const heading = "Request by e-mail, telephone or fax";
+      return [cite(subject, purpose, "purpose", heading), cite(subject, basis, "legal_basis", heading),
+        ...(basis[0].endsWith("effectively processing the enquiries addressed to us.")
+          ? [cite(subject, basis, "legitimate_interest", heading)] : [])];
+    }
+
+    // The retained table is flattened. Require the column order, first row and
+    // following row boundary before attributing the first row's basis.
+    const basis = section.text.match(/Note that we may process your personal data for more than one lawful ground depending on the specific purpose for which we are using your data\. Please contact us if you need details about the specific legal ground we are relying on to process your personal data where more than one ground has been set out in the table below\. Purpose\/Activity Type of data Lawful basis for processing including basis of legitimate interest To provide you with a quote \(for insurance or travel\) and to register you as a new customer Identity Contact Performance of a contract with you Necessary for our legitimate interests(?= For Ageas to do the following in relation to home or motor insurance products)/);
+    if (!basis) return [];
+    const subject = "Insurance or travel quotes and new-customer registration";
+    const heading = "How we use your personal data";
+    const purpose = section.text.match(/To provide you with a quote \(for insurance or travel\) and to register you as a new customer(?= Identity Contact Performance of a contract with you)/);
+    return [...(purpose ? [cite(subject, purpose, "purpose", heading)] : []), cite(subject, basis, "legal_basis", heading)];
+  });
+  return [...new Map(rows.map(row => [`${row.passage.start}:${row.passage.activityTopic}`, row])).values()];
+}
+
 function governingRecipientDisclosures({ source, passages }: ReviewDocument): Answer[] {
   const supported: Answer[] = [];
   for (const [index, row] of passages.entries()) {
@@ -350,6 +381,7 @@ export function buildHistoricalPrivacyNoticeReview(input: {
   for (const row of docs.flatMap(doc => [
     ...activitySections(doc),
     ...(scopedActivities.get(doc) ?? []).flatMap(activity => activity.passages.map(passage => ({ subject: activity.subject, passage }))),
+    ...(doc.source === governing && doc.source.artifact ? scopedLegitimateInterestActivities(doc) : []),
   ])) {
     const key = `${row.passage.documentId}:${row.subject.toLowerCase()}`;
     const existing = activities.get(key);
@@ -368,6 +400,10 @@ export function buildHistoricalPrivacyNoticeReview(input: {
     const reviewedOnly = (activity: { rows: ActivityPassage[] }) => activity.rows.every(row => row.passage.activityTopic);
     const eligible = [...activities.values()].filter(activity => {
       if (reviewedOnly(activity)) {
+        const legitimateBasis = activity.rows.some(({ passage }) => passage.activityTopic === "legal_basis" &&
+          (LEGITIMATE_BASIS.test(passage.text) || /\bNecessary for our legitimate interests\b/i.test(passage.text)));
+        if (id === "DSE-015") return legitimateBasis;
+        if (legitimateBasis) return id === "DSE-004" || id === "DSE-005";
         if (id === "DSE-016") return activity.rows.some(({ passage }) =>
           passage.activityTopic === "legal_basis" &&
           (CONSENT_BASIS.test(passage.text) || NEWSLETTER_CONSENT_BASIS.test(passage.text)));
@@ -411,6 +447,11 @@ export function buildHistoricalPrivacyNoticeReview(input: {
       if (!matches(row)) return false;
       if (recipientDisclosures.some(disclosure => disclosure.passages.some(quote =>
         quote.documentId === row.documentId && quote.start <= row.start && row.end <= quote.end))) return false;
+      if (id === "DSE-015" && eligible.some(activity => activity.rows.some(({ passage: quote }) =>
+        quote.activityTopic === "legitimate_interest" && quote.documentId === row.documentId &&
+        row.start <= quote.start && quote.end <= row.end &&
+        !INTEREST.test(row.text.slice(0, quote.start - row.start)) &&
+        !INTEREST.test(row.text.slice(quote.end - row.start))))) return false;
       return !eligible.some(activity => activity.rows.some(candidate =>
         candidate.passage.documentId === row.documentId && candidate.passage.start <= row.start &&
         candidate.passage.end >= row.end && matchingActivity(candidate)));
@@ -419,6 +460,11 @@ export function buildHistoricalPrivacyNoticeReview(input: {
       const supporting = activity.rows.filter(matchingActivity).map(row => row.passage);
       if (supporting.length) return positive(activity.subject,
         `${label} appears in the same explicit activity clause or in a verified retained heading or table row.`, supporting);
+      if (id === "DSE-015" && reviewedOnly(activity)) {
+        return answer(activity.subject, "ambiguous_association",
+          "The notice cites legitimate interests for this activity. The specific interest could not be confirmed from the retained notice.",
+          activity.rows.filter(({ passage }) => passage.activityTopic === "legal_basis").map(row => row.passage));
+      }
       return answer(activity.subject, "ambiguous_association", `The retained activity does not have a uniquely bound ${label.toLowerCase()} passage.`,
         reviewedOnly(activity) ? [] : references([...activity.rows.map(row => row.passage), ...(id === "DSE-014" ? [] : unmatched)]));
     });
@@ -456,7 +502,9 @@ export function buildHistoricalPrivacyNoticeReview(input: {
     }
   }
   const directContact = passages.filter(row => DIRECT_CONTACT_CHANNELS.test(row.text) &&
-    PURPOSE.test(row.text) && !excludesAssertion(row.text));
+    PURPOSE.test(row.text) && !excludesAssertion(row.text) && !results["DSE-004"].some(result =>
+      result.status === "passage_supported" && result.passages.some(quote =>
+        quote.documentId === row.documentId && quote.start === row.start && quote.end === row.end)));
   if (directContact.length) results["DSE-004"].unshift(positive("Requests by email, telephone or fax",
     "The notice states how enquiries through these contact channels are processed.", directContact));
 

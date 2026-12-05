@@ -89,7 +89,7 @@ export function historicalPrivacyNoticePassages(topic: TopicId, evidence: Histor
       const document = verifiedDocument(evidence, id)!;
       const sourceUrl = document.finalUrl ?? document.sourceUrl;
       return <section key={id} className="space-y-3" aria-label="Verified notice source">
-        <p className="break-all text-sm font-medium text-zinc-900">{(topic === "transfers" || topic === "recipients") && /^https?:\/\//i.test(sourceUrl)
+        <p className="break-all text-sm font-medium text-zinc-900">{(topic === "transfers" || topic === "recipients" || topic === "legalBasis") && /^https?:\/\//i.test(sourceUrl)
           ? <a className="text-sky-700 underline" href={sourceUrl} target="_blank" rel="noopener noreferrer">{sourceUrl}</a>
           : sourceUrl}</p>
         <p className="break-all text-xs text-zinc-600">
@@ -98,10 +98,10 @@ export function historicalPrivacyNoticePassages(topic: TopicId, evidence: Histor
         </p>
         {[...passages.entries()].filter(([, entry]) => entry.passage.documentId === id)
           .sort(([, left], [, right]) => Number(Boolean(right.supported.size)) - Number(Boolean(left.supported.size)) || left.passage.start - right.passage.start)
-          .map(([key, { passage, supported, related }]) => <figure key={key} className="space-y-2 border-t border-zinc-200 py-3">
+          .map(([key, { passage, supported, related, statedInterest }]) => <figure key={key} className="space-y-2 border-t border-zinc-200 py-3">
             <figcaption className="break-words text-xs text-zinc-600">
               {passage.section ? <p className="font-semibold text-zinc-900">{passage.section}</p> : null}
-              {supported.size ? <p>Supports {[...supported].join(", ")}</p> : null}
+              {supported.size ? <p>{statedInterest ? "Legal basis and stated legitimate interest for " : "Supports "}{[...supported].join(", ")}</p> : null}
               {supported.size && passage.recipient ? <p>{historicalNoticeRecipientLabel(passage)}</p> : null}
               {related.size ? <p>Related wording for {[...related].join(", ")}</p> : null}
               <p>UTF-16 offsets {passage.start}–{passage.end} (end exclusive)</p>
