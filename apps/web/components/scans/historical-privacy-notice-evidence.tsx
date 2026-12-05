@@ -89,7 +89,7 @@ export function historicalPrivacyNoticePassages(topic: TopicId, evidence: Histor
       const document = verifiedDocument(evidence, id)!;
       const sourceUrl = document.finalUrl ?? document.sourceUrl;
       return <section key={id} className="space-y-3" aria-label="Verified notice source">
-        <p className="break-all text-sm font-medium text-zinc-900">{(topic === "transfers" || topic === "recipients" || topic === "legalBasis") && /^https?:\/\//i.test(sourceUrl)
+        <p className="break-all text-sm font-medium text-zinc-900">{(topic === "transfers" || topic === "recipients" || topic === "legalBasis" || topic === "rights") && /^https?:\/\//i.test(sourceUrl)
           ? <a className="text-sky-700 underline" href={sourceUrl} target="_blank" rel="noopener noreferrer">{sourceUrl}</a>
           : sourceUrl}</p>
         <p className="break-all text-xs text-zinc-600">

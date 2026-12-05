@@ -82,7 +82,9 @@ export function pdfPolicyEvidenceLines(report: CanonicalReportExport, layout: La
         const citation = row.evidenceRefs.find(ref => ref.startsWith("Supporting excerpt (")) ??
           row.evidenceRefs.find(ref => ref.startsWith("Related wording (")) ??
           (row.id === "privacy_notice_availability" ? row.evidenceRefs.slice(0, 3).join("\n") : undefined);
-        const limit = row.id === "historical_notice_detected_services" || row.id === "international_transfers_disclosure" || row.id === "legal_basis_disclosure_observed" ? 1200 : 600;
+        const isRights = row.id === "data_subject_rights_disclosure";
+        const limit = isRights || row.id === "historical_notice_detected_services" ||
+          row.id === "international_transfers_disclosure" || row.id === "legal_basis_disclosure_observed" ? 1200 : 600;
         const activityCitations = row.evidenceRefs.filter(ref =>
           /^Supporting excerpt \(.+\)\. (?:Purpose|Legal basis(?: and stated legitimate interest)?|Stated legitimate interest|Retention|Consent withdrawal) · https?:\/\//.test(ref)).slice(0, 6);
         const interestAssessments = row.id === "legal_basis_disclosure_observed"
@@ -93,9 +95,12 @@ export function pdfPolicyEvidenceLines(report: CanonicalReportExport, layout: La
           ? row.evidenceRefs.filter(ref => ref.startsWith("Supporting excerpt (")).slice(0, 2) : [];
         const excerpts = [...new Set([citation, ...recipientCitations, ...activityCitations, ...transferCitations])].flatMap(ref =>
           ref ? [ref.length > limit ? `${ref.slice(0, limit - 1)}…` : ref] : []);
+        const rightsAssessments = isRights
+          ? row.evidenceRefs.filter(ref => /^(?:access|rectification|erasure|restriction|objection|portability): /.test(ref))
+          : [];
         const formAssessments = row.id === "historical_notice_detected_forms"
           ? row.evidenceRefs.filter(ref => ref.startsWith("Form observation (")) : [];
-        return [row.title, row.displayStatus, [row.summary, ...interestAssessments, ...excerpts, ...formAssessments].filter(Boolean).join("\n")];
+        return [row.title, row.displayStatus, [row.summary, ...rightsAssessments, ...interestAssessments, ...excerpts, ...formAssessments].filter(Boolean).join("\n")];
       }), [145, 77, 290]),
     ];
   }

@@ -42,6 +42,7 @@ type Passage = {
   section?: string;
   activityTopic?: ActivityTopic;
   recipient?: { kind: "named" | "category" | "general"; label: string };
+  rightsRequest?: { email: string; handling: "phone_call_forwarded_to_business" };
 };
 type Answer = {
   subject: string;
@@ -82,6 +83,9 @@ const RIGHTS = {
   objection: /\bright to object\s+to\s+(?:the |our )?(?:processing|collection|direct marketing)\b/i,
   portability: /\b(?:right to (?:data )?portability|right to have data.{0,145}(?:handed over|transmitted|transferred))\b/i,
 };
+const ROUTED_RIGHTS = new Set(["access", "rectification", "erasure"]);
+const RIGHTS_REQUEST_HEADING = "Your choices and requests";
+const RIGHTS_REQUEST_SECTION = /^To ask what we hold about you, to correct it, or to have it deleted, write to ([\w.+%-]+@[\w.-]+\.[a-z]{2,})\. If your request concerns a phone call, tell us the number called and the approximate date and time, and we will pass it to the business that made or received the call\. We can delete call content before the 7-day period ends on request, but we must keep the do-not-call entry and the 5-year call record where the law requires\.$/i;
 const TRUNCATION = /\s*\[Policy surface text truncated by (?:CertScore(?:\.ai)? )?artifact retention budget\.\]\s*$/i;
 const digest = (value: string) => createHash("sha256").update(value).digest("hex");
 const NEWSLETTER = /\bnewsletters?\b/i;
@@ -148,6 +152,21 @@ function readDocument(source: HistoricalNoticeDocument): ReviewDocument {
     return [{ subject, fields, passage: passage(documentId, text, start, end, section.heading) }];
   });
   return { source, passages, sections, tableRows };
+}
+
+/** Match the complete request instructions as one unit, including the conditional handoff. */
+function rightsRequestPassage(document: ReviewDocument): Passage | undefined {
+  const { source } = document;
+  if (!source.artifact || source.artifactVerificationStatus !== "verified") return undefined;
+  const sections = source.surface.retainedPolicySections?.filter(section =>
+    section.heading === RIGHTS_REQUEST_HEADING && section.extractionMethod === "html_heading_hierarchy" &&
+    section.extractionState === "complete");
+  if (sections?.length !== 1) return undefined;
+  // readDocument has already checked the section's URL, digest and unique alignment in the artifact.
+  const located = document.sections.find(section =>
+    section.section === RIGHTS_REQUEST_HEADING && section.text === sections[0]?.textExcerpt);
+  const email = located?.text.match(RIGHTS_REQUEST_SECTION)?.[1];
+  return located && email ? { ...located, rightsRequest: { email, handling: "phone_call_forwarded_to_business" } } : undefined;
 }
 
 function answer(subject: string, status: Status, reason: string, passages: Passage[] = [], evidenceRefs?: string[]): Answer {
@@ -367,7 +386,13 @@ export function buildHistoricalPrivacyNoticeReview(input: {
       .map(row => ({ role: "processor" as const, passage: row })),
   ].filter(row => !CONTROLLER.test(row.passage.text) && !DPO.test(row.passage.text));
 
+  const governingDocument = docs.find(doc => doc.source === governing);
+  const rightsRequest = governingDocument && rightsRequestPassage(governingDocument);
   for (const [right, pattern] of Object.entries(RIGHTS)) {
+    if (rightsRequest && ROUTED_RIGHTS.has(right)) {
+      results["DSE-003"].push(positive(right, "The quoted instructions describe how to request this right.", [rightsRequest]));
+      continue;
+    }
     const supporting = passages.filter(row => pattern.test(row.text) && !excludesAssertion(row.text) &&
       /\b(?:you|your|data subjects?|personal data|information about)\b/i.test(row.text));
     const related = all.filter(row => pattern.test(row.text)).slice(0, 8);
