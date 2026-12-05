@@ -1,5 +1,5 @@
 "use client";
-import { formNoticePlacement, formRequiredIndicator, formRequiredInstruction, formUploadDetails } from "../../lib/scans/form-review-details";
+import { FORM_REQUIREMENT_LABELS, formFieldRequirement, formNoticeAssociation, formNoticePlacement, formRequirementDetails, formRequiredInstruction, formUploadDetails } from "../../lib/scans/form-review-details";
 import { formSnapshotExplanation } from "../../lib/scans/form-snapshot-status";
 import { historicalFormNoticeDisclosure, historicalNoticeRecipientLabel, NOTICE_ACTIVITY_TOPIC_LABELS } from "../../lib/scans/historical-privacy-notice-rows";
 import type { HistoricalPrivacyNoticeReportEvidence } from "../../server/scans/privacy-notice-report-evidence";
@@ -13,7 +13,7 @@ import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
 import { FIELD_REVIEW_POLICY, legacyCollectionFieldCategory, type CollectionSurfaceAssessment } from "@certscore/contracts";
 
 type Form = CollectionSurfaceAssessment["forms"][number];
-import type { CollectionSurfaceTableRow } from "../../lib/scans/collection-surface-table-row";
+import { reportFormPhaseLabel, type CollectionSurfaceTableRow } from "../../lib/scans/collection-surface-table-row";
 export type { CollectionSurfaceTableRow } from "../../lib/scans/collection-surface-table-row";
 
 function pageHref(value: string) {
@@ -82,11 +82,11 @@ export function FormPrivacyDisclosure({ form, open = false, notice }: {
 }) {
   const disclosure = form.privacyDisclosure;
   return <details open={open || undefined} className="my-3 max-w-xl rounded-lg border border-zinc-200 bg-white p-3">
-    <summary className="cursor-pointer text-xs font-medium">Privacy disclosure <span className="ml-2 font-normal text-zinc-500">{disclosure?.excerpts.length ? `${disclosure.excerpts.length} excerpt${disclosure.excerpts.length === 1 ? "" : "s"}` : "Not captured"}</span></summary>
+    <summary className="cursor-pointer text-xs font-medium">Privacy disclosure <span className="ml-2 font-normal text-zinc-500">{disclosure?.excerpts.length ? `${disclosure.excerpts.length} excerpt${disclosure.excerpts.length === 1 ? "" : "s"}` : notice?.label ?? "Not captured"}</span></summary>
     <div className="mt-3 space-y-3 text-xs text-zinc-600">
       {disclosure?.excerpts.length ? disclosure.excerpts.map((excerpt, index) => <div key={index}>
         <blockquote className="border-l-2 border-sky-200 pl-3 text-zinc-800">{excerpt.text}</blockquote>
-        <p className="mt-2 text-zinc-500">{excerpt.association === "inside_form" ? "Within this form" : excerpt.association === "described_by" ? "Explicitly linked to this form" : "Beside this form"}</p>
+        <p className="mt-2 text-zinc-500">{formNoticeAssociation(excerpt)}</p>
         <p className="mt-1">{formNoticePlacement(excerpt)}</p>
         {excerpt.links.map((link, i) => pageHref(link.url) ? <a key={i} href={pageHref(link.url)} target="_blank" rel="noopener noreferrer" className="mr-3 mt-2 inline-block text-sky-700 underline">{link.label}</a> : null)}
       </div>) : <p>No disclosure text captured.</p>}
@@ -168,7 +168,7 @@ export function CollectionSurfacesTable({ rows, loading = false, scanning = fals
         <h2 id={`${prefix}-title`} className="text-xl font-semibold">Forms & fields</h2>
         <div className="flex items-center gap-2"><span className="text-xs text-zinc-500"><ScanLiveValue active={scanning && !loading} value={loading ? "Loading…" : `${rows.length} ${rows.some(row => row.capturePhase) ? rows.length === 1 ? "form observation" : "form observations" : rows.length === 1 ? "form" : "forms"}`} /></span>{!loading ? <CopyJsonButton className="inline-flex h-8 w-8 items-center justify-center rounded-md text-sky-700 hover:bg-sky-50" label="Copy entire forms table with all fields and evidence as JSON" payload={JSON.stringify(rows, null, 2)} /> : null}</div>
       </div>
-      {rows.some(row => row.capturePhase) ? <p className="mb-3 text-sm font-semibold text-sky-800">{rows.every(row => row.capturePhase) ? "Forms observed after the Accept click" : "Includes forms observed after the Accept click"}</p> : null}
+      {rows.some(row => row.capturePhase) ? <p className="mb-3 text-sm font-semibold text-sky-800">{rows.every(row => row.capturePhase) ? "Forms observed after Accept" : "Includes forms observed after Accept"}</p> : null}
       {loading ? <p role="status" className="py-4 text-sm text-zinc-500">Loading form inventory…</p> : rows.length === 0 ?
         <p className="py-4 text-sm text-zinc-500">{scanning ? "Form inventory will appear as pages finish scanning." : pagesWithoutInventory > 0 || limitedPages > 0 || afterAcceptLimited ? "No form rows are available in the retained evidence." : "No forms were observed on the inventoried pages."}</p> :
         <div ref={rowLimit.ref} style={rowLimit.style} className="max-h-[240px] overflow-auto" tabIndex={0} aria-label="Scrollable collection surfaces">
@@ -184,7 +184,7 @@ export function CollectionSurfacesTable({ rows, loading = false, scanning = fals
             <tbody>
               {sortedRows.map((row) => {
                 const { form } = row;
-                const notice = historicalFormNoticeDisclosure(historicalNotice, row);
+                const notice = row.noticeDisclosure ?? historicalFormNoticeDisclosure(historicalNotice, row);
                 const requiredInstruction = formRequiredInstruction(form);
                 const samePageRows = rows.filter(item => item.form.pageUrl === form.pageUrl);
                 const occurrence = samePageRows.findIndex(item => item.id === row.id) + 1;
@@ -196,7 +196,7 @@ export function CollectionSurfacesTable({ rows, loading = false, scanning = fals
                     <th scope="row" className="w-10 px-3 py-2 font-medium"><InspectButton open={open} controls={detailId} name={title} onClick={() => setExpanded(current => {
                       const next = new Set(current); if (next.has(row.id)) next.delete(row.id); else next.add(row.id); return next;
                     })} /></th>
-                    <td className="min-w-40 px-3 py-2"><span className="block max-w-48 truncate font-medium capitalize" title={title}>{title}</span>{row.capturePhase ? <span className="mt-0.5 inline-block whitespace-nowrap rounded bg-sky-100 px-1.5 text-[10px] font-semibold leading-4 text-sky-800">After Accept click</span> : <span className="block text-zinc-500">Page observation</span>}</td>
+                    <td className="min-w-40 px-3 py-2"><span className="block max-w-48 truncate font-medium capitalize" title={title}>{title}</span><span className={row.capturePhase ? "mt-0.5 inline-block whitespace-nowrap rounded bg-sky-100 px-1.5 text-[10px] font-semibold leading-4 text-sky-800" : "block text-zinc-500"}>{row.capturePhase ? reportFormPhaseLabel(row) : "Page observation"}</span></td>
                     <td className="whitespace-nowrap px-3 py-2 tabular-nums">{form.retainedFieldCount}{form.fieldsTruncated ? ` of ${form.candidateFieldCount}` : ""}</td>
                     <td className="px-3 py-2">{form.fields.length ? <FieldReview field={[...form.fields].sort((a,b)=>reviewRank(b)-reviewRank(a))[0]!}/> : "—"}</td>
                     <td className="px-3 py-2"><span className="block max-w-44 truncate" title={form.actionHostname}>{form.actionHostname ?? (form.method === "dialog" ? "No submission" : "Not captured")}</span>{form.actionHostname ? <span className="block whitespace-nowrap text-zinc-500">{label(form.actionRelationship)}</span> : null}</td>
@@ -211,18 +211,23 @@ export function CollectionSurfacesTable({ rows, loading = false, scanning = fals
                     {row.capturePhase === "after_accept_click" ? <p className="my-2 max-w-xl text-xs text-zinc-500">Observed after the Accept click. This does not establish consent registration.{row.captureLimited ? " Capture was limited; other fields or forms may be missing." : ""}</p> : null}
                     <p className="mb-3 text-xs text-zinc-600">{form.method.toUpperCase()} · Checkboxes / toggles: {controlsSummary(form.fields)}{form.fields.some(field => field.review?.preselectedMarketing) ? " · Preselected marketing opt-in — review" : ""}</p>
                     {requiredInstruction ? <p className="mb-3 text-xs text-zinc-700">{requiredInstruction}</p> : null}
+                    {form.fields.length ? <p className="mb-3 text-xs text-zinc-600">Field requirements reflect captured signals. Submission was not tested.</p> : null}
                     <FormPrivacyDisclosure form={form} open={disclosureOpen === row.id} notice={notice} />
                     {form.fields.length ? <table className="w-full text-left text-xs">
                       <caption className="sr-only">Fields in {title}</caption>
-                      <thead><tr>{["Field", "Input type", "Data type", "Required", "Selection", "State"].map(h => <th key={h} scope="col" className="whitespace-nowrap border-b border-slate-200 px-2 py-2 font-medium">{h}</th>)}</tr></thead>
-                      <tbody>{fieldsInPageOrder(form.fields).map(field => <tr key={field.fieldRef} className="border-b border-slate-100">
-                        <th scope="row" className="max-w-56 px-2 py-2 font-medium"><span className="block line-clamp-2 max-h-8 overflow-hidden leading-4" title={field.label ?? field.fieldRef}>{field.label ?? "Unlabelled field"}</span>{formUploadDetails(field).map(detail => <span className="mt-1 block font-normal text-zinc-600" key={detail}>{detail}</span>)}</th>
-                        <td className="whitespace-nowrap px-2 py-2">{field.controlKind ?? field.inputType}</td>
-                        <td className="px-2 py-2"><FieldReview field={field}/></td>
-                        <td className="whitespace-nowrap px-2 py-2">{field.required ? "Yes" : "No"}{formRequiredIndicator(field) ? <span className="mt-1 block whitespace-normal text-zinc-600">{formRequiredIndicator(field)}</span> : null}</td>
-                        <td className="whitespace-nowrap px-2 py-2"><ControlState field={field}/></td>
-                        <td className="px-2 py-2"><span className="block line-clamp-2 max-h-8 overflow-hidden leading-4">{[field.disabled ? "Disabled" : "", field.readOnly ? "Read only" : ""].filter(Boolean).join(", ") || "Enabled"}</span></td>
-                      </tr>)}</tbody>
+                      <thead><tr>{["Field", "Input type", "Data type", "Requirement", "Selection", "State"].map(h => <th key={h} scope="col" className="whitespace-nowrap border-b border-slate-200 px-2 py-2 font-medium">{h}</th>)}</tr></thead>
+                      <tbody>{fieldsInPageOrder(form.fields).map(field => {
+                        const requirement = row.fieldRequirements?.[field.fieldRef] ?? formFieldRequirement(field, form.requiredLegend);
+                        const requirementDetails = formRequirementDetails(requirement);
+                        return <tr key={field.fieldRef} className="border-b border-slate-100">
+                          <th scope="row" className="max-w-56 px-2 py-2 font-medium"><span className="block line-clamp-2 max-h-8 overflow-hidden leading-4" title={field.label ?? field.fieldRef}>{field.label ?? "Unlabelled field"}</span>{formUploadDetails(field).map(detail => <span className="mt-1 block font-normal text-zinc-600" key={detail}>{detail}</span>)}</th>
+                          <td className="whitespace-nowrap px-2 py-2">{field.controlKind ?? field.inputType}</td>
+                          <td className="px-2 py-2"><FieldReview field={field}/></td>
+                          <td className="whitespace-nowrap px-2 py-2">{FORM_REQUIREMENT_LABELS[requirement.status]}{requirementDetails ? <span className="mt-1 block whitespace-normal text-zinc-600">{requirementDetails}</span> : null}</td>
+                          <td className="whitespace-nowrap px-2 py-2"><ControlState field={field}/></td>
+                          <td className="px-2 py-2"><span className="block line-clamp-2 max-h-8 overflow-hidden leading-4">{[field.disabled ? "Disabled" : "", field.readOnly ? "Read only" : ""].filter(Boolean).join(", ") || "Enabled"}</span></td>
+                        </tr>;
+                      })}</tbody>
                     </table> : <p>No field details were retained.</p>}
                     <details className="mt-3 text-xs text-zinc-600"><summary className="cursor-pointer">Technical evidence</summary>
                       <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-all rounded border bg-white p-3">{JSON.stringify({observationRef:row.id,captureProvenance:row.captureProvenance,formRef:form.formRef,method:form.method,confidence:form.confidence,directVsInferred:form.directVsInferred,evidenceRefs:form.evidenceRefs,fields:form.fields},null,2)}</pre>

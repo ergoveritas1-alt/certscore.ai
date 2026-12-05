@@ -1,4 +1,4 @@
-import { formNoticePlacement, formRequiredIndicator, formRequiredInstruction, formUploadDetails } from "../../lib/scans/form-review-details";
+import { FORM_REQUIREMENT_LABELS, formFieldRequirement, formNoticeAssociation, formNoticePlacement, formRequirementDetails, formRequiredInstruction, formUploadDetails } from "../../lib/scans/form-review-details";
 import { formatReportSeconds, formatRetainedReportTiming } from "../../lib/scans/report-time";
 import { reportBrandDisplayName } from "../../lib/scans/report-brand-display-name";
 import { reportRequestInventory } from "./report-request-inventory";
@@ -9,7 +9,7 @@ import { REPORT_TRANSPORT_CHECKS } from "../../lib/scans/report-runtime-inventor
 import { pdfPriorityReview, pdfPrioritySourceIds } from "./report-pdf-priorities";
 import { pdfNarrativeFindings } from "./report-pdf-evidence";
 import { pdfChoiceWindows, pdfConfidenceLabel, pdfRegionLabel, pdfTestedUrl, reportFormInventory } from "./report-pdf-reader";
-import { reportFormPhaseLabel } from "../../lib/scans/report-form-inventory";
+import { reportFormPhaseLabel } from "../../lib/scans/collection-surface-table-row";
 import { pdfDisplayTopic, pdfTopicForFinding } from "./report-pdf-topics";
 import { assertPublicReportPdfContent, publicReportPdfBaseUrl } from "./report-pdf-public-safety";
 import { pdfTimeZone } from "./report-pdf-time";
@@ -295,13 +295,19 @@ export function buildReportPdfV2Model(report: CanonicalReportExport, options: {
         table("D · Form scope", ["Measurement", "Recorded value"], [["Form observations", String(formInventory.totalForms)], ["Initial-page forms", scalar(formInventory.initialForms)], ["After Accept forms", scalar(formInventory.afterAcceptForms)], ["Retained fields", String(formInventory.totalFields)], ["Initial-page inventory coverage", pdfV2Words(forms.coverage?.status)], ["After Accept coverage", formInventory.summary?.afterAcceptCapture === "limited" ? "Limited" : formInventory.summary?.afterAcceptCapture === "retained" ? "Recorded" : "Unavailable in this export"]]),
         ...formInventory.rows.flatMap((row, index) => [heading(`D.${index + 1} Form ${index + 1} · ${reportFormPhaseLabel(row)}`), text(`${row.form.title ?? row.form.surfaceType.replaceAll("_", " ")} · ${row.form.pageUrl}. Method: ${row.form.method}; action: ${row.form.actionHostname ?? row.form.actionRelationship}. ${row.form.fields.length} retained ${row.form.fields.length === 1 ? "field" : "fields"}.${row.captureLimited ? " Capture was limited." : ""}`),
           ...[formRequiredInstruction(row.form)].flatMap(instruction => instruction ? [text(instruction)] : []),
-          ...(row.form.privacyDisclosure?.excerpts ?? []).map(excerpt => text(`Privacy disclosure: ${excerpt.text} ${formNoticePlacement(excerpt)}`)),
-          table(`Form ${index + 1} fields`, ["Label", "Element / type", "Recorded category", "Required / state"], row.form.fields.map(field => [
-            [field.label ?? "Label not retained", ...formUploadDetails(field)].join("\n"),
-            `${field.elementType} / ${field.inputType ?? "Not recorded"}`, field.semanticCategory.replaceAll("_", " "),
-            [field.required ? "Required" : "Not required", field.disabled ? "disabled" : field.readOnly ? "read-only" : "available",
-              field.checkedState, formRequiredIndicator(field)].filter(Boolean).join("; "),
-          ]), { widths: [.28, .20, .27, .25] })]),
+          ...(row.form.privacyDisclosure?.excerpts ?? []).map(excerpt => text(`Privacy disclosure: ${excerpt.text} ${formNoticeAssociation(excerpt)}. ${formNoticePlacement(excerpt)}`)),
+          ...(row.noticeDisclosure ? [text(`${row.noticeDisclosure.label}. ${row.noticeDisclosure.reason}`),
+            ...row.noticeDisclosure.sources.filter(({ passage }) => passage.activityTopic === "purpose").map(({ passage, sourceUrl, artifactId }) =>
+              text(`Purpose in the verified governing notice: ${passage.text} ${sourceUrl} · ${artifactId} · UTF-16 offsets ${passage.start}–${passage.end} (end exclusive)`))] : []),
+          table(`Form ${index + 1} fields`, ["Label", "Element / type", "Recorded category", "Requirement / state"], row.form.fields.map(field => {
+            const requirement = row.fieldRequirements?.[field.fieldRef] ?? formFieldRequirement(field, row.form.requiredLegend);
+            return [
+              [field.label ?? "Label not retained", ...formUploadDetails(field)].join("\n"),
+              `${field.elementType} / ${field.inputType ?? "Not recorded"}`, field.semanticCategory.replaceAll("_", " "),
+              [FORM_REQUIREMENT_LABELS[requirement.status], field.disabled ? "disabled" : field.readOnly ? "read-only" : "available",
+                field.checkedState, formRequirementDetails(requirement)].filter(Boolean).join("; "),
+            ];
+          }), { widths: [.28, .20, .27, .25] })]),
         table("E.1 Transport assessments", ["Check", "Saved assessment", "Evidence"], security.map(d => [d.label, pdfV2Status(d.status), pdfV2Words(d.explanation)]), { widths: [.25, .16, .59], compact: true }),
         table("E.2 Certificate facts", ["Recorded fact", "Value"], security.filter(d => d.id === "transport_security_tls_certificate").flatMap(d => d.facts.filter(f => /\/ (subject|issuer|validFrom|validTo|chainCertificateCount)$/.test(f.label)).map(f => [f.label.split(" / ").at(-1)!.replace(/([a-z])([A-Z])/g, "$1 $2"), f.value])), { widths: [.32, .68], compact: true }),
         table("Recorded HTTP redirect sequence", ["Sequence / destination"], security.filter(d => d.id === "transport_security_http_redirect").flatMap(d => d.facts.filter(f => f.label.startsWith("httpProbeRedirectChain")).map(f => [f.value])), { mono: [0], compact: true }),
