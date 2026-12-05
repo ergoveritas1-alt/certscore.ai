@@ -41,6 +41,7 @@ COPY packages/certscore-contracts ./packages/certscore-contracts
 COPY packages/certscore-scan-core ./packages/certscore-scan-core
 COPY packages/certscore-vendor-resolver ./packages/certscore-vendor-resolver
 COPY packages/shared ./packages/shared
+COPY packages/ui ./packages/ui
 COPY packages/web-bot-auth ./packages/web-bot-auth
 COPY packages/db ./packages/db
 COPY packages/validation-shared ./packages/validation-shared
@@ -67,6 +68,11 @@ RUN pnpm exec turbo run build --concurrency=2 \
     --filter @website-signal-risk-scanner/validation-shared \
   && pnpm exec tsc -p packages/certscore-vendor-resolver/tsconfig.json \
   && pnpm exec tsc -p packages/certscore-scan-core/tsconfig.json
+
+# Worker compilation follows shared web modules and their workspace imports.
+# Install the web graph in the build stage. The runtime keeps worker-only dependencies.
+RUN --mount=type=cache,id=wc01-validation-worker-pnpm-store,target=/pnpm/store \
+  pnpm install --frozen-lockfile --filter @website-signal-risk-scanner/web...
 
 COPY apps/web ./apps/web
 COPY apps/validation-worker ./apps/validation-worker
