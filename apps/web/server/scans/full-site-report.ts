@@ -16,6 +16,7 @@ import { loadAdditionalAcceptFormRows, loadFullSiteScore } from "./full-site-sco
 import { summarizeAdditionalPageNoticeCoverage, type AdditionalPageNoticeCoverage } from "./full-site-california-notice-coverage";
 import { fullSiteReportSourceKey, isDefaultFullSiteReport, readFullSiteReportCache, writeFullSiteReportCache } from "./full-site-report-cache";
 import type { CollectionSurfaceTableRow } from "../../components/scans/collection-surfaces-table";
+import { withFormDestinationEvidence } from "../../lib/scans/form-destination-evidence";
 import { unscannedCrawlPageLimitation } from "../../lib/scans/full-site-crawl-limitation";
 import { classifyCrawlInventoryResource } from "../../lib/scans/full-site-inventory-classification";
 import {
@@ -466,7 +467,7 @@ async function buildFullSiteReport(
             : { status: snapshot?.status === "withheld" ? "withheld" as const : "unavailable" as const, ...(snapshot?.reason ? { reason: snapshot.reason } : {}) },
         };
       });
-    }), ...additionalForms.rows],
+    }), ...additionalForms.rows].map(withFormDestinationEvidence),
   };
   const serviceGroups = new Map<string, { key: string; name: string; context: ReturnType<typeof describeCrawlService>; pageIds: string[]; purposes: string[]; resources: Array<{context: ReturnType<typeof describeCrawlService>; key: string; name: string; kind: string; pageIds: string[]; occurrence: (typeof resources)[number]["occurrence"]; purposes: string[]; relationships: string[]; eventCount: number; inventoryEvidence: string}> }>();
   for (const row of resources) {

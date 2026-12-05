@@ -1,4 +1,5 @@
 import type { ScanDetailResponse } from "../../server/scans/get-scan-by-id";
+import { withFormDestinationEvidence } from "./form-destination-evidence";
 import { getPersistedCanonicalReportProjection } from "../../server/scans/persisted-canonical-report-projection";
 import { projectScanFormsSummary } from "../api-v2/scan-report-summary";
 import { projectPostAcceptForms } from "./post-accept-form-projection";
@@ -15,9 +16,9 @@ export function projectReportFormInventory(scan: ScanDetailResponse, canonical =
   const initialRows: CollectionSurfaceTableRow[] = (initial?.forms ?? []).map(form => {
     const candidates = scan.runtimeArtifacts?.formSnapshots;
     const snapshot = Array.isArray(candidates) ? candidates.find(item => item?.formRef === form.formRef && item?.sourceInventoryHash === initial?.sourceHash && item?.pageUrl === form.pageUrl) : undefined;
-    return { id: form.formRef, form, capturedAt: typeof snapshot?.capturedAt === "string" ? snapshot.capturedAt : "", snapshot: snapshot?.status === "available"
+    return withFormDestinationEvidence({ id: form.formRef, form, capturedAt: typeof snapshot?.capturedAt === "string" ? snapshot.capturedAt : "", snapshot: snapshot?.status === "available"
       ? { status: "available", url: `/api/scans/${encodeURIComponent(scan.scan.id)}/form-snapshot?formRef=${encodeURIComponent(form.formRef)}` }
-      : { status: snapshot?.status === "withheld" ? "withheld" : "unavailable", ...(typeof snapshot?.reason === "string" ? { reason: snapshot.reason } : {}) } };
+      : { status: snapshot?.status === "withheld" ? "withheld" : "unavailable", ...(typeof snapshot?.reason === "string" ? { reason: snapshot.reason } : {}) } });
   });
   const rows = [...(site?.rows ?? initialRows), ...afterAccept.rows].map(row => {
     const noticeDisclosure = historicalFormNoticeDisclosure(notice, row);

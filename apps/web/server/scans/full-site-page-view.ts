@@ -30,6 +30,7 @@ import { buildSinglePageResourceInventory } from "../../lib/scans/single-page-re
 import { classifyCrawlInventoryResource } from "../../lib/scans/full-site-inventory-classification";
 import { projectVerifiedPostAcceptForms } from "../../lib/scans/post-accept-form-projection";
 import type { CollectionSurfaceTableRow } from "../../lib/scans/collection-surface-table-row";
+import { withFormDestinationEvidence } from "../../lib/scans/form-destination-evidence";
 
 export async function loadReportScopePages(scanId: string) {
   const { rows } = await query<{ id: string; target_url: string; status: string; source: string }>(
@@ -91,8 +92,9 @@ export async function projectCrawlPageView(evidence: Record<string, unknown>, vi
         ? {status:"available", url: `/api/scans/${visit.parentScanId}/full-site?formPage=${pageId}&formRef=${encodeURIComponent(form.formRef)}`}
         : {status: snapshot?.status === "withheld" ? "withheld" : "unavailable"} };
   });
+  const formObservations = [...formRows, ...afterAccept.rows].map(withFormDestinationEvidence);
   const report = {scan:{id:visit.attemptId}, resourceInventory:inventory, gpcResourceInventory, californiaPrivacyReview:assessment,
-    collectionTableRows:[...formRows,...afterAccept.rows], afterAcceptFormsLimited:afterAccept.limited,
+    collectionTableRows:formObservations, afterAcceptFormsLimited:afterAccept.limited,
     actionInventories:{
       accept:projectVerifiedActionResourceInventory({pageId,action:"accept",projection:choice?.postAcceptEvidenceProjection}),
       reject:projectVerifiedActionResourceInventory({pageId,action:"reject",projection:choice?.postRefusalEvidenceProjection}),
@@ -141,6 +143,6 @@ export async function projectCrawlPageView(evidence: Record<string, unknown>, vi
     ? `/api/scans/${visit.parentScanId}/full-site?imagePage=${pageId}&attempt=${visit.attemptId}` : null;
   return {...(imageHref ? { imageHref } : {}), ...(gpcRequestInventory ? { gpcRequestInventory } : {}), evidenceReport, retainedRows, url, tiles, score, california, assessment, findings, timeline, activity, coverage, overview:inventory.requestMetric?.overview,
     inventory, gpcResourceInventory, actionInventories:report.actionInventories,
-    formRows: [...formRows,...afterAccept.rows], formsLimited:forms?.coverage.status !== "complete", afterAcceptLimited:afterAccept.limited,
+    formRows: formObservations, formsLimited:forms?.coverage.status !== "complete", afterAcceptLimited:afterAccept.limited,
     startedAt:visit.startedAt, completedAt:visit.completedAt};
 }

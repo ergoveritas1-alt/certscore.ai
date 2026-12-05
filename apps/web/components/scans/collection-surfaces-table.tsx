@@ -1,6 +1,7 @@
 "use client";
 import { FORM_REQUIREMENT_LABELS, formFieldRequirement, formNoticeAssociation, formNoticePlacement, formRequirementDetails, formRequiredInstruction, formUploadDetails } from "../../lib/scans/form-review-details";
 import { formSnapshotExplanation } from "../../lib/scans/form-snapshot-status";
+import { formDestinationCopy } from "../../lib/scans/form-destination-copy";
 import { historicalFormNoticeDisclosure, historicalNoticeRecipientLabel, NOTICE_ACTIVITY_TOPIC_LABELS } from "../../lib/scans/historical-privacy-notice-rows";
 import type { HistoricalPrivacyNoticeReportEvidence } from "../../server/scans/privacy-notice-report-evidence";
 import { CopyJsonButton } from "./copy-json-button";
@@ -199,7 +200,7 @@ export function CollectionSurfacesTable({ rows, loading = false, scanning = fals
                     <td className="min-w-40 px-3 py-2"><span className="block max-w-48 truncate font-medium capitalize" title={title}>{title}</span><span className={row.capturePhase ? "mt-0.5 inline-block whitespace-nowrap rounded bg-sky-100 px-1.5 text-[10px] font-semibold leading-4 text-sky-800" : "block text-zinc-500"}>{row.capturePhase ? reportFormPhaseLabel(row) : "Page observation"}</span></td>
                     <td className="whitespace-nowrap px-3 py-2 tabular-nums">{form.retainedFieldCount}{form.fieldsTruncated ? ` of ${form.candidateFieldCount}` : ""}</td>
                     <td className="px-3 py-2">{form.fields.length ? <FieldReview field={[...form.fields].sort((a,b)=>reviewRank(b)-reviewRank(a))[0]!}/> : "—"}</td>
-                    <td className="px-3 py-2"><span className="block max-w-44 truncate" title={form.actionHostname}>{form.actionHostname ?? (form.method === "dialog" ? "No submission" : "Not captured")}</span>{form.actionHostname ? <span className="block whitespace-nowrap text-zinc-500">{label(form.actionRelationship)}</span> : null}</td>
+                    <td className="px-3 py-2"><span className="block max-w-44 truncate" title={form.actionHostname}>{form.actionHostname ?? (form.method === "dialog" ? "No submission" : "Not captured")}</span>{form.actionHostname ? <span className="block whitespace-nowrap text-zinc-500">{row.destinationEvidence?.provider?.name ?? label(form.actionRelationship)}</span> : null}</td>
                     <td className="px-3 py-2"><a className="block max-w-44 truncate text-sky-800 hover:underline" href={pageHref(form.pageUrl)} title={form.pageUrl} target="_blank" rel="noopener noreferrer">{form.pageUrl.replace(/^https?:\/\//, "")}</a></td>
                     <td className="whitespace-nowrap px-3 py-2">{row.snapshot.status === "available" && row.snapshot.url.startsWith("/api/scans/") ? <button type="button" onClick={() => { if (row.snapshot.status === "available") setSnapshot({ title, url: row.snapshot.url }); }} aria-label={`View form: ${title}`} className="inline-block rounded-lg border border-zinc-200 px-3 py-1.5 text-sky-800 hover:border-sky-500">View form</button> : <span className="text-zinc-500" title={formSnapshotExplanation(row.snapshot.status === "available" ? undefined : row.snapshot.reason)}>{row.snapshot.status === "pending" ? "Pending" : row.snapshot.status === "withheld" ? "Withheld" : "Not captured"}</span>}</td>
                     <td className="whitespace-nowrap px-3 py-2">{form.privacyDisclosure?.excerpts.length || notice ? <button type="button" aria-label={`View privacy disclosure: ${title}`} onClick={() => {
@@ -209,7 +210,10 @@ export function CollectionSurfacesTable({ rows, loading = false, scanning = fals
                   <tr data-expanded-details id={detailId} hidden={!open} className="border-b border-zinc-200 bg-slate-50/60"><td colSpan={columns.length} className="p-4">
                     <h3 className="mb-2 font-semibold">{title}</h3>
                     {row.capturePhase === "after_accept_click" ? <p className="my-2 max-w-xl text-xs text-zinc-500">Observed after the Accept click. This does not establish consent registration.{row.captureLimited ? " Capture was limited; other fields or forms may be missing." : ""}</p> : null}
-                    <p className="mb-3 text-xs text-zinc-600">{form.method.toUpperCase()} · Checkboxes / toggles: {controlsSummary(form.fields)}{form.fields.some(field => field.review?.preselectedMarketing) ? " · Preselected marketing opt-in — review" : ""}</p>
+                    {row.destinationEvidence ? <div className="mb-3 space-y-1 text-xs text-zinc-600" data-form-destination>
+                      {formDestinationCopy(row.destinationEvidence).map(line => <p key={line}>{line}</p>)}
+                    </div> : null}
+                    <p className="mb-3 text-xs text-zinc-600">{row.destinationEvidence ? "" : `${form.method.toUpperCase()} · `}Checkboxes / toggles: {controlsSummary(form.fields)}{form.fields.some(field => field.review?.preselectedMarketing) ? " · Preselected marketing opt-in — review" : ""}</p>
                     {requiredInstruction ? <p className="mb-3 text-xs text-zinc-700">{requiredInstruction}</p> : null}
                     {form.fields.length ? <p className="mb-3 text-xs text-zinc-600">Field requirements reflect captured signals. Submission was not tested.</p> : null}
                     <FormPrivacyDisclosure form={form} open={disclosureOpen === row.id} notice={notice} />
@@ -230,7 +234,7 @@ export function CollectionSurfacesTable({ rows, loading = false, scanning = fals
                       })}</tbody>
                     </table> : <p>No field details were retained.</p>}
                     <details className="mt-3 text-xs text-zinc-600"><summary className="cursor-pointer">Technical evidence</summary>
-                      <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-all rounded border bg-white p-3">{JSON.stringify({observationRef:row.id,captureProvenance:row.captureProvenance,formRef:form.formRef,method:form.method,confidence:form.confidence,directVsInferred:form.directVsInferred,evidenceRefs:form.evidenceRefs,fields:form.fields},null,2)}</pre>
+                      <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-all rounded border bg-white p-3">{JSON.stringify({observationRef:row.id,captureProvenance:row.captureProvenance,formRef:form.formRef,method:form.method,destinationEvidence:row.destinationEvidence,confidence:form.confidence,directVsInferred:form.directVsInferred,evidenceRefs:form.evidenceRefs,fields:form.fields},null,2)}</pre>
                     </details>
                     {form.fieldsTruncated ? <p className="mt-3 text-amber-800">{form.candidateFieldCount - form.retainedFieldCount} field(s) were omitted by the capture limit.</p> : null}
                   </td></tr>
