@@ -1,7 +1,7 @@
 "use client";
 import { formNoticePlacement, formRequiredIndicator, formRequiredInstruction, formUploadDetails } from "../../lib/scans/form-review-details";
 import { formSnapshotExplanation } from "../../lib/scans/form-snapshot-status";
-import { historicalFormNoticeDisclosure, NOTICE_ACTIVITY_TOPIC_LABELS } from "../../lib/scans/historical-privacy-notice-rows";
+import { historicalFormNoticeDisclosure, historicalNoticeRecipientLabel, NOTICE_ACTIVITY_TOPIC_LABELS } from "../../lib/scans/historical-privacy-notice-rows";
 import type { HistoricalPrivacyNoticeReportEvidence } from "../../server/scans/privacy-notice-report-evidence";
 import { CopyJsonButton } from "./copy-json-button";
 
@@ -96,7 +96,7 @@ export function FormPrivacyDisclosure({ form, open = false, notice }: {
         <p className="font-semibold text-zinc-900">{notice.label}</p>
         <p>{notice.reason}</p>
         {notice.sources.map(({ passage, sourceUrl, artifactId }) => <figure key={`${passage.documentId}:${passage.start}:${passage.end}`}>
-          {passage.activityTopic ? <p className="mb-1 font-medium text-zinc-900">{NOTICE_ACTIVITY_TOPIC_LABELS[passage.activityTopic]}</p> : null}
+          {passage.activityTopic ? <p className="mb-1 font-medium text-zinc-900">{historicalNoticeRecipientLabel(passage) ?? NOTICE_ACTIVITY_TOPIC_LABELS[passage.activityTopic]}</p> : null}
           <blockquote className="border-l-2 border-sky-200 pl-3 text-zinc-800">{passage.text}</blockquote>
           <figcaption className="mt-2 break-words">
             {pageHref(sourceUrl) ? <a className="text-sky-700 underline" href={pageHref(sourceUrl)} target="_blank" rel="noopener noreferrer">{sourceUrl}</a> : sourceUrl}

@@ -85,9 +85,11 @@ export function pdfPolicyEvidenceLines(report: CanonicalReportExport, layout: La
         const limit = row.id === "historical_notice_detected_services" || row.id === "international_transfers_disclosure" ? 1200 : 600;
         const activityCitations = row.evidenceRefs.filter(ref =>
           /^Supporting excerpt \(.+\)\. (?:Purpose|Legal basis|Retention|Consent withdrawal) · https?:\/\//.test(ref)).slice(0, 6);
+        const recipientCitations = row.evidenceRefs.filter(ref =>
+          /^Supporting excerpt \(.+\)\. (?:Named recipient|Recipient category|General recipient disclosure): .+ · https?:\/\//.test(ref)).slice(0, 6);
         const transferCitations = row.id === "international_transfers_disclosure"
           ? row.evidenceRefs.filter(ref => ref.startsWith("Supporting excerpt (")).slice(0, 2) : [];
-        const excerpts = [...new Set([citation, ...activityCitations, ...transferCitations])].flatMap(ref =>
+        const excerpts = [...new Set([citation, ...recipientCitations, ...activityCitations, ...transferCitations])].flatMap(ref =>
           ref ? [ref.length > limit ? `${ref.slice(0, limit - 1)}…` : ref] : []);
         const formAssessments = row.id === "historical_notice_detected_forms"
           ? row.evidenceRefs.filter(ref => ref.startsWith("Form observation (")) : [];

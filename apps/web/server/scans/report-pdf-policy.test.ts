@@ -96,3 +96,22 @@ test("the document policy table keeps transfer qualifications at the end of a re
   const cell = lines.find(line => line.kind === "tableRow")?.sourceCells?.[2];
   assert.ok(cell?.includes(quote) && cell.includes(other));
 });
+
+test("the document policy table preserves named, category and general recipient citations", () => {
+  const report = fixture();
+  const source = "https://example.test/privacy · policy-text";
+  const citations = [
+    `Supporting excerpt (Newsletter subscriptions). Named recipient: Mailchimp · ${source} · UTF-16 offsets 4–54: Your data is processed by Mailchimp on our behalf.`,
+    `Supporting excerpt (Product delivery). Recipient category: delivery partners · ${source} · UTF-16 offsets 55–116: We share only the data our delivery partners need for delivery.`,
+    `Supporting excerpt (Activity not specified). General recipient disclosure: service providers · ${source} · UTF-16 offsets 117–179: We may share customer data with service providers where needed.`,
+  ];
+  report.appendix.retainedPolicy = {
+    id: "policy", rows: [{
+      id: "recipients_vendor_categories_disclosure", title: "Recipients and vendor categories",
+      displayStatus: "Limited", evidenceRefs: citations,
+    }],
+  } as NonNullable<CanonicalReportExport["appendix"]["retainedPolicy"]>;
+  const lines = pdfPolicyEvidenceLines(report, { text: text => [{ text: String(text) }], heading: text => ({ text }) });
+  const cell = lines.find(line => line.kind === "tableRow")?.sourceCells?.[2];
+  assert.ok(cell && citations.every(citation => cell.includes(citation)));
+});

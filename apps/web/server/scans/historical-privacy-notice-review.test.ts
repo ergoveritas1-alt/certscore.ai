@@ -182,7 +182,9 @@ test("a newsletter passage is bound to the uniquely identified signup and its ex
   const basis = "Our lawful basis for processing your data is your consent, which you can withdraw at any time by clicking the unsubscribe link in any newsletter.";
   const retention = "We retain your subscription data until you unsubscribe, or after 2 years of ina ctivity.";
   const search = `(iv) Search Engine Our website uses WordPress’s built-in search feature. ${searchPurpose} ${searchRetention}`;
-  const newsletter = `(v) Newsletter ${processing} ${basis} ${retention}`;
+  const namedPurpose = processing.replace("an email provider to", "a third-party provider, Mailchimp, to");
+  const recipient = "Your data is processed by Mailchimp on our behalf.";
+  const newsletter = `(v) Newsletter ${namedPurpose} ${recipient} ${basis} ${retention}`;
   const hosting = "(vi) Hosting We use a hosting provider to maintain the website.";
   const imageWithdrawal = "You have the right to withdraw your consent at any time, and we will promptly remove or stop using your images upon request.";
   const emailWithdrawal = "You can revoke your consent at any time. All you need to do is send us an informal e-mail.";
@@ -192,9 +194,13 @@ test("a newsletter passage is bound to the uniquely identified signup and its ex
   } });
   const passages = (id: "DSE-004" | "DSE-005" | "DSE-006", subject: string) =>
     numbered.results[id].find(row => row.subject === subject)?.passages.map(row => row.text);
-  assert.deepEqual(passages("DSE-004", "Newsletter subscriptions"), [processing]);
+  assert.deepEqual(passages("DSE-004", "Newsletter subscriptions"), [namedPurpose]);
   assert.deepEqual(passages("DSE-005", "Newsletter subscriptions"), [basis]);
   assert.deepEqual(passages("DSE-006", "Newsletter subscriptions"), [retention]);
+  const recipients = numbered.results["DSE-014"].filter(row => row.status === "passage_supported");
+  assert.deepEqual(recipients.map(({ subject, passages }) => [subject, passages[0]?.text, passages[0]?.recipient]), [
+    ["Newsletter subscriptions", recipient, { kind: "named", label: "Mailchimp" }],
+  ]);
   assert.deepEqual(numbered.results["DSE-016"].map(({ subject, status, passages }) =>
     [subject, status, passages.map(row => row.text)]), [
     ["Newsletter subscriptions", "passage_supported", [basis]],
@@ -206,7 +212,7 @@ test("a newsletter passage is bound to the uniquely identified signup and its ex
   assert.equal(numbered.results["DSE-005"].find(row => row.subject === "Search Engine")?.status, "ambiguous_association");
   assert.deepEqual(passages("DSE-005", "Search Engine"), []);
   assert.deepEqual(numbered.results["DSE-009"][0]?.passages.map(row => [row.activityTopic, row.text]), [
-    ["purpose", processing], ["legal_basis", basis], ["retention", retention],
+    ["purpose", namedPurpose], ["recipient", recipient], ["legal_basis", basis], ["retention", retention],
   ]);
   assert.deepEqual(numbered.results["DSE-009"][1]?.passages, []);
   assertExact(numberedText, numbered);
@@ -217,4 +223,31 @@ test("a newsletter passage is bound to the uniquely identified signup and its ex
   } });
   assert.deepEqual(sibling.results["DSE-009"][0]?.passages.map(row => row.text), [processing]);
   assert.ok(!sibling.results["DSE-016"].some(row => row.subject === "Newsletter subscriptions"));
+  const misplaced = review(fixtureDocument([search, `(v) Newsletter ${namedPurpose}`, hosting, recipient].join(" ")));
+  const mismatched = review(fixtureDocument(numberedText.replace("processed by Mailchimp", "processed by OtherCo")));
+  for (const candidate of [misplaced, mismatched]) {
+    assert.ok(candidate.results["DSE-014"].every(row => row.passages.every(passage => passage.recipient?.kind !== "named")));
+  }
+});
+
+test("a delivery supplier category retains both sentences, and general recipients have no activity assignment", () => {
+  const delivery = "We also work with a large number of suppliers who provide products and delivery services to us.";
+  const role = "We will only provide these companies with the information they need to deliver the service we have engaged them for and they are prohibited from using that information for any other purpose.";
+  const general = "We use trusted third parties to process personal data on our behalf.";
+  const text = `Privacy policy. ${delivery} ${role} ${general}`;
+  const document = { ...fixtureDocument(text), artifact: { id: "policy-text", sha256: createHash("sha256").update(text).digest("hex"), sizeBytes: Buffer.byteLength(text), uri: "s3://fixture/policy.txt" } };
+  const result = review(document, {
+    governingDocumentId: documentId,
+    services: [{ label: "RuntimeVendor", aliases: ["RuntimeVendor"], purpose: "Delivery", evidenceRef: "vendor:runtime",
+      uses: [{ evidenceRef: "networkEvent:net_1", pageUrl: URL, phase: "fresh_pre_consent" }] }],
+  });
+  assert.deepEqual(result.results["DSE-014"].filter(row => row.status === "passage_supported").map(({ subject, passages }) =>
+    [subject, passages[0]?.text, passages[0]?.recipient]), [
+    ["Product delivery", `${delivery} ${role}`, { kind: "category", label: "suppliers who provide products and delivery services" }],
+    ["Activity not specified", general, { kind: "general", label: "trusted third parties" }],
+  ]);
+  assertExact(text, result);
+  assert.ok(review(document).results["DSE-014"].every(row => row.passages.every(passage => !passage.recipient)));
+  const separated = review({ ...document, text: text.replace(role, `New purpose. ${role}`) }, { governingDocumentId: documentId });
+  assert.ok(separated.results["DSE-014"].every(row => row.passages.every(passage => passage.recipient?.kind !== "category")));
 });

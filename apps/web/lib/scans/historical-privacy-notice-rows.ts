@@ -5,7 +5,12 @@ import type { CollectionSurfaceTableRow } from "./collection-surface-table-row";
 export type CheckId = keyof HistoricalPrivacyNoticeReportEvidence["results"];
 type Answer = NonNullable<HistoricalPrivacyNoticeReportEvidence["results"][CheckId]>[number];
 type Passage = Answer["passages"][number];
-export const NOTICE_ACTIVITY_TOPIC_LABELS = { purpose: "Purpose", legal_basis: "Legal basis", retention: "Retention" };
+export const NOTICE_ACTIVITY_TOPIC_LABELS = { purpose: "Purpose", legal_basis: "Legal basis", retention: "Retention", recipient: "Recipient" };
+const RECIPIENT_LABELS = { named: "Named recipient", category: "Recipient category", general: "General recipient disclosure" };
+
+export function historicalNoticeRecipientLabel(passage: Passage) {
+  return passage.recipient ? `${RECIPIENT_LABELS[passage.recipient.kind]}: ${passage.recipient.label}` : undefined;
+}
 type Topic = {
   ids: readonly string[];
   title: string;
@@ -54,9 +59,9 @@ export const TOPICS = {
   },
   recipients: {
     ids: ["recipients_vendor_categories_disclosure"], title: "Recipients and vendor categories", checks: ["recipients"],
-    observed: "The notice names recipients or categories and explains their role.",
-    limited: "The notice names some recipients. Other roles or activities remain unresolved.",
-    unconfirmed: "Recipient roles could not be confirmed from the saved notice.",
+    observed: "The notice identifies recipients or recipient categories for specific activities.",
+    limited: "The notice describes recipients or recipient categories. Some activity links or roles need review.",
+    unconfirmed: "Recipient disclosures could not be confirmed from the saved notice.",
   },
   rights: {
     ids: ["data_subject_rights_disclosure"], title: "Privacy rights", checks: ["individual_rights", "consent_withdrawal"],
@@ -172,7 +177,8 @@ function replayRow(topicId: TopicId, evidence: HistoricalPrivacyNoticeReportEvid
       answer.passages.some(passage => verifiedDocument(evidence, passage.documentId)));
     // Customer-specific requirements that were never enabled and activities
     // without established applicability do not lower a positive disclosure.
-    const unresolved = answers.some(answer => !["passage_supported", "no_applicable_activity_established", "reviewer_input_required"].includes(answer.status));
+    const unresolved = answers.some(answer => !["passage_supported", "no_applicable_activity_established", "reviewer_input_required"].includes(answer.status) ||
+      (topicId === "recipients" && answer.passages.some(passage => passage.recipient?.kind === "general")));
     status = supported ? unresolved ? "Limited" : "Observed"
       : answers.length && answers.every(answer => answer.status === "not_observed_with_sufficient_coverage") ? "Not observed"
       : "Not confirmed";
@@ -269,12 +275,15 @@ export function historicalPrivacyNoticeEvidenceRefs(topic: TopicId, evidence: Hi
   }
   const checks: readonly CheckId[] = TOPICS[topic].checks;
   const refs = new Set<string>();
-  for (const { passage, supported, related, withdrawal } of historicalPrivacyNoticePassageMap(topic, evidence).values()) {
+  const mapped = [...historicalPrivacyNoticePassageMap(topic, evidence).values()];
+  if (topic === "recipients") mapped.sort((a, b) => Number(Boolean(b.passage.recipient)) - Number(Boolean(a.passage.recipient)));
+  for (const { passage, supported, related, withdrawal } of mapped) {
     const document = verifiedDocument(evidence, passage.documentId)!;
     const binding = document.artifact?.id ?? document.id;
     const source = `${document.finalUrl ?? document.sourceUrl} · ${binding} · UTF-16 offsets ${passage.start}–${passage.end}: ${passage.text}`;
     if (supported.size) {
-      const label = withdrawal ? CHECK_LABELS.consent_withdrawal : passage.activityTopic && NOTICE_ACTIVITY_TOPIC_LABELS[passage.activityTopic];
+      const label = historicalNoticeRecipientLabel(passage) ??
+        (withdrawal ? CHECK_LABELS.consent_withdrawal : passage.activityTopic && NOTICE_ACTIVITY_TOPIC_LABELS[passage.activityTopic]);
       const activity = label ? `${label} · ` : "";
       refs.add(`Supporting excerpt (${[...supported].join(", ")}). ${activity}${source}`);
     }

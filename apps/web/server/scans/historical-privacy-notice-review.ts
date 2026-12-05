@@ -32,9 +32,17 @@ export type HistoricalNoticeService = {
   unboundEvidenceRefs?: string[];
   uses: { evidenceRef: string; pageUrl: string; phase: string | null }[];
 };
-const ACTIVITY_RULE = { purpose: "DSE-004", legal_basis: "DSE-005", retention: "DSE-006" } as const;
+const ACTIVITY_RULE = { purpose: "DSE-004", legal_basis: "DSE-005", retention: "DSE-006", recipient: "DSE-014" } as const;
 type ActivityTopic = keyof typeof ACTIVITY_RULE;
-type Passage = { documentId: string; start: number; end: number; text: string; section?: string; activityTopic?: ActivityTopic };
+type Passage = {
+  documentId: string;
+  start: number;
+  end: number;
+  text: string;
+  section?: string;
+  activityTopic?: ActivityTopic;
+  recipient?: { kind: "named" | "category" | "general"; label: string };
+};
 type Answer = {
   subject: string;
   status: Status;
@@ -197,8 +205,16 @@ function newsletterAndSearchActivities(document: ReviewDocument) {
     if (/^Newsletter\s+(?=We (?:use|engage)\b)/i.test(section)) {
       const purposes = delivery.filter(item => item.start >= start && item.end <= end);
       if (purposes.length !== 1) return [];
+      const purpose = purposes[0]!;
+      const provider = purpose.text.match(/^We (?:use|engage) a third-party provider, ([\p{Lu}][\p{L}\p{N}'’-]{2,40}(?: [\p{Lu}][\p{L}\p{N}'’-]{1,30}){0,3}), to /u)?.[1];
+      const role = text.slice(purpose.end, end).match(/^(\s+)(Your data is processed by ([^.!?]{3,100}) on our behalf\.)/);
+      const recipient = provider && role?.[3] === provider
+        ? [{ ...passage(purpose.documentId, text, purpose.end + role[1]!.length, purpose.end + role[0].length),
+          activityTopic: "recipient" as const, recipient: { kind: "named" as const, label: provider } }]
+        : [];
       return [{ subject: "Newsletter subscriptions", passages: [
-        { ...purposes[0]!, activityTopic: "purpose" as const },
+        { ...purpose, activityTopic: "purpose" as const },
+        ...recipient,
         ...cite("legal_basis", /\bOur lawful basis for processing your data is your consent(?:, which you can withdraw\b[^.!?]{1,300})?\./gi),
         ...cite("retention", /\bWe retain your subscription data until you unsubscribe, or after \d{1,2} years? of ina\s*ctivity\./gi),
       ] }];
@@ -211,6 +227,29 @@ function newsletterAndSearchActivities(document: ReviewDocument) {
       ...cite("retention", /\bGA4 automatically deletes search-related event data after \d{1,2} months?\./gi),
     ] }];
   });
+}
+
+function governingRecipientDisclosures({ source, passages }: ReviewDocument): Answer[] {
+  const supported: Answer[] = [];
+  for (const [index, row] of passages.entries()) {
+    const supplier = row.text.match(/^We (?:also )?work with (?:a large number of )?(suppliers who provide products and delivery services) to us\.$/i);
+    const next = passages[index + 1];
+    if (supplier?.[1] && next && /^\s+$/.test(source.text!.slice(row.end, next.start)) &&
+        /^We will only provide these companies with the information they need to deliver the service we have engaged them for and they are prohibited from using that information for any other purpose\.$/i.test(next.text)) {
+      supported.push(answer("Product delivery", "passage_supported",
+        "The notice describes what information the suppliers receive and limits its use to the service they were engaged to deliver.",
+        [{ ...passage(row.documentId, source.text!, row.start, next.end), recipient: { kind: "category", label: supplier[1] } }]));
+    }
+    const general = row.text.match(/^(?:Data Processors )?(?<statement>We use (?<category>trusted third parties) to process personal data on our behalf\.)$/i)?.groups ??
+      row.text.match(/^(?<statement>Whenever we share personal information about our customers or visitors to our website with our (?<category>service providers), we will put in place contracts which require the service provider to protect the information and keep it secure\.)$/i)?.groups;
+    if (general?.statement && general.category) {
+      const quote = passage(row.documentId, source.text!, row.end - general.statement.length, row.end);
+      supported.push(answer("Activity not specified", "passage_supported",
+        "The notice describes these recipients in general terms. The activity assignment requires review.",
+        [{ ...quote, recipient: { kind: "general", label: general.category } }]));
+    }
+  }
+  return supported;
 }
 
 function retainedDpoContacts(docs: ReviewDocument[]) {
@@ -366,8 +405,12 @@ export function buildHistoricalPrivacyNoticeReview(input: {
       if (id === "DSE-016") return WITHDRAWAL.test(value);
       return true;
     };
+    const governingDoc = id === "DSE-014" ? docs.find(doc => doc.source === governing) : undefined;
+    const recipientDisclosures = governingDoc?.source.artifact ? governingRecipientDisclosures(governingDoc) : [];
     const unmatched = references(all.filter(row => {
       if (!matches(row)) return false;
+      if (recipientDisclosures.some(disclosure => disclosure.passages.some(quote =>
+        quote.documentId === row.documentId && quote.start <= row.start && row.end <= quote.end))) return false;
       return !eligible.some(activity => activity.rows.some(candidate =>
         candidate.passage.documentId === row.documentId && candidate.passage.start <= row.start &&
         candidate.passage.end >= row.end && matchingActivity(candidate)));
@@ -377,8 +420,9 @@ export function buildHistoricalPrivacyNoticeReview(input: {
       if (supporting.length) return positive(activity.subject,
         `${label} appears in the same explicit activity clause or in a verified retained heading or table row.`, supporting);
       return answer(activity.subject, "ambiguous_association", `The retained activity does not have a uniquely bound ${label.toLowerCase()} passage.`,
-        reviewedOnly(activity) ? [] : references([...activity.rows.map(row => row.passage), ...unmatched]));
+        reviewedOnly(activity) ? [] : references([...activity.rows.map(row => row.passage), ...(id === "DSE-014" ? [] : unmatched)]));
     });
+    if (recipientDisclosures.length) results[id].push(...recipientDisclosures);
     if (id === "DSE-016") {
       const assigned = results[id].filter(row => row.status === "passage_supported").flatMap(row => row.passages);
       const other = docs.flatMap(doc => doc.passages.flatMap((row, index) => {
@@ -406,10 +450,10 @@ export function buildHistoricalPrivacyNoticeReview(input: {
         : answer(label, "no_applicable_activity_established", "No applicable activity could be established from the retained evidence. Applicability is open."));
     } else if (!results[id].length) {
       results[id].push(fallback(id, label, unmatched));
-    }
-    if (eligible.length && unmatched.length && id !== "DSE-016")
+    } else if (unmatched.length && id !== "DSE-016") {
       results[id].push(answer(`Other ${label.toLowerCase()} wording`, "ambiguous_association",
         "These passages have no verified activity or table-row association.", unmatched));
+    }
   }
   const directContact = passages.filter(row => DIRECT_CONTACT_CHANNELS.test(row.text) &&
     PURPOSE.test(row.text) && !excludesAssertion(row.text));
