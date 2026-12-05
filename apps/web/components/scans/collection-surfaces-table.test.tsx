@@ -118,7 +118,7 @@ test("after-click form observations retain context without claiming consent or a
 
 test("registered After Accept snapshots expose the actual image without an unconfirmed-click disclaimer", () => {
   const html = renderToStaticMarkup(<CollectionSurfacesTable rows={[{ ...row, capturePhase: "after_accept" }]} />);
-  assert.match(html, />After Accept click</);
+  assert.match(html, />After Accept</);
   assert.match(html, /View form: Contact us/);
   assert.doesNotMatch(html, /does not establish consent registration|Some forms or disclosures|have limited form coverage/);
 });
@@ -126,7 +126,7 @@ test("registered After Accept snapshots expose the actual image without an uncon
 
 test("form summary exposes disclosure and screenshot status with compact post-click context", () => {
   const html=renderToStaticMarkup(<CollectionSurfacesTable rows={[{...row,capturePhase:"after_accept",snapshot:{status:"unavailable"}}]}/>);
-  assert.match(html,/Forms observed after the Accept click/);
+  assert.match(html,/Forms observed after Accept/);
   assert.match(html,/Privacy disclosure/);
   assert.match(html,/Data type/);
   assert.match(html,/Screenshot/);
@@ -154,4 +154,27 @@ test("privacy disclosure is the last summary column and stays aligned with its c
   assert.equal(cells.length,7);
   assert.match(cells[5]!,/View form: Contact us/);
   assert.match(cells[6]!,/View privacy disclosure: Contact us/);
+});
+
+test("requirement wording distinguishes declarations, unexplained markers, and unknowns", async () => {
+  const { formFieldRequirement } = await import("../../lib/scans/form-review-details");
+  const field = { ...row.form.fields[0]!, required: false };
+  const legend = { marker: "*" as const, text: "* Required fields", source: "direct_form_instruction" as const };
+  const examples = [
+    [{ ...field, label: "Request" }, undefined, { status: "unknown", evidence: {} }],
+    [{ ...field, label: "Phone (optional)" }, undefined, { status: "optional", evidence: { explicitOptionalLabel: true } }],
+    [{ ...field, label: "Name*" }, undefined, { status: "unknown", evidence: { markerInLabel: "*" } }],
+    [{ ...field, label: "Name*" }, legend, { status: "required", evidence: { markerInLabel: "*", explainedByFormLegend: true } }],
+    [{ ...field, required: true, label: "Name*" }, undefined, { status: "required", evidence: { legacyRequiredSignal: true, markerInLabel: "*" } }],
+    [{ ...field, required: true, requiredIndicator: { nativeRequired: true } }, undefined, { status: "required", evidence: { nativeRequired: true } }],
+    [{ ...field, required: true, requiredIndicator: { nativeRequired: false, ariaRequired: "true" } }, undefined, { status: "required", evidence: { ariaRequired: "true" } }],
+    [{ ...field, requiredIndicator: { nativeRequired: false, ariaRequired: "false" } }, undefined, { status: "unknown", evidence: { ariaRequired: "false" } }],
+    [{ ...field, required: true, label: "Name (optional)", requiredIndicator: { nativeRequired: true, ariaRequired: "false" } }, undefined, { status: "conflicting", evidence: { nativeRequired: true, ariaRequired: "false", explicitOptionalLabel: true } }],
+    [{ ...field, label: "Name", requiredIndicator: { nativeRequired: false, visibleLabelMarker: "†" } }, legend, { status: "unknown", evidence: { visibleLabelMarker: "†" } }],
+  ] as const;
+  for (const [input, instruction, expected] of examples) assert.deepEqual(formFieldRequirement(input, instruction), expected);
+  const html = renderToStaticMarkup(<CollectionSurfacesTable rows={[{ ...row, form: { ...row.form, fields: [examples[0][0], { ...examples[1][0], fieldRef: "phone" }] } }]} />);
+  assert.match(html, /Unknown/);
+  assert.match(html, /Marked optional/);
+  assert.match(html, /Submission was not tested/);
 });

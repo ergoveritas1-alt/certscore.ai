@@ -1,6 +1,6 @@
 import { siteRejectActivityLabel, siteRejectChoiceLabel, siteRejectClickLabel, siteRejectCoverageSummary } from "@certscore/api-contracts";
 import { describeRuntimeCookieDuration } from "../../lib/scans/runtime-cookie-evidence";
-import { formNoticePlacement, formRequiredIndicator, formRequiredInstruction, formUploadDetails } from "../../lib/scans/form-review-details";
+import { FORM_REQUIREMENT_LABELS, formFieldRequirement, formNoticeAssociation, formNoticePlacement, formRequirementDetails, formRequiredInstruction, formUploadDetails } from "../../lib/scans/form-review-details";
 import { formatReportSeconds, formatScanDurationSeconds, formatRetainedReportTiming } from "../../lib/scans/report-time";
 import { reportBrandDisplayName } from "../../lib/scans/report-brand-display-name";
 import {documentGpcDetails,readDocumentGpc} from './report-document-choice-details';
@@ -13,7 +13,7 @@ import { reportSectionInFocus } from "../../lib/scans/report-framework-scope";
 import { reportStatusLabel } from "../../lib/scans/report-status-presentation";
 import { assertPublicReportPdfContent, publicReportPdfBaseUrl } from "./report-pdf-public-safety";
 import { pdfTestedUrl, pdfScanOrigination, pdfPublicWords, pdfConfidenceLabel, pdfReviewGroups, pdfOtherReviewGroups, pdfReportCounts, pdfInventoryRows, pdfRelatedCookieServices, reportFormInventory } from "./report-pdf-reader";
-import { reportFormPhaseLabel } from "../../lib/scans/report-form-inventory";
+import { reportFormPhaseLabel } from "../../lib/scans/collection-surface-table-row";
 import { reportFormScopeNote } from "./report-form-inventory";
 import { pdfConsentVisualFocus, type PdfVisualFocus } from "./report-pdf-visual";
 import { createHash } from "node:crypto";
@@ -601,7 +601,7 @@ function reportLines(report: CanonicalReportExport, image: PdfImage | null, appU
   formInventory.rows.forEach((row, formIndex) => {
     const form = row.form;
     lines.push({
-      text: `${formIndex + 1}. ${form.title ?? titleCase(form.surfaceType)} - ${reportFormPhaseLabel(row, Boolean(report.fullSite))}`,
+      text: `Form ${formIndex + 1}${form.title ? ` · ${form.title}` : ""} - ${reportFormPhaseLabel(row, Boolean(report.fullSite))}`,
       size: 11,
       bold: true,
       gapAfter: 1,
@@ -629,21 +629,28 @@ function reportLines(report: CanonicalReportExport, image: PdfImage | null, appU
     const instruction = formRequiredInstruction(form);
     if (instruction) lines.push(...wrappedLines(instruction, { indent: 10, size: 9 }));
     for (const excerpt of form.privacyDisclosure?.excerpts ?? []) {
-      const placement = excerpt.association === "inside_form" ? "Within this form"
-        : excerpt.association === "described_by" ? "Explicitly linked to this form" : "Beside this form";
-      lines.push(...wrappedLines(`Privacy disclosure: ${excerpt.text} ${placement}. ${formNoticePlacement(excerpt)}`, { indent: 10, size: 9 }));
+      lines.push(...wrappedLines(`Privacy disclosure: ${excerpt.text} ${formNoticeAssociation(excerpt)}. ${formNoticePlacement(excerpt)}`, { indent: 10, size: 9 }));
       for (const link of excerpt.links) {
         const url = sanitizeEvidenceRequestUrl(link.url, { query: "omit" });
         if (url) lines.push(...wrappedLines(`Captured privacy link: ${url}`, { indent: 10, size: 9 }));
       }
     }
+    if (row.noticeDisclosure) {
+      lines.push(...wrappedLines(`${row.noticeDisclosure.label}. ${row.noticeDisclosure.reason}`, { indent: 10, size: 9 }));
+      for (const { passage, artifactId, sourceUrl } of row.noticeDisclosure.sources) {
+        if (passage.activityTopic !== "purpose") continue;
+        lines.push(...wrappedLines(`Purpose in the verified governing notice: ${passage.text}`, { indent: 10, size: 9 }));
+        lines.push(...wrappedLines(`${sourceUrl} · ${artifactId} · UTF-16 offsets ${passage.start}–${passage.end} (end exclusive)`, { indent: 10, size: 8 }));
+      }
+    }
     form.fields.forEach((field, fieldIndex) => {
       const state = field.disabled ? "disabled" : field.readOnly ? "read-only" : "available";
-      const indicator = formRequiredIndicator(field);
+      const requirement = row.fieldRequirements?.[field.fieldRef] ?? formFieldRequirement(field, form.requiredLegend);
+      const indicator = formRequirementDetails(requirement);
       const details = [...(indicator ? [indicator] : []), ...formUploadDetails(field)];
       const flowGroup = details.length ? `form-${formIndex}-field-${fieldIndex}` : undefined;
       lines.push(...wrappedLines(
-        `Field ${fieldIndex + 1}: ${field.label ?? "Label not retained"}; element ${titleCase(field.elementType)}; input type ${titleCase(field.inputType)}; category ${titleCase(field.semanticCategory)}; required ${yesNo(field.required)};${field.checkedState ? ` selection ${field.checkedState};` : ""} state ${state}; disabled ${yesNo(field.disabled)}; read-only ${yesNo(field.readOnly)}; autocomplete ${field.autocompleteToken ?? "not retained"}; confidence ${formatConfidence(field.confidence)}; basis ${titleCase(field.directVsInferred)}.`,
+        `Field ${fieldIndex + 1}: ${field.label ?? "Label not retained"}; element ${titleCase(field.elementType)}; input type ${titleCase(field.inputType)}; category ${titleCase(field.semanticCategory)}; requirement ${FORM_REQUIREMENT_LABELS[requirement.status]};${field.checkedState ? ` selection ${field.checkedState};` : ""} state ${state}; disabled ${yesNo(field.disabled)}; read-only ${yesNo(field.readOnly)}; autocomplete ${field.autocompleteToken ?? "not retained"}; confidence ${formatConfidence(field.confidence)}; basis ${titleCase(field.directVsInferred)}.`,
         { indent: 18, size: 8, gapAfter: 1, flowGroup },
       ));
       for (const detail of details) {

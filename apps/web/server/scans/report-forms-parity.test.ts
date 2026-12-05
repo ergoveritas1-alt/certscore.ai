@@ -18,6 +18,9 @@ test("web, canonical export, PDF, Word content and v2 keep both after-Accept for
   assert.equal(rows.length, 2); assert.equal(web.formsSummary?.totalObserved, 2);
   assert.equal(web.metrics.forms, 2); assert.equal(web.metrics.fields, 9);
   assert.deepEqual(report.appendix.dataCollectionSurfaces.reportInventory!.rows, rows);
+  for (const row of rows) {
+    assert.deepEqual(Object.keys(row.fieldRequirements ?? {}), row.form.fields.map(field => field.fieldRef));
+  }
   assert.deepEqual(report.appendix.dataCollectionSurfaces.reportInventory!.summary, projectScanFormsSummary(scan));
   assert.equal(report.appendix.dataCollectionSurfaces.summary.totalForms, 0, "historical initial-page inventory keeps its own denominator");
   const inventory = reportFormInventory(report);
@@ -28,6 +31,7 @@ test("web, canonical export, PDF, Word content and v2 keep both after-Accept for
   const content = canonicalReportDocumentContent(report).lines.map(line => line.text).join("\n");
   assert.match(content, /Inventory summary: 2 recorded forms; 9 recorded fields/); assert.match(content, /Initial page: 0; after Accept: 2/);
   assert.match(content, /capture was limited/); assert.match(content, /Contact field 8/); assert.match(content, /Search/);
+  assert.match(content, /requirement Unknown/);
   assert.doesNotMatch(content, /\nNo forms found\./);
   const v2 = buildReportPdfV2Model(report);
   assert.match(v2.topics.find(topic => topic.title === "Forms")!.summary, /2 form observations; 2 after Accept/);
