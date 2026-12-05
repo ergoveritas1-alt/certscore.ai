@@ -4,7 +4,7 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { HistoricalPrivacyNoticeReportEvidence } from "../../server/scans/local-historical-privacy-notice";
 import { SHADOW_REPORT } from "./report-lab/shadow-report-data";
-import { EvidenceDirectory } from "./report-lab/shadow-scan-report";
+import { EvidenceDirectory, SignalSnapshot } from "./report-lab/shadow-scan-report";
 import { historicalPrivacyNoticePassages } from "./historical-privacy-notice-evidence";
 import { historicalFormNoticeDisclosure, historicalPrivacyNoticeEvidenceRefs, historicalPrivacyNoticeRows, historicalServiceNoticeDisclosure } from "../../lib/scans/historical-privacy-notice-rows";
 import type { CollectionSurfaceTableRow } from "../../lib/scans/collection-surface-table-row";
@@ -190,4 +190,31 @@ test("a shared passage supports only the confirmed service in the popover and re
   assert.ok(refs.some(ref => ref.startsWith("Related wording (Example Tag Manager).")));
   assert.ok(!refs.some(ref => ref.startsWith("Supporting excerpt") && ref.includes("Example Tag Manager")));
   assert.ok(refs.includes("networkEvent:net_1") && refs.includes("networkEvent:net_2"));
+});
+
+test("the policy overview counts verified wording once and opens the retained assessment", () => {
+  const passage = { documentId, start: 100, end: 145, text: "You may correct or delete the data we hold." };
+  const supported = { status: "passage_supported" as const, reason: "Supported wording.", passages: [passage] };
+  const updated = { ...report, historicalPrivacyNotice: { ...evidence, results: {
+    ...evidence.results,
+    individual_rights: [
+      { ...supported, subject: "rectification" },
+      { ...supported, subject: "erasure" },
+      { ...unavailable, subject: "access", passages: [] },
+    ],
+    processing_purposes: [{ ...supported, status: "ambiguous_association" as const, subject: "Related wording" }],
+  } } };
+  const recap = "Privacy notice verified · 2 topics with verified passages · Coverage needs review";
+  const policy = buildDetailedEvidenceExport(updated).detailedEvidence.sections.find(section => section.id === "policy");
+  assert.equal(policy?.recap, recap);
+  assert.equal(policy?.rows.find(row => row.id === "data_subject_rights_disclosure")?.status, "Limited");
+  const snapshot = renderToStaticMarkup(<SignalSnapshot report={updated} />);
+  assert.ok(snapshot.includes(recap));
+  assert.match(snapshot, /href="#gdpr-eprivacy-policy-assessment"/);
+
+  const missingDocument = { ...updated, historicalPrivacyNotice: { ...updated.historicalPrivacyNotice,
+    documents: evidence.documents.map(document => ({ ...document, textVerified: false })),
+  }, policySurfaceLinkObserved: true };
+  assert.equal(buildDetailedEvidenceExport(missingDocument).detailedEvidence.sections.find(section => section.id === "policy")?.recap,
+    "Privacy notice unverified · 0 topics with verified passages · Coverage needs review");
 });

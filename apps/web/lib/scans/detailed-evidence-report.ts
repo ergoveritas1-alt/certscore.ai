@@ -1,3 +1,5 @@
+import { retainedPolicyCoverage } from "./gdpr-snapshot-evidence";
+import { consentChoicesRecap } from "./consent-choices-recap";
 import { projectAdTechRequestDetails } from "./adtech-request-details";
 import { projectRejectPresenceDetails } from "./reject-presence-details";
 import {
@@ -107,8 +109,8 @@ export function buildDetailedEvidenceExport(report: ShadowReportData) {
   }];
   const consent = section("consent", layout.consentRows, "consentRows", layout.consentLinks);
   // Visibility counts follow the existing reportability projection; action registration is separate.
-  consent.recap = report.consentControlsAvailable !== false
-    ? `${Object.values(report.controls).filter(value => value === "Observed").length} of 3 controls observed` : "Control evidence unavailable";
+  consent.recap = consentChoicesRecap(audit, report.rejectVisitObservation)?.text ?? (report.consentControlsAvailable !== false
+    ? `${Object.values(report.controls).filter(value => value === "Observed").length} of 3 controls observed` : "Control evidence unavailable");
   sections.push(consent, section("tracking", report.trackingExternalRows, "trackingExternalRows"),
     section("policy", layout.policyRows, "gdprTransparencyRows", {}, true),
     section("runtime", report.preConsentRuntimeRows, "preConsentRuntimeRows"),
@@ -116,6 +118,8 @@ export function buildDetailedEvidenceExport(report: ShadowReportData) {
   if (resolveReportReviewFocus(report.reviewFocus, report.scan.originCode) === "ccpa_cpra") sections.push(privacy.section);
   // Cookie disclosures are displayed in Policies but retain their canonical consent-row identity.
   const policy = sections.find(item => item.id === "policy")!;
+  const policyCoverage = retainedPolicyCoverage(layout.policyRows, layout.historicalNotice, report.verifiedPolicyDocumentUrls);
+  if (policyCoverage) policy.recap = policyCoverage.recap;
   for (const row of policy.rows) if (layout.cookieRows.some(cookie => cookie.id === row.id)) row.source.field = "consentRows";
   for (const [index, row] of layout.policyRows.entries()) {
     if (!row.noticeTopic || !layout.historicalNotice) continue;

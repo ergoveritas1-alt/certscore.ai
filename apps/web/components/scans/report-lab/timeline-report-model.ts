@@ -6,6 +6,7 @@ import { CHECKLIST_GROUPS, projectReportPriorityFindings, reportPriorityEvidence
 import { projectCaliforniaChoicePresence, projectCaliforniaPolicyChoiceMethods, projectCaliforniaFrictionlessGpcException, projectCaliforniaOptOutPresence } from "../../../lib/scans/california-choice-presence";
 import { retainedConsentVendor } from "../../../lib/scans/retained-consent-vendor";
 import { readCaliforniaPrivacyReviewFromConsent } from "@certscore/contracts";
+import { projectRejectVisitObservation } from "../../../lib/scans/consent-choices-recap";
 import { projectCmpAudit } from "../../../lib/scans/cmp-audit-projection";
 import { readAccessibilityAudit, projectAccessibilityAuditSummary } from "../../../lib/scans/accessibility-audit-evidence";
 import { projectScanScoreExplanation } from "../../../lib/api-v2/scan-report-summary";
@@ -798,6 +799,7 @@ export function buildTimelineReportModel(scanRecord: ScanDetailResponse, reviewe
     executiveRuntimeCards: projectExecutiveRuntimeCards(reportableChecklistRows.map(row => ({ ...row, retainedEvidence: row.criticalEvidence.retainedEvidence }))),
     preConsentRuntimeRows: evidenceRows.filter((row) => CHECKLIST_GROUPS.runtime.has(row.id)),
     rejectPath,
+    rejectVisitObservation: projectRejectVisitObservation(runtimeArtifacts?.postRefusalEvidenceProjection, retainedConsentAssessment(scanRecord), scanRecord.scan.id),
     relatedRows: [],
     scan: buildReportIdentity(scanRecord),
     score: { label: scoreLabel(score), value: score },

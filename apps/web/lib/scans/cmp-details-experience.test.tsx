@@ -4,6 +4,7 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { publicCmpAuditSchema } from "@certscore/api-contracts";
 import { consentControlAssessmentSchema } from "@certscore/contracts";
+import { consentChoicesRecap } from "./consent-choices-recap";
 import { cmpAuditWithChoiceProvider, cmpDetailsExperience, projectCmpAudit } from "./cmp-audit-projection";
 import { observedControlAssessment } from "./test-fixtures/observed-control-assessment";
 import { CmpDetails } from "../../components/scans/cmp-details";
@@ -219,4 +220,18 @@ test("a verified crawl choice identifies a canonical provider while its baseline
   assert.equal(cmpAuditWithChoiceProvider(baseline, "Unrecognized"), baseline);
   const identified = projectCmpAudit({ scanId: "page-attempt", consentVendor: "OneTrust" });
   assert.equal(cmpAuditWithChoiceProvider(identified, "Klaro"), identified);
+});
+
+test("Consent choices distinguishes a usable visit from an unusable visit with a possible challenge", () => {
+  const assessment = noSurface();
+  const project = () => projectCmpAudit({ scanId: "scan-1", consentControlAssessment: assessment });
+  assert.equal(consentChoicesRecap(project())?.text, "No cookie banner was observed on this visit.");
+  assessment.coverage.reasonCodes = ["potential_security_challenge"];
+  const audit = project();
+  assert.equal(audit.rows.find(row => row.id === "banner")?.status, "Not assessed");
+  assert.equal(consentChoicesRecap(audit)?.text, "Consent choices could not be assessed. The visit recorded a possible security challenge.");
+  const report = { ...SHADOW_REPORT, scan: { ...SHADOW_REPORT.scan, id: "scan-1" }, cmpAudit: audit, consentControlsAvailable: false };
+  assert.equal(buildDetailedEvidenceExport(report).detailedEvidence.sections.find(section => section.id === "consent")?.recap,
+    consentChoicesRecap(audit)?.text);
+  assert.equal(consentChoicesRecap(undefined, { durationMs: 1376 })?.targetId, "post-reject-action-evidence");
 });

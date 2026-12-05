@@ -1,5 +1,6 @@
 import { cmsSecurityProjectionSchema, formDestinationProjectionSchema, postRefusalReportProjectionSchema, type ConsentControlAssessment } from "@certscore/contracts";
 import { getCorrectionGuidance } from "../../lib/scans/checklist-correction-guidance";
+import { consentChoicesRecap, projectRejectVisitObservation } from "../../lib/scans/consent-choices-recap";
 import { projectCmpAudit } from "../../lib/scans/cmp-audit-projection";
 import { retainedConsentVendor } from "../../lib/scans/retained-consent-vendor";
 import { hydrateChecklistPolicyEvidence } from "../../lib/scans/checklist-evidence-index";
@@ -18,6 +19,8 @@ export function buildReportAppendixEvidence(scan: ScanDetailResponse, canonical:
   const vendor = retainedConsentVendor(scan);
   const cmpAudit = projectCmpAudit({ scanId: scan.scan.id, consentVendor: vendor, consentControlAssessment: assessment,
     checklistRows: canonical.checklistRows, unifiedFindings: canonical.ownerUnifiedFindings, normalizedConcerns: canonical.normalizedConcerns });
+  const consentChoices = consentChoicesRecap(cmpAudit,
+    projectRejectVisitObservation(scan.runtimeArtifacts?.postRefusalEvidenceProjection, assessment, scan.scan.id));
   const cms = cmsSecurityProjectionSchema.safeParse(scan.runtimeArtifacts?.cmsSecurity);
   const forms = formDestinationProjectionSchema.safeParse(scan.runtimeArtifacts?.formDestinations);
   const refusal = postRefusalReportProjectionSchema.safeParse(scan.runtimeArtifacts?.postRefusalEvidenceProjection);
@@ -79,7 +82,7 @@ export function buildReportAppendixEvidence(scan: ScanDetailResponse, canonical:
       explanation: row.explanation, note: row.note, correctionSteps: getCorrectionGuidance(JSON.stringify({ checklistItemId: row.id, status: row.status, assessmentStatus: row.assessmentStatus, evidenceState: row.evidenceState, coverageArea: row.label, retainedEvidence: retained })).steps, evidenceRefs: strings(row.evidenceRefs), facts,
       subchecks: (row.subchecks ?? []).map(check => ({ id: check.id, label: check.label, status: check.status, note: check.note, evidenceRefs: strings(check.evidenceRefs) })) };
   });
-  return { cmp: { provider: vendor, audit: cmpAudit }, checklistDetails, ...(rejectTiming ? { rejectTiming } : {}),
+  return { cmp: { provider: vendor, audit: cmpAudit }, ...(consentChoices ? { consentChoices } : {}), checklistDetails, ...(rejectTiming ? { rejectTiming } : {}),
     cmsSecurity: cms.success && cms.data.scanId === scan.scan.id ? cms.data : null,
     formDestinations: forms.success && forms.data.scanId === scan.scan.id ? forms.data : null };
 }

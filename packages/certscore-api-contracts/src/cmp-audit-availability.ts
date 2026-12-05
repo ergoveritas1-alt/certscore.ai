@@ -5,6 +5,7 @@ export const cmpAuditAvailabilityReasonSchema=z.enum([
   "document_unverified","visit_unusable","coverage_unavailable",
 ]);
 export const cmpAuditRecordedLimitationSchema=z.enum([
+  "document_changed","potential_security_challenge",
   "blank_or_unusable_page","loading_or_stalled","navigation_transport_failure","navigation_error",
   "consent_session_access_limited","access_denied_or_forbidden_page","captcha_or_challenge",
   "document_identity_mismatch","document_identity_unverified","geometry_document_mismatch",
@@ -22,6 +23,8 @@ const observations:Record<Reason,string>={
   coverage_unavailable:"Detailed consent-control checks were unavailable for this visit.",
 };
 const limitations:Record<Recorded,string>={
+  document_changed:"The consent document changed during capture.",
+  potential_security_challenge:"The visit recorded a possible security challenge.",
   blank_or_unusable_page:"Blank or unusable page evidence was recorded.",
   loading_or_stalled:"Loading or stalled page evidence was recorded.",
   navigation_transport_failure:"A navigation or transport failure was recorded.",
