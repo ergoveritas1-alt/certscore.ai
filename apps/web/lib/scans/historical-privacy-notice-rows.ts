@@ -186,13 +186,15 @@ function replayRow(topicId: TopicId, evidence: HistoricalPrivacyNoticeReportEvid
       : status === "Not observed" ? "No matching wording was found within the covered notice text."
       : topicId !== "transfers" && answers.length && answers.every(answer => answer.status === "artifact_unavailable") ? "" : topic.unconfirmed;
     if (topicId === "rights") {
-      if (status === "Limited") {
-        const rights = evidence.results.individual_rights;
-        const supportedRights = rights.filter(answer => answer.status === "passage_supported" &&
-          answer.passages.some(passage => verifiedDocument(evidence, passage.documentId)));
-        if (supportedRights.length > 0 && supportedRights.length < rights.length) {
-          summary = `Retained wording supports ${supportedRights.length} of ${rights.length} individual rights. The other rights could not be confirmed from the retained notice.`;
-        }
+      const rights = evidence.results.individual_rights;
+      const supportedRights = rights.filter(answer => answer.status === "passage_supported" &&
+        answer.passages.some(passage => verifiedDocument(evidence, passage.documentId)));
+      const route = supportedRights.flatMap(answer => answer.passages).find(passage =>
+        passage.rightsRequest && verifiedDocument(evidence, passage.documentId))?.rightsRequest;
+      if (route?.handling === "phone_call_forwarded_to_business") {
+        summary = `The notice directs access, correction, and deletion requests to ${route.email}. For phone-call requests, it asks for the number called and the approximate date and time, and says it forwards the request to the business that made or received the call.`;
+      } else if (status === "Limited" && supportedRights.length > 0 && supportedRights.length < rights.length) {
+        summary = `Retained wording supports ${supportedRights.length} of ${rights.length} individual rights. The other rights could not be confirmed from the retained notice.`;
       }
       const withdrawalPassages = evidence.results.consent_withdrawal.filter(answer => answer.status === "passage_supported")
         .flatMap(answer => answer.passages).filter(passage => verifiedDocument(evidence, passage.documentId));

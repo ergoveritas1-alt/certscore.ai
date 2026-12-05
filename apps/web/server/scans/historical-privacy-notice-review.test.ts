@@ -56,6 +56,74 @@ function reviewedGoverningSection(text: string, excerpt: string): HistoricalNoti
   }] }, artifact: { id: "policy-text", sha256: sha256(text), sizeBytes: Buffer.byteLength(text), uri: "s3://fixture/policy.txt" } };
 }
 
+const requestInstructions = "To ask what we hold about you, to correct it, or to have it deleted, write to privacy@example.test. If your request concerns a phone call, tell us the number called and the approximate date and time, and we will pass it to the business that made or received the call. We can delete call content before the 7-day period ends on request, but we must keep the do-not-call entry and the 5-year call record where the law requires.";
+
+function verifiedRightsSection(text: string, excerpt: string): HistoricalNoticeDocument {
+  const document = reviewedGoverningSection(text, excerpt);
+  return {
+    ...document,
+    artifactVerificationStatus: "verified",
+    surface: {
+      ...document.surface,
+      retainedPolicySections: document.surface.retainedPolicySections?.map(section => ({
+        ...section, heading: "Your choices and requests", extractionMethod: "html_heading_hierarchy",
+      })),
+    },
+  };
+}
+
+test("plain-language rights share the exact verified request and conditional forwarding instructions", () => {
+  const prefix = "🔎 Your choices and requests ";
+  const text = prefix + requestInstructions + " Changes and contact Questions about billing go to support@example.test.";
+  const doc = verifiedRightsSection(text, requestInstructions);
+  const options = { governingDocumentId: documentId };
+  const result = review(doc, options);
+  const rights = result.results["DSE-003"];
+  assert.deepEqual(rights.filter(row => row.status === "passage_supported").map(row => row.subject),
+    ["access", "rectification", "erasure"]);
+  assert.deepEqual(rights.filter(row => row.status === "insufficient_retained_evidence").map(row => row.subject),
+    ["restriction", "objection", "portability"]);
+  for (const row of rights.filter(row => row.status === "passage_supported")) {
+    assert.deepEqual(row.passages, [{
+      documentId, start: prefix.length, end: prefix.length + requestInstructions.length,
+      text: requestInstructions, section: "Your choices and requests",
+      rightsRequest: { email: "privacy@example.test", handling: "phone_call_forwarded_to_business" },
+    }]);
+  }
+  assertExact(text, result);
+  const duplicated = verifiedRightsSection(text + " " + requestInstructions, requestInstructions);
+  const mismatchedSection = {
+    ...doc, surface: { ...doc.surface, retainedPolicySections: doc.surface.retainedPolicySections?.map(section => ({
+      ...section, evidenceTextSha256: "a".repeat(64),
+    })) },
+  };
+  for (const unbound of [
+    review(duplicated, options), review(mismatchedSection, options),
+    review({ ...doc, artifactVerificationStatus: "verification_failed" }, options), review(doc),
+  ]) {
+    assert.ok(unbound.results["DSE-003"].every(row => row.status !== "passage_supported"));
+  }
+});
+
+test("rights on a restricted list do not inherit a generic or nearby email route", () => {
+  const rights = "If you are located in the EU, you may have the right to rectification of your personal data, the right to request the deletion of your personal data, and the right to object to the processing of your personal data.";
+  for (const contact of [
+    "If you have any questions about this notice, write to support@example.test.",
+    "For billing requests, write to billing@example.test. If your request concerns a phone call, tell us the number called and the approximate date and time, and we will pass it to the business that made or received the call.",
+  ]) {
+    const text = rights + " " + contact;
+    const result = review(verifiedRightsSection(text, text), { governingDocumentId: documentId });
+    const supported = result.results["DSE-003"].filter(row => row.status === "passage_supported");
+    assert.deepEqual(supported.map(row => row.subject), ["rectification", "erasure", "objection"]);
+    assert.ok(supported.every(row => row.passages.length === 1 && row.passages[0]?.text === rights &&
+      !row.passages[0].rightsRequest));
+  }
+  const interrupted = requestInstructions.replace("write to privacy@example.test.",
+    "see our privacy choices. For billing requests, write to support@example.test.");
+  const result = review(verifiedRightsSection(interrupted, interrupted), { governingDocumentId: documentId });
+  assert.ok(result.results["DSE-003"].every(row => row.status === "insufficient_retained_evidence"));
+});
+
 test("direct requests retain the alternative bases and the stated interest within the named channels", () => {
   const purpose = "Request by e-mail, telephone or fax If you contact us by e-mail, telephone or fax, your enquiry including all resulting personal data (name, enquiry) will be stored and processed by us for the purpose of processing your request.";
   const basis = "The processing of this data is based on Art. 6 (1) lit. b GDPR if your request is related to the performance of a contract or is necessary for the implementation of pre-contractual measures. In all other cases, the processing is based on your consent (Art. 6 (1) lit. a GDPR) and/or on our legitimate interests (Art. 6 (1) lit. f GDPR)";
