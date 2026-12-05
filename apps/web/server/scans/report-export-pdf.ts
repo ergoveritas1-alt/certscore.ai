@@ -235,6 +235,8 @@ function formatConfidence(value: unknown) {
   return pdfConfidenceLabel(value);
 }
 
+export type PdfTableCellLink = { column: number; href: string; offset: number };
+
 export type PdfLine = {
   text: string;
   size?: number;
@@ -264,6 +266,7 @@ export type PdfLine = {
   tableId?: string;
   cells?: string[][];
   sourceCells?: string[];
+  cellLink?: PdfTableCellLink & { firstLine: number; endLine: number };
   tableRowContinuation?: boolean;
   columnWidths?: number[];
   chart?: { title: string; bars: Array<{ label: string; value: number }> };
@@ -786,8 +789,21 @@ function reportLines(report: CanonicalReportExport, image: PdfImage | null, appU
     ...wrappedLines(`Scan ID: ${report.scan.id}`, { size: 8 }),
     ...wrappedLines(workpaper ? "Open technical workpaper (JSON)" : "Download the technical workpaper (JSON) alongside this PDF from the scan report.", { size: 9, href: workpaper, gapAfter: 6 }),
   ];
-  const allLines = [...frontmatter, ...appendixLines, ...methodology].map(line => ({ ...line, text: pdfPublicWords(line.text), cells: line.cells?.map(cell => cell.map(pdfPublicWords)), sourceCells: line.sourceCells?.map(pdfPublicWords) }));
-  assertPublicReportPdfContent(allLines.flatMap(line => [line.text, line.href ?? "", ...(line.cells?.flat() ?? []), ...(line.sourceCells ?? [])]));
+  const allLines = [...frontmatter, ...appendixLines, ...methodology].map(line => {
+    const link = line.cellLink;
+    const cells = line.cells?.map((cell, column) => cell.map((text, index) =>
+      link && column === link.column && index >= link.firstLine && index < link.endLine ? text : pdfPublicWords(text)));
+    const sourceCells = line.sourceCells?.map(pdfPublicWords);
+    const linkedCell = link && line.sourceCells?.[link.column];
+    if (link && linkedCell !== undefined && sourceCells) {
+      const before = pdfPublicWords(linkedCell.slice(0, link.offset));
+      const after = pdfPublicWords(linkedCell.slice(link.offset + link.href.length));
+      sourceCells[link.column] = before + link.href + after;
+      return { ...line, text: pdfPublicWords(line.text), cells, sourceCells, cellLink: { ...link, offset: before.length } };
+    }
+    return { ...line, text: pdfPublicWords(line.text), cells, sourceCells };
+  });
+  assertPublicReportPdfContent(allLines.flatMap(line => [line.text, line.href ?? "", line.cellLink?.href ?? "", ...(line.cells?.flat() ?? []), ...(line.sourceCells ?? [])]));
   if (!wrapText) return allLines;
   return allLines.flatMap((line, paragraphIndex) => {
     // Tables have a five-point bottom border offset. Give following prose a
@@ -1124,7 +1140,7 @@ function executivePage(report: CanonicalReportExport, hasLogo: boolean, headerTh
   return { commands, links };
 }
 
-function evidenceGraphicCommands(line: PdfLine, y: number) {
+function evidenceGraphicCommands(line: PdfLine, y: number, addLink: (href: string, bounds: number[]) => void) {
   const commands: string[] = [];
   const ink = "0.059 0.114 0.216";
   const muted = "0.278 0.333 0.412";
@@ -1136,7 +1152,19 @@ function evidenceGraphicCommands(line: PdfLine, y: number) {
     commands.push(`0.82 0.87 0.91 RG 0.5 w 50 ${y - height + 5} 512 ${height} re S`);
     let x = 50;
     line.cells.forEach((cell, index) => {
-      cell.forEach((value, row) => text(value, x + 8, y - 8 - row * 11, 8, line.kind === "tableHeader"));
+      cell.forEach((value, row) => {
+        const baseline = y - 8 - row * 11;
+        const link = line.cellLink;
+        if (link && index === link.column && row >= link.firstLine && row < link.endLine) {
+          const left = x + 8;
+          const right = left + pdfTextWidth(ascii(value), 8);
+          text(value, left, baseline, 8, false, "0.04 0.35 0.62");
+          commands.push(`0.04 0.35 0.62 RG 0.5 w ${left} ${baseline - 1} m ${right} ${baseline - 1} l S`);
+          addLink(new URL(link.href).href, [left, baseline - 2, right, baseline + 8]);
+        } else {
+          text(value, x + 8, baseline, 8, line.kind === "tableHeader");
+        }
+      });
       x += line.columnWidths?.[index] ?? 512 / line.cells!.length;
       if (index < line.cells!.length - 1) commands.push(`0.82 0.87 0.91 RG ${x} ${y + 5} m ${x} ${y - height + 5} l S`);
     });
@@ -1249,11 +1277,14 @@ export function renderCanonicalReportPdf(
     if (executive) commands.push(...executive.commands);
     const annotations: number[] = (executive?.links ?? []).map(link =>
       add(`<< /Type /Annot /Subtype /Link /Rect [${link.rect.join(" ")}] /Border [0 0 0] /Dest (${link.topic}) >>`));
+    const addUriLink = (href: string, bounds: number[]) => {
+      annotations.push(add(`<< /Type /Annot /Subtype /Link /Rect [${bounds.join(" ")}] /Border [0 0 0] /A << /S /URI /URI (${pdfString(href)}) >> >>`));
+    };
     for (const line of pageLines) {
       y -= line.gapBefore ?? 0;
       if (line.destination) destinations.set(line.destination, { pageIndex, y });
       if (line.internalDestination) annotations.push(add(`<< /Type /Annot /Subtype /Link /Rect [50 ${y - 3} 562 ${y + 10}] /Border [0 0 0] /Dest (${line.internalDestination}) >>`));
-      if (line.href && /^https?:\/\//i.test(line.href)) annotations.push(add(`<< /Type /Annot /Subtype /Link /Rect [50 ${y - 3} 562 ${y + 10}] /Border [0 0 0] /A << /S /URI /URI (${pdfString(ascii(line.href))}) >> >>`));
+      if (line.href && /^https?:\/\//i.test(line.href)) addUriLink(ascii(line.href), [50, y - 3, 562, y + 10]);
       if (line.kind === "chapterNavigation") {
         ["Overview", "Plan", "Evidence", "Workpaper"].forEach((label, index) => {
           const x = 50 + index * 128;
@@ -1286,7 +1317,7 @@ export function renderCanonicalReportPdf(
         continue;
       }
       if (line.cells || line.chart || line.overview) {
-        commands.push(...evidenceGraphicCommands(line, y));
+        commands.push(...evidenceGraphicCommands(line, y, addUriLink));
         y -= line.reservedHeight ?? 0;
         continue;
       }

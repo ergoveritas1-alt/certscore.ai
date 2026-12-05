@@ -36,6 +36,34 @@ function parts(buffer: Buffer) {
 }
 function text(xml: string) { return [...xml.matchAll(/<w:t(?: [^>]*)?>([\s\S]*?)<\/w:t>/g)].map(m => m[1]!.replaceAll("&amp;", "&").replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&quot;", '"')).join("\n"); }
 
+test("Word links the verified citation URL within the Privacy rights row", async () => {
+  const report = priorityReportFixture();
+  const source = "https://example.test/retained-privacy?section=rights";
+  const contact = "https://example.test/general-contact";
+  report.appendix.retainedPolicy = {
+    id: "policy",
+    counts: { checks: 2 },
+    rows: [{
+      id: "privacy_notice_availability", title: "Privacy policy", displayStatus: "Observed",
+      evidenceRefs: [`${source} · Verified text artifact`],
+    }, {
+      id: "data_subject_rights_disclosure", title: "Privacy rights", displayStatus: "Limited",
+      evidenceRefs: [`Supporting excerpt (access). ${source} · policy-text · UTF-16 offsets 0–70: Your information rights. Contact details: ${contact}`],
+    }],
+  } as NonNullable<typeof report.appendix.retainedPolicy>;
+
+  const archive = parts(await renderCanonicalReportDocx(report));
+  const row = [...archive.get("word/document.xml")!.matchAll(/<w:tr(?:\s[^>]*)?>[\s\S]*?<\/w:tr>/g)]
+    .find(match => text(match[0]).startsWith("Privacy rights\n"))?.[0];
+  assert.ok(row);
+  const links = [...row.matchAll(/<w:hyperlink\b[^>]*\br:id="([^"]+)"[^>]*>([\s\S]*?)<\/w:hyperlink>/g)];
+  assert.equal(links.length, 1);
+  assert.equal(text(links[0]![2]!), source);
+  assert.ok(archive.get("word/_rels/document.xml.rels")!.split("<Relationship").some(rel =>
+    rel.includes(`Id="${links[0]![1]}"`) && rel.includes(`Target="${source}"`) && rel.includes('TargetMode="External"')));
+  assert.ok(text(row).includes(contact));
+});
+
 test("Word embeds bounded workspace branding in both header themes without changing canonical content", async () => {
   const report = priorityReportFixture(), before = structuredClone(report);
   const logo = await sharp({ create: { width: 320, height: 120, channels: 4, background: "#036a91" } }).png().toBuffer();

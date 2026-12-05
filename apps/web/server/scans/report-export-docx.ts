@@ -26,6 +26,16 @@ function paragraph(text: string, options: { heading?: typeof HeadingLevel[keyof 
     spacing: { after: options.heading ? 140 : 100 }, keepNext: Boolean(options.heading || options.keepNext), widowControl: true });
 }
 
+function evidenceCellRuns(line: PdfLine, column: number, text: string, bold: boolean): ParagraphChild[] {
+  const link = line.cellLink;
+  if (link?.column !== column) return [new TextRun({ text: reportStatusLabel(text), bold, size: 18 })];
+  return [
+    new TextRun({ text: text.slice(0, link.offset), size: 18 }),
+    new ExternalHyperlink({ link: link.href, children: [new TextRun({ text: link.href, size: 18, color: "09599E", underline: {} })] }),
+    new TextRun({ text: text.slice(link.offset + link.href.length), size: 18 }),
+  ];
+}
+
 function evidenceTable(lines: PdfLine[]) {
   const header = lines[0]!;
   const columns = header.sourceCells?.length ?? header.cells?.length ?? 1;
@@ -46,7 +56,7 @@ function evidenceTable(lines: PdfLine[]) {
         margins: { top: 80, bottom: 80, left: 100, right: 100 },
         shading: index === 0 ? { fill: "E8EEF5" } : undefined,
         borders: { top: border, bottom: border, left: border, right: border },
-        children: [new Paragraph({ children: [new TextRun({ text: reportStatusLabel(text), bold: index === 0, size: 18 })],
+        children: [new Paragraph({ children: evidenceCellRuns(line, column, text, index === 0),
           spacing: { after: 40 }, widowControl: true })],
       })),
     })),
