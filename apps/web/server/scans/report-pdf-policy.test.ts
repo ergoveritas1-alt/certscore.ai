@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { CanonicalReportExport } from "./report-export";
 import { pdfPolicyEvidenceLines } from "./report-pdf-appendices";
+import { renderCanonicalReportPdf } from "./report-export-pdf";
+import { priorityReportFixture } from "./report-priority.fixture";
 
 function fixture() {
   return {
@@ -58,6 +60,32 @@ test("policy source references do not attribute a second document's excerpt to t
   assert.match(rows[0]!.cells![2]!.join(" "), /^S1\./);
   assert.match(rows[1]!.cells![2]!.join(" "), /^S2\./);
   assert.ok(lines.some(line => line.text === "S2: https://example.test/second-policy"));
+});
+
+test("the PDF links the cited verified notice inside the privacy rights evidence cell", () => {
+  const report = priorityReportFixture();
+  const source = "https://example.test/retained-privacy?section=rights";
+  const contact = "https://example.test/general-contact";
+  report.appendix.retainedPolicy = {
+    id: "policy",
+    counts: { checks: 2 },
+    rows: [{
+      id: "privacy_notice_availability", title: "Privacy policy", displayStatus: "Observed",
+      evidenceRefs: [`${source} · Verified text artifact`],
+    }, {
+      id: "data_subject_rights_disclosure", title: "Privacy rights", displayStatus: "Limited",
+      evidenceRefs: [`Supporting excerpt (access). ${source} · policy-text · UTF-16 offsets 0–70: Your information rights. Contact details: ${contact}`],
+    }],
+  } as NonNullable<CanonicalReportExport["appendix"]["retainedPolicy"]>;
+
+  const pdf = renderCanonicalReportPdf(report).toString("latin1");
+  assert.ok(pdf.includes(`(${source}) Tj`), "the printed notice URL is intact");
+  assert.ok(pdf.split("\n").some(line => line.includes("/Rect [280 ") && line.includes(`/URI (${source})`)),
+    "the rights evidence column contains an annotation for the exact source");
+  assert.ok(!pdf.includes(`/URI (${contact})`));
+
+  report.appendix.retainedPolicy.rows[0]!.evidenceRefs = [`${source} · Artifact unavailable`];
+  assert.ok(!renderCanonicalReportPdf(report).toString("latin1").includes(`/URI (${source})`));
 });
 
 test("the document policy table preserves separate supporting activity citations", () => {

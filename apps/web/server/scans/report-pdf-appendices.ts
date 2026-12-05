@@ -9,7 +9,7 @@ import { cmpCookieDeclarationLines, cmpCookieRemainingAfterAccept, cmpDeclaratio
 import { REPORT_TRANSPORT_CHECKS } from "../../lib/scans/report-runtime-inventory";
 import { pdfNarrativeFindings } from "./report-pdf-evidence";
 import type { CanonicalReportExport } from "./report-export";
-import type { PdfLine } from "./report-export-pdf";
+import type { PdfLine, PdfTableCellLink } from "./report-export-pdf";
 import { PDF_REPORT_TOPICS, pdfTopicForFinding, pdfTopicForRow, type PdfReportTopic } from "./report-pdf-topics";
 import { wrapPdfText } from "./report-pdf-fonts";
 import { evidenceSectionCounts, cmsEvidenceVersionLabel } from "../../lib/scans/detailed-evidence-presentation";
@@ -32,20 +32,33 @@ const label = (input: string) => input
 const setting = (checked: boolean | null) => checked === null ? "Not captured" : checked ? "On" : "Off";
 
 /** Rows wrap and continue across pages; no retained cell is clipped to a character limit. */
-export function pdfEvidenceTable(id: string, headers: string[], rows: string[][], widths?: number[]): PdfLine[] {
-  rows=rows.map(row=>row.map(reportStatusLabel));
+export function pdfEvidenceTable(id: string, headers: string[], rows: Array<string[] | { cells: string[]; link: PdfTableCellLink }>, widths?: number[]): PdfLine[] {
   if (!rows.length) return [];
   const columnWidths = widths ?? headers.map(() => 512 / headers.length);
   const headerCells = headers.map((header, index) => wrapPdfText(header, columnWidths[index]! - 16, 8, true));
   const result: PdfLine[] = [{ text: headers.join(" | "), kind: "tableHeader", tableId: id,
     cells: headerCells, sourceCells: headers, columnWidths, reservedHeight: Math.max(...headerCells.map(cell => cell.length)) * 11 + 8, gapBefore: 8 }];
-  for (const row of rows) {
+  for (const entry of rows) {
+    const row = (Array.isArray(entry) ? entry : entry.cells).map(reportStatusLabel);
+    const link = Array.isArray(entry) ? undefined : entry.link;
     const wrapped = row.map((cell, index) => wrapPdfText(cell, columnWidths[index]! - 16, 8));
+    let linkLines: { first: number; end: number } | undefined;
+    if (link) {
+      const cell = row[link.column]!;
+      const width = columnWidths[link.column]! - 16;
+      const before = wrapPdfText(cell.slice(0, link.offset).trimEnd(), width, 8);
+      const url = wrapPdfText(link.href, width, 8);
+      const after = wrapPdfText(cell.slice(link.offset + link.href.length).trimStart(), width, 8);
+      wrapped[link.column] = [...before, ...url, ...after];
+      linkLines = { first: before.length, end: before.length + url.length };
+    }
     const count = Math.max(...wrapped.map(cell => cell.length));
     for (let start = 0; start < count; start += 40) {
       const cells = wrapped.map(cell => cell.slice(start, start + 40));
       const height = Math.max(1, ...cells.map(cell => cell.length)) * 11 + 8;
-      result.push({ text: row.join(" | "), kind: "tableRow", tableId: id, cells, columnWidths, sourceCells: start === 0 ? row : undefined, tableRowContinuation: start > 0, reservedHeight: height });
+      result.push({ text: row.join(" | "), kind: "tableRow", tableId: id, cells, columnWidths, sourceCells: start === 0 ? row : undefined,
+        tableRowContinuation: start > 0, reservedHeight: height,
+        ...(link && linkLines ? { cellLink: { ...link, firstLine: linkLines.first - start, endLine: linkLines.end - start } } : {}) });
     }
   }
   if (result[1]) result[0]!.keepWithNextHeight = result[1].reservedHeight;
@@ -100,7 +113,12 @@ export function pdfPolicyEvidenceLines(report: CanonicalReportExport, layout: La
           : [];
         const formAssessments = row.id === "historical_notice_detected_forms"
           ? row.evidenceRefs.filter(ref => ref.startsWith("Form observation (")) : [];
-        return [row.title, row.displayStatus, [row.summary, ...rightsAssessments, ...interestAssessments, ...excerpts, ...formAssessments].filter(Boolean).join("\n")];
+        const beforeExcerpts = [row.summary, ...rightsAssessments, ...interestAssessments].filter(Boolean);
+        const cells = [row.title, row.displayStatus, [...beforeExcerpts, ...excerpts, ...formAssessments].join("\n")];
+        const source = isRights ? excerpts[0]?.match(/^((?:Supporting excerpt|Related wording) \([^\n]+?\)\. (?:Consent withdrawal · )?)(https?:\/\/\S+) · \S+ · UTF-16 offsets \d+[–-]\d+: /) : undefined;
+        const [, prefix, href] = source ?? [];
+        if (!prefix || !href || !sources.includes(href)) return cells;
+        return { cells, link: { column: 2, href, offset: [...beforeExcerpts, prefix].join("\n").length } };
       }), [145, 77, 290]),
     ];
   }
