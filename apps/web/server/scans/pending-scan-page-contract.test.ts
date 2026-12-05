@@ -67,11 +67,13 @@ test("timeline model is projection-backed for findings, checklist rows, inventor
   assert.match(report, /InventoryTypeIcon/);
   assert.match(report, /coverage\.review/);
   assert.match(report, />Policy surfaces</);
-  assert.match(report, /\{policySurfaceSummary\}/);
-  assert.match(report, /Policy discovery or document retrieval was incomplete/);
+  assert.match(report, /const policySurfaceStatus = projectPolicySurfaceStatus\(\s*privacyUrls,/);
+  assert.match(report, /\{policySurfaceStatus\.label\}/);
+  assert.match(report, /\{policySurfaceStatus\.detail\}/);
   assert.doesNotMatch(report, />Privacy surfaces</);
   assert.doesNotMatch(report, /observedPrivacyRows/);
-  assert.match(report, /<GdprEprivacyCoverageSummary rows=\{report\.gdprTransparencyRows\} policyUrls=\{privacyUrls\}/);
+  assert.match(report, /const policyCoverage = retainedPolicyCoverage\(policyRows, historicalNotice, report\.verifiedPolicyDocumentUrls\)/);
+  assert.match(report, /<GdprEprivacyCoverageSummary\b[^>]*\bretained=\{policyCoverage\}/);
   assert.match(report, /<CompactRejectPathCard projection=\{report\.rejectPath\} \/>/);
   assert.match(report, /data-testid="timeline-reject-path-card"/);
   assert.match(report, /data-testid=\{isAccept \? "post-accept-path-result" : "post-reject-timeline"\}/);
