@@ -6,6 +6,8 @@ import { NoGoBrowserExtensionRecovery } from "../no-go-browser-extension-recover
 import { signalSnapshotValueClass } from "../signal-snapshot-styles";
 import { GpcProductEvidence } from "../gpc-product-evidence";
 import { GpcVisitInventory } from "./gpc-visit-inventory";
+import { retainedPolicyCoverage } from "../../../lib/scans/gdpr-snapshot-evidence";
+import { consentChoicesRecap } from "../../../lib/scans/consent-choices-recap";
 import { GdprEprivacyCoverageSummary, GdprEprivacyReview } from "../gdpr-eprivacy-review";
 import { historicalPrivacyNoticePassages, HistoricalPrivacyNoticeRowDetails } from "../historical-privacy-notice-evidence";
 import { GPC_CUSTOMER_RESULTS_ENABLED } from "../../../lib/scans/gpc-customer-policy";
@@ -464,6 +466,9 @@ export function ControlStatusGrid({ compact = false, report }: { compact?: boole
 }
 
 export function SignalSnapshot({ report, siteOverview = false }: { report: ShadowReportData; siteOverview?: boolean }) {
+  const { policyRows, historicalNotice } = detailedEvidenceLayout(report);
+  const policyCoverage = retainedPolicyCoverage(policyRows, historicalNotice, report.verifiedPolicyDocumentUrls);
+  const visitRecap = consentChoicesRecap(report.cmpAudit, report.rejectVisitObservation);
   const consentControlSummary = report.crawlControlEvidence && Object.values(report.controls).every(value => value === "Unknown")
     ? "Unconfirmed" : getConsentControlSummaryLabel(report.controls);
   const consentCoverageLimited = Object.values(report.controls).some((value) => value === "Unknown");
@@ -503,12 +508,13 @@ export function SignalSnapshot({ report, siteOverview = false }: { report: Shado
             <EvidenceJumpLink targetId="cmp-details" className="basis-full text-xs">View {cmpDetailsExperience(report.cmpAudit, report.consentVendor).title} ↓</EvidenceJumpLink>
           </div>
         </details>
-        {report.consentControlsAvailable !== false ? <details suppressHydrationWarning className={signalRowClass}>
+        {report.consentControlsAvailable !== false || visitRecap ? <details suppressHydrationWarning className={signalRowClass}>
           <summary className={signalSummaryClass}>
             <span className="text-xs font-medium text-zinc-500">Consent controls</span>
-            <span className={signalSnapshotValueClass}>{consentControlSummary} <DisclosureChevron className="text-zinc-400 group-open/signal:rotate-180" /></span>
+            <span className={`${signalSnapshotValueClass} min-w-0 !shrink text-right`}>{visitRecap?.text ?? consentControlSummary} <DisclosureChevron className="text-zinc-400 group-open/signal:rotate-180" /></span>
           </summary>
-          <div className="mt-3"><p className="mb-2 text-xs font-semibold text-zinc-600">Consent choices</p><ControlStatusGrid compact report={report} /></div>
+          {report.consentControlsAvailable !== false && <div className="mt-3"><p className="mb-2 text-xs font-semibold text-zinc-600">Consent choices</p><ControlStatusGrid compact report={report} /></div>}
+          {visitRecap && <EvidenceJumpLink targetId={visitRecap.targetId} className="mt-3 inline-block text-xs">View consent evidence ↓</EvidenceJumpLink>}
           {report.acceptPath ? (
             <div className="mt-3" data-testid="timeline-accept-path-card">
               <CompactAcceptPathCard projection={report.acceptPath} />
@@ -534,7 +540,7 @@ export function SignalSnapshot({ report, siteOverview = false }: { report: Shado
             )}
           </ul>
         </details>
-        {(report.reviewFocus ?? resolveReportReviewFocus(undefined, report.scan.originCode)) === "ccpa_cpra" ? <CaliforniaCoverageSummary optOutSurfaces={report.optOutSurfaces} optOutPresence={report.californiaOptOutPresence} frictionlessGpcException={report.californiaFrictionlessGpcException?.assessment.scanId === report.scan.id ? report.californiaFrictionlessGpcException : null} policyChoiceMethods={report.californiaPolicyChoiceMethods?.scanId === report.scan.id ? report.californiaPolicyChoiceMethods : null} coverage={report.californiaScore?.reviewCoverage} choicePresence={report.californiaChoicePresence?.scanId === report.scan.id ? report.californiaChoicePresence : null} /> : <GdprEprivacyCoverageSummary rows={report.gdprTransparencyRows} policyUrls={privacyUrls} policySurfaceCoverage={report.policySurfaceCoverage} policySurfaceLinkObserved={report.policySurfaceLinkObserved} />}
+        {(report.reviewFocus ?? resolveReportReviewFocus(undefined, report.scan.originCode)) === "ccpa_cpra" ? <CaliforniaCoverageSummary optOutSurfaces={report.optOutSurfaces} optOutPresence={report.californiaOptOutPresence} frictionlessGpcException={report.californiaFrictionlessGpcException?.assessment.scanId === report.scan.id ? report.californiaFrictionlessGpcException : null} policyChoiceMethods={report.californiaPolicyChoiceMethods?.scanId === report.scan.id ? report.californiaPolicyChoiceMethods : null} coverage={report.californiaScore?.reviewCoverage} choicePresence={report.californiaChoicePresence?.scanId === report.scan.id ? report.californiaChoicePresence : null} /> : <GdprEprivacyCoverageSummary rows={report.gdprTransparencyRows} policyUrls={privacyUrls} retained={policyCoverage} policySurfaceCoverage={report.policySurfaceCoverage} policySurfaceLinkObserved={report.policySurfaceLinkObserved} />}
         <details suppressHydrationWarning className={signalRowClass}>
           <summary className={signalSummaryClass}>
             <span className="text-xs font-medium text-zinc-500">Transport security</span>
@@ -1583,10 +1589,12 @@ export function EvidenceDirectory({ report, compact = false, additionalEvidence,
   const notices = privacy?.evidence?.notices ?? [];
   const rightsAssessment = privacy ? report.californiaScore?.rightsAssessment : undefined;
   const hasRightsWording = rightsAssessment?.topics.some(topic => topic.status === "disclosed" && topic.passages.length);
-  const controlRecap = report.consentControlsAvailable !== false ? `${controlCount} of 3 consent controls observed` : "Consent control evidence unavailable";
-  const policyRecap = [policyRows.length ? evidenceSectionRecap(policyRows) : null,
+  const visitRecap = consentChoicesRecap(report.cmpAudit, report.rejectVisitObservation);
+  const controlRecap = visitRecap?.text ?? (report.consentControlsAvailable !== false ? `${controlCount} of 3 consent controls observed` : "Consent control evidence unavailable");
+  const policyCoverage = retainedPolicyCoverage(policyRows, historicalNotice, report.verifiedPolicyDocumentUrls);
+  const policyRecap = policyCoverage?.recap ?? ([policyRows.length ? evidenceSectionRecap(policyRows) : null,
     notices.length ? `${notices.length} ${notices.length === 1 ? "notice" : "notices"} retained` : null].filter(Boolean).join(" · ") ||
-    (hasRightsWording ? "Rights wording retained" : evidenceSectionRecap(policyRows));
+    (hasRightsWording ? "Rights wording retained" : evidenceSectionRecap(policyRows)));
   const sameSiteMeasurement = report.adTechDetails?.filter(row => row.kind === "same_site_measurement");
   const inventoryLink = hasResourceInventory ? <EvidenceJumpLink targetId="report-resource-inventory">View Services &amp; Resources</EvidenceJumpLink> : null;
   const policyUrls = report.verifiedPolicyDocumentUrls ?? [...new Set(policyRows.flatMap(row => row.policyEvidence?.sourceUrl ? [row.policyEvidence.sourceUrl] : []))];
@@ -1639,6 +1647,7 @@ export function EvidenceDirectory({ report, compact = false, additionalEvidence,
                 badge={<EvidenceHeaderStatus rows={consentRows.filter(row => row.id !== "reject_all_path_availability")} />} />
               {report.consentControlsAvailable !== false ? <div id="consent-choice-controls" className="mt-3 scroll-mt-6"><ControlStatusGrid compact report={report} /></div> :
                 !consentRows.length && !report.acceptPath && !report.rejectPath ? <EvidenceCoverageNote>Consent control evidence is unavailable for this visit.</EvidenceCoverageNote> : null}
+              {visitRecap && <EvidenceJumpLink targetId={visitRecap.targetId} className="mt-3 inline-block text-xs">View consent evidence ↓</EvidenceJumpLink>}
               <CaliforniaVerifiedPrivacyControls controls={verifiedPrivacyControls} />
               {report.acceptPath || report.rejectPath ? (
                 <div className="mt-5 grid gap-3 sm:grid-cols-2">

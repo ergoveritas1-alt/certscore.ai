@@ -125,6 +125,8 @@ export const detailedEvidenceOpenApiSchemas = {
         "items": {
           "type": "string",
           "enum": [
+            "document_changed",
+            "potential_security_challenge",
             "blank_or_unusable_page",
             "loading_or_stalled",
             "navigation_transport_failure",
@@ -1254,6 +1256,8 @@ export const detailedEvidenceOpenApiSchemas = {
                 "items": {
                   "type": "string",
                   "enum": [
+                    "document_changed",
+                    "potential_security_challenge",
                     "blank_or_unusable_page",
                     "loading_or_stalled",
                     "navigation_transport_failure",

@@ -13,6 +13,9 @@ export function buildCmpAuditAvailability(reason:CmpAuditAvailability["reason"],
     ...assessment!.document.reasonCodes,...assessment!.coverage.reasonCodes,
     ...assessment!.limitations.map(l=>l.code),...Object.values(assessment!.controls).flatMap(c=>c.reasonCodes),
   ] : []);
+  if (sourceAssessmentHash && assessment?.coverage.captureDiagnostic?.outcome === "document_changed") {
+    recorded.add("document_changed");
+  }
   const reasonCodes=cmpAuditRecordedLimitationSchema.options.filter(code=>recorded.has(code)).slice(0,8);
   return cmpAuditAvailabilitySchema.parse({contractVersion:"certscore.cmp-audit-availability.v1",reason,
     sourceAssessmentHash,reasonCodes,...cmpAuditAvailabilityWording(reason,reasonCodes),scoreEffect:"none",findingEffect:"none"});

@@ -18,6 +18,7 @@ export function useHasDetailedEvidence() {
 export function reportEvidenceIdFromHash(hash: string) {
   let id: string;
   try { id = decodeURIComponent(hash.replace(/^#/, "")); } catch { return null; }
+  if (id === "post-reject-action-evidence" || id === "gdpr-eprivacy-policy-assessment" || id === "cmp-criterion-banner") return id;
   if (id === HISTORICAL_POLICY_SOURCE_ANCHOR || id === MIXED_COLLECTION_EVIDENCE_ANCHOR) return id;
   const rowPrefix = "evidence-row-";
   if (id.startsWith(rowPrefix) && (isGdprTransparencyReportRowId(id.slice(rowPrefix.length)) ||

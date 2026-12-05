@@ -152,6 +152,7 @@ export type GpcResponseReportProjection = {
 };
 
 export type ShadowReportData = {
+  rejectVisitObservation?: import("../../../lib/scans/consent-choices-recap").RejectVisitObservation;
   historicalPrivacyNotice?: import("../../../server/scans/privacy-notice-report-evidence").HistoricalPrivacyNoticeReportEvidence;
   adTechDetails?: import("@certscore/api-contracts").ReportRequestDetail[];
   optOutSurfaces?: import("../../../lib/scans/public-first-layer-consent-evidence").PublicOptOutSurfaces;

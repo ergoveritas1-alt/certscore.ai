@@ -88,7 +88,8 @@ export function pdfPolicyEvidenceLines(report: CanonicalReportExport, layout: La
     });
     const missingSupplements = sourceRefs.filter(ref => ref.startsWith("Linked supplement candidate: ")).length;
     return [
-      ...layout.text("Retained policy evidence and coverage for the starting-page scan. The JSON workpaper includes full passages.", 9),
+      ...layout.text(retained.recap, 9),
+      ...layout.text("The JSON workpaper includes the full retained passages.", 9),
       ...sources.flatMap(source => layout.text(`Retained policy source: ${source}`, 9).map(line => ({ ...line, href: source }))),
       ...(missingSupplements ? layout.text(`${missingSupplements} linked supplement ${missingSupplements === 1 ? "candidate needs" : "candidates need"} review.`, 9) : []),
       ...pdfEvidenceTable("policy-disclosures", ["Disclosure", "Status", "Retained evidence"], retained.rows.map(row => {
@@ -205,6 +206,7 @@ export function appendixEvidenceLines(report: CanonicalReportExport, layout: Lay
   }
 
   const a = sections.consent;
+  if (dossier?.consentChoices) a.push(...layout.text(dossier.consentChoices.text));
   if (cmp) {
     if (cmp.audit.experience?.summary) a.push(...layout.text(formatRetainedReportTiming(cmp.audit.experience.summary)));
     if(cmp.audit.experience?.availability) a.push(layout.heading("Why detailed CMP checks are unavailable"),...layout.text(describeCmpAuditAvailability(cmp.audit.experience.availability)));
