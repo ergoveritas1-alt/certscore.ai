@@ -9,18 +9,49 @@ bucket="ergoveritas-com-static-199536052647"
 distribution_id="E3334DYFHSC1PR"
 apply=false
 sentinels_only=false
+klaro_dirty_only=false
 for arg in "$@"; do
   case "${arg}" in
     --apply) apply=true ;;
     --sentinels-only) sentinels_only=true ;;
-    *) echo "Usage: $0 [--apply] [--sentinels-only]" >&2; exit 1 ;;
+    --cross-page-reject-klaro-dirty-only) klaro_dirty_only=true ;;
+    *) echo "Usage: $0 [--apply] [--sentinels-only | --cross-page-reject-klaro-dirty-only]" >&2; exit 1 ;;
   esac
 done
+scope_count=0
+for scope in "${sentinels_only}" "${klaro_dirty_only}"; do
+  if [[ "${scope}" == true ]]; then scope_count=$((scope_count + 1)); fi
+done
+if [[ "${scope_count}" -gt 1 ]]; then
+  echo "Select one publication scope." >&2
+  exit 1
+fi
+immutable_scope="${klaro_dirty_only}"
+if [[ "${klaro_dirty_only}" == true ]]; then
+  klaro_dir="cross-page-reject-klaro-v1"
+  staging_root="$(mktemp -d)"
+  trap 'rm -rf "${staging_root}"' EXIT
+  node "${source_root}/${klaro_dir}/serve.mjs" --render-dirty-live "${staging_root}/${klaro_dir}"
+  source_root="${staging_root}"
+fi
+
 selected_sources() {
-  if [[ "${sentinels_only}" == true ]]; then
+  if [[ "${klaro_dirty_only}" == true ]]; then
+    for name in dirty-fixture-v2.js dirty-replay.json dirty.html; do
+      printf '%s\n' "${source_root}/${klaro_dir}/${name}"
+    done
+  elif [[ "${sentinels_only}" == true ]]; then
     printf '%s\n' "${source_root}/manifest.json" "${source_root}"/sentinels/*.html
   else
-    find "${source_root}" -type f -print
+    find "${source_root}" -path "${source_root}/cross-page-reject-klaro-v1" -prune -o -type f -print
+  fi
+}
+
+upload_sources() {
+  if [[ "${immutable_scope}" == true ]]; then
+    selected_sources
+  else
+    selected_sources | sort
   fi
 }
 
@@ -40,6 +71,17 @@ distribution_origin="$(aws cloudfront get-distribution --id "${distribution_id}"
 expected_origin="${bucket}.s3.${aws_region}.amazonaws.com"
 [[ "${distribution_origin}" == "${expected_origin}" ]] || { echo "Refusing origin ${distribution_origin}; expected ${expected_origin}." >&2; exit 1; }
 
+if [[ "${klaro_dirty_only}" == true ]]; then
+  bucket_versioning="$(aws s3api get-bucket-versioning --bucket "${bucket}" --expected-bucket-owner "${expected_account}" --query Status --output text)"
+  [[ "${bucket_versioning}" == "Enabled" ]] || { echo "A_dirty replacement requires an enabled rollback version." >&2; exit 1; }
+  dirty_key=".well-known/certscore-canary/${klaro_dir}/dirty.html"
+  read -r dirty_etag dirty_version < <(aws s3api head-object --bucket "${bucket}" --expected-bucket-owner "${expected_account}" \
+    --key "${dirty_key}" --query '[ETag, VersionId]' --output text)
+  [[ -n "${dirty_etag}" && -n "${dirty_version}" && "${dirty_version}" != "None" && "${dirty_version}" != "null" ]] ||
+    { echo "A_dirty rollback version is unavailable." >&2; exit 1; }
+  echo "A_dirty previous S3 version ${dirty_version}"
+fi
+
 invalidation_paths=()
 while IFS= read -r source_path; do
   relative="${source_path#${source_root}/}"
@@ -50,23 +92,52 @@ while IFS= read -r source_path; do
     *.css) content_type="text/css" ;;
     *.json) content_type="application/json" ;;
     *.svg) content_type="image/svg+xml" ;;
+    *.txt) content_type="text/plain" ;;
     *) content_type="application/octet-stream" ;;
   esac
   source_sha256="$(shasum -a 256 "${source_path}" | awk '{print $1}')"
-  aws s3api put-object --region "${aws_region}" --bucket "${bucket}" --key "${key}" \
+  put_options=()
+  if [[ "${immutable_scope}" == true ]]; then
+    put_options=(--expected-bucket-owner "${expected_account}" --if-none-match '*')
+  fi
+  if [[ "${klaro_dirty_only}" == true && "${key}" == "${dirty_key}" ]]; then
+    put_options=(--expected-bucket-owner "${expected_account}" --if-match "${dirty_etag}")
+  fi
+  if ! upload_result="$(aws s3api put-object --region "${aws_region}" --bucket "${bucket}" --key "${key}" \
     --body "${source_path}" --content-type "${content_type}" --cache-control "public,max-age=60" \
-    --server-side-encryption AES256 --metadata "source-sha256=${source_sha256}" >/dev/null
+    --server-side-encryption AES256 --metadata "source-sha256=${source_sha256}" ${put_options[@]+"${put_options[@]}"} 2>&1)"; then
+    if [[ "${immutable_scope}" != true || "${upload_result}" != *PreconditionFailed* ]]; then
+      echo "${upload_result}" >&2
+      exit 1
+    fi
+  fi
   retained_sha256="$(aws s3api head-object --region "${aws_region}" --bucket "${bucket}" --key "${key}" --query 'Metadata."source-sha256"' --output text)"
   [[ "${retained_sha256}" == "${source_sha256}" ]] || { echo "Checksum verification failed for ${key}." >&2; exit 1; }
   invalidation_paths+=("/${key}")
-done < <(selected_sources | sort)
+done < <(upload_sources)
 
-if [[ "${sentinels_only}" != true ]]; then
+if [[ "${sentinels_only}" != true && "${immutable_scope}" != true ]]; then
   invalidation_paths=('/.well-known/certscore-canary/*')
 fi
 invalidation_id="$(aws cloudfront create-invalidation --distribution-id "${distribution_id}" --paths "${invalidation_paths[@]}" --query 'Invalidation.Id' --output text)"
 aws cloudfront wait invalidation-completed --distribution-id "${distribution_id}" --id "${invalidation_id}"
 echo "CloudFront invalidation ${invalidation_id} completed."
+
+if [[ "${immutable_scope}" == true ]]; then
+  while IFS= read -r source_path; do
+    relative="${source_path#${source_root}/}"
+    source_hash="$(shasum -a 256 "${source_path}" | awk '{print $1}')"
+    hosts=(www.ergoveritas.com)
+    if [[ "${klaro_dirty_only}" == true ]]; then hosts+=(ergoveritas.com); fi
+    for hostname in "${hosts[@]}"; do
+    url="https://${hostname}/.well-known/certscore-canary/${relative}"
+    live_hash="$(curl --fail --max-time 20 --silent --show-error "${url}" | shasum -a 256 | awk '{print $1}')"
+    [[ "${live_hash}" == "${source_hash}" ]] || { echo "Live checksum verification failed for ${url}." >&2; exit 1; }
+    echo "Verified ${url}"
+    done
+  done < <(selected_sources)
+  exit 0
+fi
 
 for hostname in ergoveritas.com www.ergoveritas.com; do
   if [[ "${sentinels_only}" == true ]]; then
