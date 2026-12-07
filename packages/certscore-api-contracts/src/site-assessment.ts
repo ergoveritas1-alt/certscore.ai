@@ -199,7 +199,7 @@ export const individualSelectionAssessmentSchema = z.discriminatedUnion("status"
 ]);
 export type IndividualSelectionAssessment = z.infer<typeof individualSelectionAssessmentSchema>;
 
-export const siteAssessmentSchema = z.object({
+const siteAssessmentObject = z.object({
   individualSelection: individualSelectionAssessmentSchema.optional(),
   scope: z.literal("full_site"),
   gdprEprivacyScore: score,
@@ -224,4 +224,5 @@ export const siteAssessmentSchema = z.object({
   laterWithdrawalReturns: laterRejectReturnSchema.array().optional(),
 });
 
-export type SiteAssessment = z.infer<typeof siteAssessmentSchema>;
+export type SiteAssessment = z.infer<typeof siteAssessmentObject>;
+export const siteAssessmentSchema: z.ZodType<SiteAssessment> = siteAssessmentObject;

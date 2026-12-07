@@ -129,6 +129,48 @@ const crossPageReject = {
   },
 } as const;
 
+const individualSelectionIdentity = {
+  version: { type: "string", enum: ["local_individual_selection.v1"] },
+  pageId: { type: "string", format: "uuid" },
+  url: { type: "string", format: "uri" },
+} as const;
+const individualSelection = {
+  description: "Retained Individual selection evidence for an eligible starting page.",
+  oneOf: [
+    {
+      type: "object", additionalProperties: false,
+      required: ["version", "pageId", "url", "status", "reason"],
+      properties: { ...individualSelectionIdentity, status: { type: "string", enum: ["unavailable"] }, reason: { type: "string" } },
+    },
+    {
+      type: "object", additionalProperties: false,
+      required: ["version", "pageId", "url", "status", "saved", "observationMs", "analyticsRequestCount", "unexpectedAdvertisingRequestCount", "requests"],
+      properties: {
+        ...individualSelectionIdentity, status: { type: "string", enum: ["completed"] },
+        saved: {
+          type: "object", additionalProperties: false, required: ["analytics", "advertising"],
+          properties: { analytics: { type: "boolean", enum: [true] }, advertising: { type: "boolean", enum: [false] } },
+        },
+        observationMs: { type: "integer", minimum: 1 },
+        analyticsRequestCount: count,
+        unexpectedAdvertisingRequestCount: count,
+        requests: {
+          type: "array", maxItems: 24,
+          items: {
+            type: "object", additionalProperties: false, required: ["resource", "purpose", "httpStatus", "afterVerificationMs"],
+            properties: {
+              resource: { type: "string" },
+              purpose: { type: "string", enum: ["analytics", "advertising"] },
+              httpStatus: { type: "integer", minimum: 100, maximum: 599 },
+              afterVerificationMs: count,
+            },
+          },
+        },
+      },
+    },
+  ],
+} as const;
+
 export const siteAssessmentOpenApi = {
   type: "object", additionalProperties: false,
   description: "Retained site-wide scores and counts of pages with verified consent evidence.",
@@ -162,6 +204,7 @@ export const siteAssessmentOpenApi = {
       },
     },
     crossPageReject,
+    individualSelection,
     choiceCoverage: {
       type: "object", additionalProperties: false,
       required: ["verifiedAcceptClicks", "verifiedRejectClicks", "gpcDelivered", "visibleGpcAcknowledgments"],
