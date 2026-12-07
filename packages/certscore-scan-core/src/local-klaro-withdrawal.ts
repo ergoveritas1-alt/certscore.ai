@@ -2,7 +2,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import type { BrowserContext, Frame, Page, Request, Response } from "playwright";
 import { isKlaroLoopbackCanaryPage } from "@certscore/contracts";
 import { requireWithinActionBoundary } from "./action-operation-boundary.js";
-import { isScopedLiveKlaroChoiceVisit, localKlaroFixtureOrigin } from "./public-network-guard.js";
+import { isScopedLiveKlaroChoiceVisit, isScopedProductionKlaroReturn, type ProductionKlaroReturnScope, localKlaroFixtureOrigin } from "./public-network-guard.js";
 
 const observationMs = 8_000;
 const readinessMs = 8_000;
@@ -31,8 +31,9 @@ export function unavailableLocalKlaroWithdrawal(url: string, reason: string) {
 }
 
 export async function observeLocalKlaroWithdrawal(page: Page, url: string, signal?: AbortSignal,
-  onSavedState?: (state: SavedState) => void, liveCanaryScanId?: string) {
+  onSavedState?: (state: SavedState) => void, liveCanaryScanId?: string, production?: ProductionKlaroReturnScope) {
   if (!isScopedLiveKlaroChoiceVisit(url, liveCanaryScanId) &&
+      !(production?.path === "withdrawal" && isScopedProductionKlaroReturn(url, production)) &&
       (!isKlaroLoopbackCanaryPage(url) || new URL(url).origin !== localKlaroFixtureOrigin())) {
     throw new Error("Withdrawal requires an admitted exact Klaro fixture");
   }

@@ -173,15 +173,17 @@ export async function runFullSitePage(event: unknown, options: { s3Client?: S3Cl
   const outDir = `/tmp/full-site-${randomUUID()}`;
   const startedAt = new Date().toISOString();
   const abort = new AbortController();
+  const captureMs = remaining(grant.pagePrivacy ? 60000 : 20000, 4000);
+  const captureDeadline = Date.now() + captureMs;
   const deadline = setTimeout(
     () => abort.abort(new Error("Inventory page deadline reached.")),
-    remaining(grant.pagePrivacy ? 60000 : 20000, 4000),
+    captureMs,
   );
   let packet;
   let evidenceBody: string;
   try {
     const visit = grant.pagePrivacy === "crawl_page_privacy.v1"
-      ? await (await import("./full-site-privacy.js")).runPageWithPrivacy(grant, outDir, abort.signal, !!options.control)
+      ? await (await import("./full-site-privacy.js")).runPageWithPrivacy(grant, outDir, abort.signal, !!options.control, captureDeadline)
       : await runInventoryOnly({
       parentScanId: grant.scanId,
       url: grant.url,

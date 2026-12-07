@@ -20,6 +20,7 @@ export type FullSiteCrawlRow = {
     wallClockSeconds: number;
     leaseSeconds: number;
     pagePrivacy?: "crawl_page_privacy.v1";
+    ergoVeritasProductionJourneys?: true;
     maxRetries: number;
     maxBackoffSeconds: number;
     discoveredUrls: number;

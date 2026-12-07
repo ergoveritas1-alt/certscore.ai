@@ -7,7 +7,7 @@ import {
 } from "@certscore/contracts";
 import { requireWithinActionBoundary } from "./action-operation-boundary.js";
 import { chromiumLaunchOptions } from "./playwright-runtime.js";
-import { installPublicNetworkGuardRoute, isScopedLiveKlaroChoiceVisit, localKlaroFixtureOrigin } from "./public-network-guard.js";
+import { installPublicNetworkGuardRoute, isScopedLiveKlaroChoiceVisit, isScopedProductionKlaroReturn, type ProductionKlaroReturnScope, localKlaroFixtureOrigin } from "./public-network-guard.js";
 
 const version = "local_klaro_reject_return.v1" as const;
 const key = "optional-analytics";
@@ -44,9 +44,9 @@ async function sample(page: Page) {
 
 /** Starts a new browser only after the caller's original Reject observer has returned. */
 export async function runLocalKlaroRejectReturn(url: string, state: StorageState, callerSignal: AbortSignal,
-  liveCanaryScanId?: string, mode?: "keep" | "expire" | "cookie-expiry"): Promise<LocalKlaroRejectReturn> {
+  liveCanaryScanId?: string, mode?: "keep" | "expire" | "cookie-expiry", production?: ProductionKlaroReturnScope): Promise<LocalKlaroRejectReturn> {
   const { origin, hostname } = new URL(url);
-  const live = isScopedLiveKlaroChoiceVisit(url, liveCanaryScanId);
+  const live = isScopedLiveKlaroChoiceVisit(url, liveCanaryScanId) || isScopedProductionKlaroReturn(url, production);
   const cookieExpiry = mode === "cookie-expiry";
   const localStorageMode = cookieExpiry ? undefined : mode;
   if ((!live || mode) && (!isLocalKlaroRejectReturnPage(url, cookieExpiry || mode === "expire") || origin !== localKlaroFixtureOrigin())) {

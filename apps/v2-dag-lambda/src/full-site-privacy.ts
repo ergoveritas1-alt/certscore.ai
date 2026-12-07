@@ -10,7 +10,7 @@ import { z } from "zod";
 import {
   buildPostActionObservationDispatchConfigs, CROSS_PAGE_REJECT_PILOT_BUDGET_MS, CROSS_PAGE_REJECT_PILOT_VERSION, crossPageRejectEvidenceForScan,
   ERGOVERITAS_CROSS_PAGE_REJECT_ROOT, ERGOVERITAS_HOMEPAGE_REJECT_PAGE, ERGOVERITAS_KLARO_CANARY_ROOT, KLARO_LOOPBACK_CANARY_PATH, KLARO_LOOPBACK_CONSENT_COOKIE, ergoVeritasCrossPageRejectRootFor, isErgoVeritasCrossPageRejectPair,
-  ergoVeritasKlaroRejectTarget, isErgoVeritasKlaroCanaryPage, isKlaroLoopbackCanaryPage, klaroLoopbackRejectTarget,
+  ergoVeritasProductionLaterReturns, localKlaroRejectReturnSchema, ergoVeritasProductionRejectTarget, ergoVeritasKlaroRejectTarget, isErgoVeritasKlaroCanaryPage, isKlaroLoopbackCanaryPage, klaroLoopbackRejectTarget,
   ERGOVERITAS_NESTED_REJECT_ORIGIN, isErgoVeritasKlaroChoiceCanaryPage,
   isLocalKlaroRejectReturnPage, type CanonicalEvidenceBundle, type FullSiteCrossPageReject, type LocalKlaroRejectReturn, type LocalRejectReturn,
 } from "@certscore/contracts";
@@ -22,9 +22,10 @@ import {
 } from "@certscore/scan-core";
 import { crawlDisplayUrl, crawlExclusion, getCrawlerProductToken, getCrawlerUserAgent, parseCrawlRobots, robotsAllows, type RobotsPolicy } from "@website-signal-risk-scanner/shared";
 import { buildLocalV2DagLambdaLaneRun } from "./handler";
-import { isLocalKlaroFixtureHomepage, isLocalErgoVeritasHomepage, isLocalErgoVeritasHomepageReject, isScopedLocalOneTrustRejectReturn, isScopedLiveKlaroChoiceVisit } from "@certscore/scan-core/public-network-guard";
+import { isLocalKlaroFixtureHomepage, isLocalErgoVeritasHomepage, isLocalErgoVeritasHomepageReject, isScopedLocalOneTrustRejectReturn, isScopedLiveKlaroChoiceVisit, isScopedProductionKlaroReturn, type ProductionKlaroReturnScope } from "@certscore/scan-core/public-network-guard";
 import { localOneTrustRejectCookie, runLocalOneTrustRejectReturn } from "@certscore/scan-core/local-onetrust-reject-return";
 import { claimLocalLaterReturn, isSelectedLocalLaterReturn } from "./local-full-site-later-return";
+import { claimProductionLaterReturn, loadProductionErgoVeritasGrant } from "./ergoveritas-production-journeys";
 import { createOpenAiScreenshotSafetyClassifier } from "./screenshot-safety";
 
 export const FULL_SITE_PRIVACY_LANE = "certscore.full-site-privacy-lane.v1";
@@ -52,6 +53,13 @@ export const lanes = ["gpc", "accept", "reject"] as const;
 type WithdrawalReceiver = NonNullable<PostAcceptObserverInput["onLocalKlaroWithdrawal"]>;
 type ReturnReceiver = (receipt: LocalKlaroRejectReturn) => void;
 type RejectReturnReceiver = (receipt: LocalRejectReturn) => void;
+type ProductionReturn = { scope: ProductionKlaroReturnScope; claim: () => Promise<boolean> };
+type ChoiceContinuation = {
+  packet: Raw;
+  withdrawal?: Parameters<WithdrawalReceiver>[0];
+  laterReturn?: LocalKlaroRejectReturn;
+};
+const continuationVersion = "certscore.ergoveritas-choice-continuation.v1";
 const localKlaroAcceptRecipe = {
   artifactVersion: "certscore.post_accept_action_recipe.v1",
   recipeId: "local-klaro-withdrawal-accept-v1",
@@ -126,8 +134,11 @@ export async function collectSitePrivacyLane(input: unknown, withdrawal?: {
 }, laterReturn?: {
   receive: RejectReturnReceiver;
   signal: AbortSignal;
-}): Promise<Raw> {
+}, production?: ProductionReturn): Promise<Raw> {
   const job = schema.parse(input);
+  if (production && (production.scope.parentScanId !== job.parentScanId || job.url !== job.finalUrl ||
+      (production.scope.path === "withdrawal" ? job.lane !== "accept" : job.lane !== "reject") ||
+      !isScopedProductionKlaroReturn(job.finalUrl, production.scope))) throw new Error("Unbound production later return");
   const liveCanaryScanId = isScopedLiveKlaroChoiceVisit(job.finalUrl, job.parentScanId) ? job.parentScanId : undefined;
   const oneTrust = !!laterReturn && isScopedLocalOneTrustRejectReturn(job.finalUrl, job.parentScanId);
   const loopback = isKlaroLoopbackCanaryPage(job.finalUrl) && new URL(job.finalUrl).origin === localKlaroFixtureOrigin();
@@ -136,15 +147,15 @@ export async function collectSitePrivacyLane(input: unknown, withdrawal?: {
   const cookieExpiry = !!laterReturn && loopback && job.parentScanId === process.env.CERTSCORE_LOCAL_COOKIE_REJECT_EXPIRY_SCAN_ID;
   const withdrawalCookieExpiry = !!withdrawal?.receiveLaterReturn && loopback &&
     job.parentScanId === process.env.CERTSCORE_LOCAL_WITHDRAWAL_COOKIE_EXPIRY_SCAN_ID;
-  const returnTarget = liveCanaryScanId || loopback &&
+  const returnTarget = production || liveCanaryScanId || loopback &&
     isLocalKlaroRejectReturnPage(job.finalUrl, expiryComparison || cookieExpiry || withdrawalCookieExpiry);
-  if (withdrawal && (job.lane !== "accept" || job.url !== job.finalUrl || (!liveCanaryScanId && !loopback)))
+  if (withdrawal && (job.lane !== "accept" || job.url !== job.finalUrl || (!production && !liveCanaryScanId && !loopback)))
     throw new Error("Unbound local scanner withdrawal target");
   if (withdrawal?.receiveLaterReturn && (!withdrawal.receive || !returnTarget ||
-      job.parentScanId !== process.env.CERTSCORE_LOCAL_WITHDRAWAL_RETURN_SCAN_ID)) {
+      !production && job.parentScanId !== process.env.CERTSCORE_LOCAL_WITHDRAWAL_RETURN_SCAN_ID)) {
     throw new Error("Unbound local scanner later withdrawal return target");
   }
-  if (laterReturn && (job.lane !== "reject" || job.parentScanId !== process.env.CERTSCORE_LOCAL_REJECT_RETURN_SCAN_ID ||
+  if (laterReturn && (job.lane !== "reject" || !production && job.parentScanId !== process.env.CERTSCORE_LOCAL_REJECT_RETURN_SCAN_ID ||
       job.url !== job.finalUrl || !(returnTarget || oneTrust))) throw new Error("Unbound local scanner later Reject return target");
   if (!publicNetworkGuardEnabled() || job.region !== process.env.AWS_REGION ||
     inventoryHash(inventoryConfiguration(job.region, job.profile, job.waitMode)) !== job.configurationHash)
@@ -204,13 +215,15 @@ export async function collectSitePrivacyLane(input: unknown, withdrawal?: {
           requireWithdrawalActivity: withdrawal.requireActivityEvidence,
           retainConfirmedAfterClickInventory: true,
           signal: AbortSignal.any([signal, withdrawal.signal]),
+          productionKlaroReturn: production?.scope,
         } : {}),
       });
       if (withdrawal?.receiveLaterReturn) {
         const completed = withdrawalReceipt?.status === "completed";
+        if (completed && savedState && production && !await production.claim()) return packet;
         withdrawal.receiveLaterReturn(completed && savedState
           ? await runLocalKlaroRejectReturn(job.finalUrl, savedState, withdrawal.signal, liveCanaryScanId,
-            withdrawalCookieExpiry ? "cookie-expiry" : undefined)
+            withdrawalCookieExpiry ? "cookie-expiry" : undefined, production?.scope)
           : { version: "local_klaro_reject_return.v1", url: job.finalUrl, status: "unavailable",
             reason: completed ? "saved_choice_unavailable" : "reject_not_verified" });
       }
@@ -230,13 +243,15 @@ export async function collectSitePrivacyLane(input: unknown, withdrawal?: {
       ...(laterReturn ? { signal: AbortSignal.any([signal, laterReturn.signal]),
         localOneTrustRejectScanId: oneTrust ? job.parentScanId : undefined,
         localLiveKlaroChoiceScanId: liveCanaryScanId, localKlaroRejectExpiryComparison: expiryComparison || cookieExpiry,
+        productionKlaroReturn: production?.scope,
         onLocalRejectReturnState: value => { state.captured = value; } } : {}),
     });
     if (laterReturn) {
+      if (state.captured && production && !await production.claim()) return packet;
       const receipt = state.captured ? oneTrust
         ? await runLocalOneTrustRejectReturn(job.finalUrl, state.captured, laterReturn.signal, job.parentScanId)
         : await runLocalKlaroRejectReturn(job.finalUrl, state.captured, laterReturn.signal, liveCanaryScanId,
-          cookieExpiry ? "cookie-expiry" : expiryComparison ? job.finalUrl.endsWith("/dirty.html") ? "keep" : "expire" : undefined)
+          cookieExpiry ? "cookie-expiry" : expiryComparison ? job.finalUrl.endsWith("/dirty.html") ? "keep" : "expire" : undefined, production?.scope)
         : { version: oneTrust ? "local_onetrust_reject_return.v1" : "local_klaro_reject_return.v1", url: job.finalUrl, status: "unavailable",
           reason: packet.refusalRegistration.status === "confirmed" ? "saved_choice_unavailable" : "reject_not_verified" } as const;
       laterReturn.receive(receipt);
@@ -250,8 +265,14 @@ export async function handleSitePrivacyLane(event: unknown) {
   const job = z.union([schema, crossPageJobSchema]).parse(event);
   const bucket = process.env.CERTSCORE_V2_DAG_LAMBDA_ARTIFACT_BUCKET;
   if (!bucket || process.env.CERTSCORE_FULL_SITE_INVENTORY_WORKER !== "1") throw new Error("Invalid crawl lane worker");
-  if (job.lane === "cross-page-reject" && (!fullSiteCrossPageRejectEnabled(job.parentScanId, job.url) ||
-    job.url !== job.finalUrl || !isErgoVeritasCrossPageRejectPair(job.finalUrl, job.rejectUrl) ||
+  const productionGrant = job.lane === "cross-page-reject" &&
+      ergoVeritasProductionRejectTarget(job.url) === job.rejectUrl
+    ? await loadProductionErgoVeritasGrant(job.parentScanId, job.region, AbortSignal.timeout(2_000))
+    : undefined;
+  const crossPageAuthorized = job.lane === "cross-page-reject" && (productionGrant ||
+    (fullSiteCrossPageRejectEnabled(job.parentScanId, job.url) &&
+      isErgoVeritasCrossPageRejectPair(job.finalUrl, job.rejectUrl)));
+  if (job.lane === "cross-page-reject" && (!crossPageAuthorized || job.url !== job.finalUrl ||
     !publicNetworkGuardEnabled() || job.region !== process.env.AWS_REGION ||
     inventoryHash(inventoryConfiguration(job.region, job.profile, job.waitMode)) !== job.configurationHash)) {
     throw new Error("Unbound full-site cross-page Reject job");
@@ -277,16 +298,39 @@ export async function handleSitePrivacyLane(event: unknown) {
     crossPageSignal?.throwIfAborted();
     const { runCrossPageRejectPilot } = await import("@certscore/scan-core/cross-page-reject-journey");
     result = await runCrossPageRejectPilot({ contractVersion: CROSS_PAGE_REJECT_PILOT_VERSION, scanId: job.attemptId,
-      auditedUrl: job.finalUrl, rejectUrl: job.rejectUrl }, crossPageSignal);
+      auditedUrl: job.finalUrl, rejectUrl: job.rejectUrl }, crossPageSignal,
+      productionGrant && { grant: productionGrant, parentScanId: job.parentScanId });
   } else {
-    result = await collectSitePrivacyLane(job);
+    const path = job.lane === "accept" && job.url === ergoVeritasProductionLaterReturns.withdrawal ? "withdrawal"
+      : job.lane === "reject" && job.url === ergoVeritasProductionLaterReturns.reject ? "reject" : undefined;
+    const signal = AbortSignal.timeout(Math.max(1, job.deadline - Date.now() - 1_000));
+    const scope = path && job.finalUrl === job.url
+      ? await loadProductionErgoVeritasGrant(job.parentScanId, job.region, signal) : undefined;
+    const prefix = process.env.CERTSCORE_V2_DAG_LAMBDA_ARTIFACT_PREFIX;
+    if (scope && path && prefix) {
+      const value: Omit<ChoiceContinuation, "packet"> = {};
+      const production: ProductionReturn = { scope: { grant: scope, parentScanId: job.parentScanId, path },
+        claim: () => claimProductionLaterReturn({
+          grant: scope, path, url: job.url, bucket, prefix, attemptId: job.attemptId, signal, store,
+        }) };
+      const receiveReturn = (receipt: LocalKlaroRejectReturn) => { value.laterReturn = receipt; };
+      const packet = await collectSitePrivacyLane(job, path === "withdrawal" ? {
+        receive: receipt => { value.withdrawal = receipt; }, receiveLaterReturn: receiveReturn,
+        requireActivityEvidence: true, signal,
+      } : undefined, path === "reject" ? {
+        receive: receipt => { value.laterReturn = localKlaroRejectReturnSchema.parse(receipt); }, signal,
+      } : undefined, production);
+      result = { version: continuationVersion, packet, ...value };
+    } else {
+      result = await collectSitePrivacyLane(job);
+    }
   }
   const bytes = Buffer.from(JSON.stringify(result));
   if (bytes.length > maxBytes) throw new Error("Crawl privacy artifact exceeds limit");
   await store.send(new PutObjectCommand({ Bucket: bucket, Key: key, Body: bytes, ContentType: "application/json" }));
   return { sha256: digest(bytes), sizeBytes: bytes.length, key };
 }
-async function invokeLane(job: ChoiceJob, bucket: string, signal: AbortSignal): Promise<Raw>;
+async function invokeLane(job: ChoiceJob, bucket: string, signal: AbortSignal): Promise<Raw | (ChoiceContinuation & { version: typeof continuationVersion })>;
 async function invokeLane(job: CrossPageJob, bucket: string, signal: AbortSignal): Promise<unknown>;
 async function invokeLane(job: Job, bucket: string, signal: AbortSignal): Promise<unknown> {
   const currentFunction = process.env.AWS_LAMBDA_FUNCTION_NAME;
@@ -326,7 +370,10 @@ export async function runFullSiteCrossPageRejectLane(
   signal: AbortSignal,
   execution: "aws" | "local" = "aws",
 ): Promise<FullSiteCrossPageReject | undefined> {
-  if (!fullSiteCrossPageRejectEnabled(input.parentScanId, input.url)) return;
+  const productionRejectUrl = execution === "aws" ? ergoVeritasProductionRejectTarget(input.url) : undefined;
+  const productionGrant = productionRejectUrl
+    ? await loadProductionErgoVeritasGrant(input.parentScanId, input.region, signal) : undefined;
+  if (!productionGrant && !fullSiteCrossPageRejectEnabled(input.parentScanId, input.url)) return;
   const { parentScanId, pageId, attemptId, url, finalUrl, region, configurationHash, profile, waitMode, deadline } = input;
   const binding = { scanId: attemptId, auditedUrl: crawlDisplayUrl(finalUrl ?? url) };
   const unavailable = (reason: Extract<FullSiteCrossPageReject["result"], { status: "unavailable" }>["reason"]): FullSiteCrossPageReject =>
@@ -338,7 +385,7 @@ export async function runFullSiteCrossPageRejectLane(
       ? ERGOVERITAS_HOMEPAGE_REJECT_PAGE : ergoVeritasKlaroRejectTarget(url))
       : fixtureOrigin && new URL(url).origin === fixtureOrigin ? klaroLoopbackRejectTarget(url) : undefined
     : undefined;
-  const rejectUrl = localRejectUrl ?? (publicRoot && publicRoot + "reject.html");
+  const rejectUrl = (productionGrant && productionRejectUrl) ?? localRejectUrl ?? (publicRoot && publicRoot + "reject.html");
   if (!rejectUrl) return unavailable("no_approved_route");
   if (!input.baselineVerified || finalUrl !== url) return unavailable("baseline_unverified");
   const remaining = deadline - Date.now();
@@ -439,7 +486,7 @@ export async function runHomepageCrossPageRejectLane(
   }, signal, execution);
 }
 
-export async function runPageWithPrivacy(grant: Grant, outDir: string, signal: AbortSignal, local: boolean) {
+export async function runPageWithPrivacy(grant: Grant, outDir: string, signal: AbortSignal, local: boolean, captureDeadline = Infinity) {
   if (inventoryHash(inventoryConfiguration(grant.region, grant.configuration.profile, grant.configuration.waitMode)) !== grant.configurationHash)
     throw new Error("Observation configuration differs from homepage baseline");
   const allowed = (url: string) => !crawlExclusion(url, grant.hosts) && robotsAllows(url, grant.robots);
@@ -508,7 +555,12 @@ export async function runPageWithPrivacy(grant: Grant, outDir: string, signal: A
     laterWithdrawalEligible && claimLocalLaterReturn(grant.scanId, "withdrawal"),
   ]);
   const deadline = Date.now() + 32_000;
-  const crossPageReject = fullSiteCrossPageRejectEnabled(grant.scanId, grant.url)
+  const productionGrant = !local && (grant.url === ergoVeritasProductionLaterReturns.reject ||
+    grant.url === ergoVeritasProductionLaterReturns.withdrawal)
+    ? await loadProductionErgoVeritasGrant(grant.scanId, grant.region, signal)
+    : undefined;
+  const crossPageReject = (fullSiteCrossPageRejectEnabled(grant.scanId, grant.url) ||
+    (!local && ergoVeritasProductionRejectTarget(grant.url)))
     ? runFullSiteCrossPageRejectLane({ ...grant.configuration, ...binding, url: grant.url, region: grant.region,
       bucket: grant.bucket, baselineVerified, deadline },
       (auditedUrl, rejectUrl) => !grant.robots.crawlDelaySeconds && allowed(auditedUrl) && allowed(rejectUrl), signal, local ? "local" : "aws")
@@ -516,12 +568,15 @@ export async function runPageWithPrivacy(grant: Grant, outDir: string, signal: A
   if (baselineVerified && finalUrl) {
     await Promise.all(lanes.map(async lane => {
       try {
+        const productionPath = productionGrant && finalUrl === grant.url &&
+          (lane === "reject" && grant.url === ergoVeritasProductionLaterReturns.reject ? "reject" :
+            lane === "accept" && grant.url === ergoVeritasProductionLaterReturns.withdrawal ? "withdrawal" : undefined);
         const job = schema.parse({
           profile: grant.configuration.profile, waitMode: grant.configuration.waitMode,
           contractVersion: FULL_SITE_PRIVACY_LANE, parentScanId: grant.scanId, pageId: grant.pageId, attemptId: grant.attemptId,
-          region: grant.region, configurationHash: grant.configurationHash, url: grant.url, finalUrl, lane, deadline
+          region: grant.region, configurationHash: grant.configurationHash, url: grant.url, finalUrl, lane, deadline: productionPath ? Math.min(captureDeadline - 1_000, Date.now() + 52_000) : deadline
         });
-        const packet = local
+        const result = local
           ? await collectSitePrivacyLane(job, withdrawalTarget && finalUrl === grant.url && lane === "accept"
             ? { receive: withdrawalSelected ? receipt => { withdrawal = receipt; } : undefined,
               receiveLaterReturn: laterWithdrawalSelected ? receipt => { laterWithdrawalReturn = receipt; } : undefined,
@@ -529,10 +584,20 @@ export async function runPageWithPrivacy(grant: Grant, outDir: string, signal: A
             laterReturnSelected && finalUrl === grant.url && lane === "reject"
               ? { receive: receipt => { laterRejectReturn = receipt; }, signal } : undefined)
           : await invokeLane(job, grant.bucket, signal);
+        const continuation = "version" in result && result.version === continuationVersion && "packet" in result ? result : undefined;
+        if (continuation && (!productionPath || continuation.withdrawal && (productionPath !== "withdrawal" || continuation.withdrawal.url !== finalUrl) ||
+          continuation.laterReturn && continuation.laterReturn.url !== finalUrl)) throw new Error("Unbound privacy continuation");
+        const packet = continuation?.packet ?? result as Raw;
         if (lane === "gpc" ? packet.scanId !== grant.attemptId || !("url" in packet) || packet.url !== grant.url || packet.region !== grant.region :
           !("parentScanId" in packet) || packet.parentScanId !== grant.attemptId || (packet.targetUrl !== finalUrl && !matchesDirectQueryActionTarget(packet, finalUrl)) ||
           packet.scanId !== grant.attemptId + (lane === "accept" ? ":accept_observation" : ":reject_observation")) throw new Error("Unbound crawl lane");
         packets[lane] = packet;
+        if (continuation?.withdrawal) withdrawal = continuation.withdrawal;
+        if (continuation?.laterReturn) {
+          const receipt = localKlaroRejectReturnSchema.parse(continuation.laterReturn);
+          if (productionPath === "withdrawal") laterWithdrawalReturn = receipt;
+          else laterRejectReturn = receipt;
+        }
       } catch (error) {
         limited.push(lane);
         console.warn("[full-site] privacy lane unavailable", { pageId: grant.pageId, lane, reason: error instanceof Error ? (local ? error.message.split("\n")[0]?.slice(0, 180) : error.name) : "unknown" });
@@ -560,16 +625,16 @@ export async function runPageWithPrivacy(grant: Grant, outDir: string, signal: A
   const pagePrivacy = {
     version: "crawl_page_privacy.v1", ...binding, requestedUrl: grant.url, region: grant.region,
     baseline, ...packets, limited, assessment, activity,
-    ...(withdrawalSelected ? { withdrawal: withdrawal ?? {
+    ...(withdrawalSelected || withdrawal ? { withdrawal: withdrawal ?? {
       version: "local_klaro_withdrawal.v1", status: "unavailable",
       reason: finalUrl !== grant.url ? "exact_target_unavailable"
         : limited.includes("accept") ? "accept_lane_unavailable" : "accept_not_verified", url: grant.url,
     } } : {}),
-    ...(laterReturnSelected ? { laterRejectReturn: laterRejectReturn ?? {
+    ...(laterReturnSelected || laterRejectReturn ? { laterRejectReturn: laterRejectReturn ?? {
       version: oneTrustReturn ? "local_onetrust_reject_return.v1" : "local_klaro_reject_return.v1", status: "unavailable", url: grant.url,
       reason: finalUrl !== grant.url ? "exact_target_unavailable" : "reject_not_verified",
     } } : {}),
-    ...(laterWithdrawalSelected ? { laterWithdrawalReturn: laterWithdrawalReturn ?? {
+    ...(laterWithdrawalSelected || laterWithdrawalReturn ? { laterWithdrawalReturn: laterWithdrawalReturn ?? {
       version: "local_klaro_reject_return.v1", status: "unavailable", url: grant.url,
       reason: finalUrl !== grant.url ? "exact_target_unavailable" : "reject_not_verified",
     } } : {}),

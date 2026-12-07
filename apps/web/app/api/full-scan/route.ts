@@ -1,3 +1,4 @@
+import { ERGOVERITAS_HOMEPAGE, isErgoVeritasProductionScanId } from "@certscore/contracts";
 import { authorizeFullSiteInput } from "../../../server/scans/full-site-options";
 import { FullSiteRequestError } from "@website-signal-risk-scanner/shared";
 import { after, NextResponse } from "next/server";
@@ -153,6 +154,11 @@ export async function POST(request: Request) {
     }
 
     const intakeDomains = parsedBatch.valid;
+    const productionCanary = isErgoVeritasProductionScanId(payload?.requestId);
+    if (productionCanary && (!crawl.fullSite || crawl.crawlOptions.maxPages !== 6 || !forceNewScan ||
+        intakeDomains.length !== 1 || intakeDomains[0]?.normalizedUrl !== ERGOVERITAS_HOMEPAGE)) {
+      return NextResponse.json({ error: "The production consent canary requires a fresh six-page ErgoVeritas scan." }, { status: 400 });
+    }
     if (["homepage", "manual-dashboard", "browser"].includes(provenance.source) &&
       intakeDomains.some((item) => needsSearchResultsConfirmation(item.normalizedUrl, payload?.confirmedSearchResultsUrl))) {
       return NextResponse.json({
@@ -203,6 +209,9 @@ export async function POST(request: Request) {
       });
     }
 
+    if (productionCanary && !user) {
+      return NextResponse.json({ error: "Sign in to run the production consent canary." }, { status: 401 });
+    }
     if (!user) {
       const firstDomain = intakeDomains[0];
       const publicScanFrom = restrictScanFromForUser({

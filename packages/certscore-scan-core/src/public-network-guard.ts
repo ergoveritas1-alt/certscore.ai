@@ -1,5 +1,7 @@
 import { lookup } from "node:dns/promises";
 import { ERGOVERITAS_KLARO_CANARY_ROOT, ERGOVERITAS_NESTED_REJECT_ORIGIN, ERGOVERITAS_NESTED_REJECT_PATH, isErgoVeritasHomepageRejectPair, isErgoVeritasKlaroCanaryPage, isErgoVeritasKlaroChoiceCanaryPage, isKlaroLoopbackCanaryPage, isLocalKlaroFixtureHomepage as isScopedKlaroHomepage, localKlaroFixtureOrigin as scopedKlaroOrigin, localKlaroScanEnabled, KLARO_LOOPBACK_CANARY_PATH, isLocalOneTrustRejectReturnPage, ONETRUST_LOOPBACK_RETURN_PATH, ONETRUST_LOOPBACK_RETURN_ASSET } from "@certscore/contracts";
+import { ergoVeritasProductionLaterReturns, readErgoVeritasProductionGrant,
+  type ErgoVeritasLaterReturnPath, type ErgoVeritasProductionGrant } from "@certscore/contracts";
 import {
   PUBLIC_TARGET_POLICY_VERSION,
   assertPublicTargetHostname,
@@ -55,6 +57,18 @@ export function isScopedLiveKlaroChoiceVisit(url: string, scanId: string | undef
   return localLiveKlaroEnabled(env) && publicNetworkGuardEnabled(env) && !!scanId &&
     scanId === env.CERTSCORE_LOCAL_LIVE_KLARO_CHOICE_SCAN_ID &&
     scanId === env.CERTSCORE_FULL_SITE_CROSS_PAGE_REJECT_SCAN_ID && isErgoVeritasKlaroChoiceCanaryPage(url);
+}
+
+export type ProductionKlaroReturnScope = {
+  grant: ErgoVeritasProductionGrant;
+  parentScanId: string;
+  path: ErgoVeritasLaterReturnPath;
+};
+
+export function isScopedProductionKlaroReturn(url: string, scope?: ProductionKlaroReturnScope) {
+  return !!(scope && process.env.AWS_LAMBDA_RUNTIME_API && process.env.AWS_REGION && publicNetworkGuardEnabled() &&
+    url === ergoVeritasProductionLaterReturns[scope.path] &&
+    readErgoVeritasProductionGrant(scope.grant, scope.parentScanId, process.env.AWS_REGION));
 }
 
 export function localKlaroFixtureOrigin(env = process.env) {

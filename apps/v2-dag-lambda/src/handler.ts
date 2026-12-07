@@ -22,7 +22,7 @@ import { retainRuntimeCmsMetadataSnapshot, type VerifiedChoiceClickReceipt } fro
 import { CANONICAL_ARTIFACT_MAX_DECODED_BYTES, parseCanonicalEvidenceArtifact, serializeCanonicalEvidenceArtifact } from "@certscore/contracts/dist/canonical-evidence-artifact.js";
 import { assessGpcCmpStateComparison } from "@certscore/scan-core/gpc-cmp-state-comparison";
 import { isLoopbackPostRefusalTarget } from "@certscore/scan-core/post-refusal-target-authorization";
-import { runtimeEvidenceClockSchema } from "@certscore/contracts";
+import { ERGOVERITAS_HOMEPAGE, runtimeEvidenceClockSchema } from "@certscore/contracts";
 import { boundRuntimeDocumentStatus, getUsableRuntimeVisitSnapshot, reviewedRuntimeViewport, RUNTIME_VIEWPORT_FILENAME, RUNTIME_VIEWPORT_ID } from "@certscore/contracts";
 import { claimRedHatCanary, type RedHatCanaryOptions } from "./redhat-opt-out-canary";
 import {claimReviewedOptOutRollout, reviewedRouteDispatch} from "./reviewed-opt-out-rollout";
@@ -3933,7 +3933,8 @@ export async function runLocalV2DagLambdaShardedArtifactChain(
     throw error;
   }
   const homepageCrossPageReject = payload.resourceInventoryCrawl &&
-    process.env.CERTSCORE_FULL_SITE_CROSS_PAGE_REJECT_SCAN_ID === payload.scanId
+    (process.env.CERTSCORE_FULL_SITE_CROSS_PAGE_REJECT_SCAN_ID === payload.scanId ||
+      payload.targetUrl === ERGOVERITAS_HOMEPAGE && !!process.env.AWS_LAMBDA_RUNTIME_API)
     ? import("./full-site-privacy.js").then(({ runHomepageCrossPageRejectLane }) => runHomepageCrossPageRejectLane({
       parentScanId: payload.scanId, url: payload.targetUrl, region: payload.awsRegion, profile: payload.profile,
       finalUrl: runtimeEvidenceBundle.resourceInventoryContext?.finalUrl ?? null,

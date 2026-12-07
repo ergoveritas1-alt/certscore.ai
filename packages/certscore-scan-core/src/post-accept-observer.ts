@@ -96,7 +96,7 @@ import {
   classifyNavigationFailure,
   inspectRecoverableCommittedDocument,
 } from "./post-refusal-observer.js";
-import { installPublicNetworkGuardRoute, isScopedLiveKlaroChoiceVisit, localKlaroFixtureOrigin } from "./public-network-guard.js";
+import { installPublicNetworkGuardRoute, isScopedLiveKlaroChoiceVisit, isScopedProductionKlaroReturn, type ProductionKlaroReturnScope, localKlaroFixtureOrigin } from "./public-network-guard.js";
 import { installWebBotAuthRoute } from "./web-bot-auth-routing.js";
 import { diagnoseCmpActionCoverage } from "./cmp-action-coverage.js";
 import {
@@ -228,6 +228,7 @@ export interface PostAcceptObserverInput {
   /** Transfer saved state in memory after a completed loopback withdrawal. */
   onLocalKlaroWithdrawalState?: (state: Awaited<ReturnType<BrowserContext["storageState"]>>) => void;
   localLiveKlaroChoiceScanId?: string;
+  productionKlaroReturn?: ProductionKlaroReturnScope;
   /** Bounded operational diagnostics; never consent evidence. */
   onDiagnosticStage?: (stage: string) => void;
   formSnapshotReviewer?: FormSnapshotReviewer;
@@ -2163,8 +2164,11 @@ export async function runPostAcceptObserver(
       const liveCanaryScanId = input.crawlPageExactUrl === input.url && input.interactionAuthorization.kind === "scan_target" &&
         input.interactionAuthorization.normalizedUrl === input.url &&
         isScopedLiveKlaroChoiceVisit(input.url, input.localLiveKlaroChoiceScanId) ? input.localLiveKlaroChoiceScanId : undefined;
+      const production = input.crawlPageExactUrl === input.url && input.interactionAuthorization.kind === "scan_target" &&
+        input.interactionAuthorization.normalizedUrl === input.url && input.productionKlaroReturn?.path === "withdrawal" &&
+        isScopedProductionKlaroReturn(input.url, input.productionKlaroReturn) ? input.productionKlaroReturn : undefined;
       if (input.requireWithdrawalActivity) {
-        const fixtureAnalyticsUrl = liveCanaryScanId || (isKlaroLoopbackCanaryPage(input.url) &&
+        const fixtureAnalyticsUrl = production || liveCanaryScanId || (isKlaroLoopbackCanaryPage(input.url) &&
           new URL(input.url).origin === localKlaroFixtureOrigin())
           ? new URL("analytics.json", input.url).href : undefined;
         const eligibility = acceptWithdrawalEligibility(acceptPacket,
@@ -2176,7 +2180,7 @@ export async function runPostAcceptObserver(
         }
       }
       input.onLocalKlaroWithdrawal(await observeLocalKlaroWithdrawal(page, input.url, effectiveSignal,
-        input.onLocalKlaroWithdrawalState, liveCanaryScanId));
+        input.onLocalKlaroWithdrawalState, liveCanaryScanId, production));
     }
     if (!input.observeWithdrawal || !page) return acceptPacket;
     const finishWithdrawal = (withdrawal: NonNullable<PostAcceptEvidencePacket["withdrawal"]>) =>

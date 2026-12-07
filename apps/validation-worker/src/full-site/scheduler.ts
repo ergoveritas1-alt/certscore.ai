@@ -4,7 +4,7 @@ import { SQSClient, SendMessageCommand } from "@aws-sdk/client-sqs";
 import { randomUUID } from "node:crypto";
 import { XMLParser, XMLValidator } from "fast-xml-parser";
 import { getDomain } from "tldts";
-import { canonicalEvidenceBundleSchema } from "@certscore/contracts";
+import { canonicalEvidenceBundleSchema, ERGOVERITAS_HOMEPAGE, ergoVeritasProductionPages } from "@certscore/contracts";
 import { parseCanonicalEvidenceArtifact } from "@certscore/contracts/dist/canonical-evidence-artifact.js";
 import {
   guardedPublicFetch,
@@ -150,6 +150,9 @@ export async function addFullSiteCandidates(
       !["waiting_homepage", "running"].includes(c.status)
     )
       return;
+    if (c.policy_json.ergoVeritasProductionJourneys) {
+      candidates = candidates.filter(candidate => ergoVeritasProductionPages.slice(1).includes(candidate.url));
+    }
     const policy = c.policy_json as FullSitePolicy;
     const existing = (
       await client.query<{ target_url: string; status: string }>(
@@ -377,7 +380,9 @@ async function initializeHomepage(
     }
     await addFullSiteCandidates(
       c.scan_id,
-      context.links.map((url) => ({ url, source: "homepage_rendered_link" })),
+      c.policy_json.ergoVeritasProductionJourneys && context.finalUrl === ERGOVERITAS_HOMEPAGE
+        ? ergoVeritasProductionPages.slice(1).map(url => ({ url, source: "ergoveritas_production_canary" }))
+        : context.links.map(url => ({ url, source: "homepage_rendered_link" })),
     );
   }
 }
@@ -470,6 +475,13 @@ async function discoverSitemapsWithDiagnostics(
   if (robotsDisallowAll(robotPolicy)) {
     await query(
       `update full_site_crawls set status='stopped',stop_reason='robots_disallowed_all',discovery_complete=true,completed_at=now() where scan_id=$1 and status='running'`,
+      [c.scan_id],
+    );
+    return;
+  }
+  if (c.policy_json.ergoVeritasProductionJourneys) {
+    await query(
+      "update full_site_crawls set discovery_complete=true where scan_id=$1 and status='running'",
       [c.scan_id],
     );
     return;

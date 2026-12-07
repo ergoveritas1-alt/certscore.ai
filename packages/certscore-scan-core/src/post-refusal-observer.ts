@@ -96,7 +96,8 @@ import {
   type ConsentControlGeometryArtifact,
   type ConsentControlCandidateEvidence,
 } from "./consent-control-geometry.js";
-import { installPublicNetworkGuardRoute, isLocalErgoVeritasHomepageReject, isScopedLocalOneTrustRejectReturn, isScopedLiveKlaroChoiceVisit, localKlaroFixtureOrigin, localLiveKlaroEnabled } from "./public-network-guard.js";
+import { ergoVeritasProductionRejectTarget, readErgoVeritasProductionGrant, type ErgoVeritasProductionGrant } from "@certscore/contracts";
+import { installPublicNetworkGuardRoute, isLocalErgoVeritasHomepageReject, isScopedLocalOneTrustRejectReturn, isScopedLiveKlaroChoiceVisit, isScopedProductionKlaroReturn, type ProductionKlaroReturnScope, localKlaroFixtureOrigin, localLiveKlaroEnabled } from "./public-network-guard.js";
 import { isLocalKlaroRejectReturnPage } from "@certscore/contracts";
 import { installWebBotAuthRoute } from "./web-bot-auth-routing.js";
 import { diagnoseCmpActionCoverage } from "./cmp-action-coverage.js";
@@ -285,6 +286,7 @@ export interface PostRefusalObserverInput {
   /** Synthetic pilot. The same context owns both visits to A and the only click on B. */
   crossPageRejectJourney?: {
     auditedUrl: string;
+    production?: { grant: ErgoVeritasProductionGrant; parentScanId: string };
     navigationTimeoutMs: number;
     isolateLoopbackIframe?: boolean;
     beforeRejectNavigation(context: BrowserContext, page: Page, signal: AbortSignal): Promise<boolean>;
@@ -294,6 +296,7 @@ export interface PostRefusalObserverInput {
   /** In-memory handoff after a confirmed local fixture Reject. */
   onLocalRejectReturnState?: (state: Awaited<ReturnType<BrowserContext["storageState"]>>) => void;
   localLiveKlaroChoiceScanId?: string;
+  productionKlaroReturn?: ProductionKlaroReturnScope;
   localOneTrustRejectScanId?: string;
   localKlaroRejectExpiryComparison?: boolean;
   deferredProof?: DeferredConsentProof<RejectFirstLayerProof>;
@@ -454,7 +457,8 @@ export async function runPostRefusalObserver(
       new URL(input.url).origin === localKlaroFixtureOrigin();
     const live = input.interactionAuthorization.kind === "scan_target" &&
       input.interactionAuthorization.normalizedUrl === input.url &&
-      isScopedLiveKlaroChoiceVisit(input.url, input.localLiveKlaroChoiceScanId);
+      (isScopedLiveKlaroChoiceVisit(input.url, input.localLiveKlaroChoiceScanId) ||
+        input.productionKlaroReturn?.path === "reject" && isScopedProductionKlaroReturn(input.url, input.productionKlaroReturn));
     const oneTrust = input.interactionAuthorization.kind === "loopback" &&
       isScopedLocalOneTrustRejectReturn(input.url, input.localOneTrustRejectScanId);
     if ((!loopback && !live && !oneTrust) || input.crawlPageExactUrl !== input.url ||
@@ -463,8 +467,12 @@ export async function runPostRefusalObserver(
     }
   }
   const prepared = input.preparedFirstLayer;
+  const production = input.crossPageRejectJourney?.production;
+  const productionCrossPage = production && !!process.env.AWS_LAMBDA_RUNTIME_API && !!process.env.AWS_REGION &&
+    ergoVeritasProductionRejectTarget(input.crossPageRejectJourney!.auditedUrl) === input.url &&
+    readErgoVeritasProductionGrant(production.grant, production.parentScanId, process.env.AWS_REGION);
   const ownedCrossPageCanary = input.crossPageRejectJourney && input.interactionAuthorization.kind === "scan_target" &&
-    (process.env.CERTSCORE_ERGOVERITAS_CROSS_PAGE_REJECT_CANARY === "1" &&
+    (productionCrossPage || process.env.CERTSCORE_ERGOVERITAS_CROSS_PAGE_REJECT_CANARY === "1" &&
       isErgoVeritasCrossPageRejectPair(input.crossPageRejectJourney.auditedUrl, input.url) ||
       localLiveKlaroEnabled() && ergoVeritasKlaroRejectTarget(input.crossPageRejectJourney.auditedUrl) === input.url ||
       isLocalErgoVeritasHomepageReject(input.crossPageRejectJourney.auditedUrl, input.url, input.parentScanId));

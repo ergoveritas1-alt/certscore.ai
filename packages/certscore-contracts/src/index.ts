@@ -1,6 +1,7 @@
 import {localVendorPostSchema} from "./local-vendor-post";
 import { crossPageRejectEvidenceSchema, fullSiteCrossPageRejectSchema } from "./cross-page-reject";
 export * from "./cross-page-reject";
+export * from "./ergoveritas-production-journeys";
 import { gpcMeasurementInventorySchema, type GpcMeasurementInventory } from "./choice-request-role";
 export * from "./choice-request-role";
 import { gpcCmpPairBlockerSchema } from "./gpc-cmp-pair-coverage";

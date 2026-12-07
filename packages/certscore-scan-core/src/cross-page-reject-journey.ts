@@ -8,6 +8,10 @@ import {
   ERGOVERITAS_NESTED_REJECT_ORIGIN,
   ERGOVERITAS_NESTED_REJECT_PATH,
   ergoVeritasKlaroRejectTarget,
+  ergoVeritasProductionRejectTarget,
+  isErgoVeritasHomepageRejectPair,
+  readErgoVeritasProductionGrant,
+  type ErgoVeritasProductionGrant,
   ergoVeritasCrossPageRejectRootFor,
   isKlaroLoopbackRejectPair,
   KLARO_LOOPBACK_CONSENT_COOKIE,
@@ -823,12 +827,21 @@ function pilotRequestGuard(page: Page, origin: string, allowedDocument: () => st
   };
 }
 
-export async function runCrossPageRejectPilot(raw: unknown, callerSignal?: AbortSignal): Promise<CrossPageRejectEvidence> {
+export async function runCrossPageRejectPilot(
+  raw: unknown,
+  callerSignal?: AbortSignal,
+  production?: { grant: ErgoVeritasProductionGrant; parentScanId: string },
+): Promise<CrossPageRejectEvidence> {
   const { scanId, auditedUrl, rejectUrl, fixtureResourceOrigin, captureCrossOriginAnalytics, captureIframeAnalytics,
     captureWorkerAnalytics, fixtureCrossOriginFrameOrigin, captureNestedIframeAnalytics } = crossPageRejectPilotSchema.parse(raw);
   const collectorOrigin = captureCrossOriginAnalytics || captureIframeAnalytics || captureWorkerAnalytics || fixtureCrossOriginFrameOrigin
     ? fixtureResourceOrigin : undefined;
-  const nativeKlaro = isLocalErgoVeritasHomepageReject(auditedUrl, rejectUrl, scanId);
+  const productionPair = production && process.env.AWS_LAMBDA_RUNTIME_API && process.env.AWS_REGION &&
+    ergoVeritasProductionRejectTarget(auditedUrl) === rejectUrl &&
+    readErgoVeritasProductionGrant(production.grant, production.parentScanId, process.env.AWS_REGION);
+  if (production && !productionPair) throw new Error("unverified_production_cross_page_reject_grant");
+  const nativeKlaro = (productionPair && isErgoVeritasHomepageRejectPair(auditedUrl, rejectUrl)) ||
+    isLocalErgoVeritasHomepageReject(auditedUrl, rejectUrl, scanId);
   const localLiveFixture = localLiveKlaroEnabled() && ergoVeritasKlaroRejectTarget(auditedUrl) === rejectUrl;
   const publicCanary = new URL(auditedUrl).protocol === "https:";
   let liveFixtureProof: string | undefined;
@@ -840,11 +853,11 @@ export async function runCrossPageRejectPilot(raw: unknown, callerSignal?: Abort
     await assertPublicNetworkUrl(ERGOVERITAS_NESTED_REJECT_ORIGIN + ERGOVERITAS_NESTED_REJECT_PATH + "analytics.json", { signal: callerSignal });
     liveFixtureProof = proof;
   }
-  const publicFixtureRoot = localLiveFixture ? ERGOVERITAS_KLARO_CANARY_ROOT : ergoVeritasCrossPageRejectRootFor(auditedUrl);
+  const publicFixtureRoot = localLiveFixture || productionPair && !nativeKlaro ? ERGOVERITAS_KLARO_CANARY_ROOT : ergoVeritasCrossPageRejectRootFor(auditedUrl);
   const klaroFixture = publicFixtureRoot === ERGOVERITAS_KLARO_CANARY_ROOT || isKlaroLoopbackRejectPair(auditedUrl, rejectUrl);
   const localStorageKlaro = !publicCanary && isKlaroLoopbackRejectPair(auditedUrl, rejectUrl) &&
     process.env.CERTSCORE_FULL_SITE_KLARO_LOCAL_STORAGE === "1";
-  if (publicCanary && !nativeKlaro && (!publicFixtureRoot || (!localLiveFixture && process.env.CERTSCORE_ERGOVERITAS_CROSS_PAGE_REJECT_CANARY !== "1"))) {
+  if (publicCanary && !nativeKlaro && (!publicFixtureRoot || (!productionPair && !localLiveFixture && process.env.CERTSCORE_ERGOVERITAS_CROSS_PAGE_REJECT_CANARY !== "1"))) {
     throw new Error("ergoveritas_cross_page_reject_canary_disabled");
   }
   const start = performance.now();
@@ -888,7 +901,7 @@ export async function runCrossPageRejectPilot(raw: unknown, callerSignal?: Abort
       ? { kind: "scan_target", authorizationId: "sharded_scan_exact_target.v1", normalizedUrl: rejectUrl, scanId }
       : { kind: "loopback", authorizationId: "loopback_local_lab" },
     crossPageRejectJourney: {
-      auditedUrl,
+      auditedUrl, production,
       navigationTimeoutMs: navigationBudgetMs,
       isolateLoopbackIframe: Boolean(fixtureCrossOriginFrameOrigin),
       async beforeRejectNavigation(context, page, boundary) {

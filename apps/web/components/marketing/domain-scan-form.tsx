@@ -865,7 +865,10 @@ function StandardDomainScanForm({
         return;
       }
 
-      const requestId = recoveredRequestId ?? createRequestId();
+      const candidateCanaryId = new URLSearchParams(window.location.search).get("ergoVeritasCanary");
+      const canaryRequestId = /^e6201206-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(candidateCanaryId ?? "")
+        ? candidateCanaryId : null;
+      const requestId = recoveredRequestId ?? canaryRequestId ?? createRequestId();
       const campaignAttribution = captureCampaignAttribution().attribution;
       savePendingScanSession({
         campaignAttribution: campaignAttribution ?? undefined,
@@ -883,7 +886,7 @@ function StandardDomainScanForm({
         campaignAttribution,
         domain: submittedDomain,
         confirmedSearchResultsUrl,
-        forceNewScan: showFreshRescanOption ? freshRescan : false,
+        forceNewScan: !!canaryRequestId || (showFreshRescanOption ? freshRescan : false),
         localV2ScanProfile,
         localV2RunViaLambda,
         mode,
