@@ -1,5 +1,5 @@
 import { lookup } from "node:dns/promises";
-import { ERGOVERITAS_KLARO_CANARY_ROOT, ERGOVERITAS_NESTED_REJECT_ORIGIN, ERGOVERITAS_NESTED_REJECT_PATH, isErgoVeritasHomepageRejectPair, isErgoVeritasKlaroCanaryPage, isErgoVeritasKlaroChoiceCanaryPage, isKlaroLoopbackCanaryPage, isKlaroLoopbackHomepage, KLARO_LOOPBACK_CANARY_PATH, isLocalOneTrustRejectReturnPage, ONETRUST_LOOPBACK_RETURN_PATH, ONETRUST_LOOPBACK_RETURN_ASSET } from "@certscore/contracts";
+import { ERGOVERITAS_KLARO_CANARY_ROOT, ERGOVERITAS_NESTED_REJECT_ORIGIN, ERGOVERITAS_NESTED_REJECT_PATH, isErgoVeritasHomepageRejectPair, isErgoVeritasKlaroCanaryPage, isErgoVeritasKlaroChoiceCanaryPage, isKlaroLoopbackCanaryPage, isLocalKlaroFixtureHomepage as isScopedKlaroHomepage, localKlaroFixtureOrigin as scopedKlaroOrigin, localKlaroScanEnabled, KLARO_LOOPBACK_CANARY_PATH, isLocalOneTrustRejectReturnPage, ONETRUST_LOOPBACK_RETURN_PATH, ONETRUST_LOOPBACK_RETURN_ASSET } from "@certscore/contracts";
 import {
   PUBLIC_TARGET_POLICY_VERSION,
   assertPublicTargetHostname,
@@ -46,12 +46,6 @@ export function publicNetworkGuardEnabled(env: Record<string, string | undefined
   return env.CERTSCORE_PUBLIC_NETWORK_GUARD_DISABLED?.trim().toLowerCase() !== "true";
 }
 
-function localKlaroScanEnabled(env: NodeJS.ProcessEnv) {
-  return env.NODE_ENV !== "production" && !env.AWS_LAMBDA_RUNTIME_API &&
-    env.CERTSCORE_V2_DAG_LAMBDA_SIMULATED === "true" && env.CERTSCORE_FULL_SITE_LOCAL_EXECUTION === "1" &&
-    /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(env.CERTSCORE_FULL_SITE_CROSS_PAGE_REJECT_SCAN_ID ?? "");
-}
-
 /** Isolated local simulator only. */
 export function localLiveKlaroEnabled(env = process.env) {
   return localKlaroScanEnabled(env) && env.CERTSCORE_FULL_SITE_KLARO_LIVE_FIXTURES === "1";
@@ -64,10 +58,7 @@ export function isScopedLiveKlaroChoiceVisit(url: string, scanId: string | undef
 }
 
 export function localKlaroFixtureOrigin(env = process.env) {
-  const value = env.CERTSCORE_FULL_SITE_KLARO_FIXTURE_ORIGIN;
-  if (!localKlaroScanEnabled(env) || localLiveKlaroEnabled(env) ||
-    !value || !/^http:\/\/127\.0\.0\.1:\d+$/.test(value) || !URL.canParse(value) || new URL(value).origin !== value) return;
-  return value;
+  return scopedKlaroOrigin(env);
 }
 
 function localOneTrustFixtureOrigin(env = process.env) {
@@ -123,8 +114,7 @@ function isLocalErgoVeritasHomepageResource(target: URL) {
 }
 
 export function isLocalKlaroFixtureHomepage(url: string) {
-  return process.env.CERTSCORE_FULL_SITE_KLARO_LOOPBACK_HOMEPAGE === "1" &&
-    isKlaroLoopbackHomepage(url) && new URL(url).origin === localKlaroFixtureOrigin();
+  return isScopedKlaroHomepage(url, process.env);
 }
 
 export function isLocalKlaroScanTarget(url: string) {

@@ -66,6 +66,26 @@ export function isKlaroLoopbackCanaryPage(value: string) {
   return isExactLoopbackPage(value) && KLARO_LOOPBACK_CANARY_PAGES.some(page => new URL(value).pathname === KLARO_LOOPBACK_CANARY_PATH + page);
 }
 
+type LocalKlaroEnvironment = Record<string, string | undefined>;
+
+export function localKlaroScanEnabled(env: LocalKlaroEnvironment) {
+  return env.NODE_ENV !== "production" && !env.AWS_LAMBDA_RUNTIME_API &&
+    env.CERTSCORE_V2_DAG_LAMBDA_SIMULATED === "true" && env.CERTSCORE_FULL_SITE_LOCAL_EXECUTION === "1" &&
+    /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(env.CERTSCORE_FULL_SITE_CROSS_PAGE_REJECT_SCAN_ID ?? "");
+}
+
+export function localKlaroFixtureOrigin(env: LocalKlaroEnvironment) {
+  const value = env.CERTSCORE_FULL_SITE_KLARO_FIXTURE_ORIGIN;
+  if (!localKlaroScanEnabled(env) || env.CERTSCORE_FULL_SITE_KLARO_LIVE_FIXTURES === "1" ||
+    !value || !/^http:\/\/127\.0\.0\.1:\d+$/.test(value) || !URL.canParse(value) || new URL(value).origin !== value) return;
+  return value;
+}
+
+export function isLocalKlaroFixtureHomepage(url: string, env: LocalKlaroEnvironment) {
+  return env.CERTSCORE_FULL_SITE_KLARO_LOOPBACK_HOMEPAGE === "1" &&
+    isKlaroLoopbackHomepage(url) && new URL(url).origin === localKlaroFixtureOrigin(env);
+}
+
 export function isLocalKlaroRejectReturnPage(url: string, includeExpiryOnly = false) {
   return isKlaroLoopbackCanaryPage(url) &&
     (/\/(dirty|clean)\.html$/.test(url) || includeExpiryOnly && url.endsWith("/runtime-transport.html"));
