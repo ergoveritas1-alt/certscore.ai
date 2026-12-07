@@ -44,7 +44,7 @@ test("prepared first view preserves report facts, skips supporting reads, surviv
             export async function query(){return {rows:[]};}`,
           "./full-site-score": `export async function loadFullSiteScore(c,p,options){if(globalThis.reportPreviewFixture.incomplete)options?.onIncompleteEvidence?.();return globalThis.reportPreviewFixture.score;} export async function loadAdditionalAcceptFormRows(){ return {rows:globalThis.reportPreviewFixture.acceptForms,incomplete:false}; }`,
           "./full-site-reviewed-policies": `export async function loadFullSiteReviewedPolicies(){globalThis.reportPreviewFixture.policies++;return [];}`,
-          "./full-site-reject-evidence": `export async function loadFullSiteRejectAssessment(){throw new Error("Cross-page Reject evidence belongs to the export path");}`,
+          "./full-site-consent-evidence": `export async function loadFullSiteConsentEvidence(){throw new Error("Full-site consent evidence belongs to the export path");}`,
           "./full-site-relationship-counts": `export async function loadFullSiteRelationshipCounts(){globalThis.reportPreviewFixture.graphs++;return new Map();}`,
           "./full-site-report-cache": `export function isDefaultFullSiteReport(){return false;} export async function fullSiteReportSourceKey(){return globalThis.reportPreviewFixture.source;}
             export async function readFullSiteReportCache(id,key){return globalThis.reportPreviewFixture.cache.get(key);}
