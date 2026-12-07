@@ -73,7 +73,7 @@ export async function GET(request: NextRequest, context: RouteContext) {
   });
   if (!scanRecord) return error(404, "The persisted report projection is not available.");
   const siteRequested = !trackingWorkpaper && scanRecord.scan.scanConfigJson?.fullSite === true;
-  const fullSite = siteRequested && (await readFullSiteOptions()).allowed ? await loadFullSiteExport(scanId) : undefined;
+  const fullSite = siteRequested && (await readFullSiteOptions()).allowed ? await loadFullSiteExport(scanId, scanRecord) : undefined;
   if ((siteRequested || request.nextUrl.searchParams.get("scope") === "full-site") && !fullSite) {
     return error(409, "The full-site report is not available for download.");
   }

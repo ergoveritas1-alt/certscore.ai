@@ -12,21 +12,21 @@ export const MASTER_SOURCE_REVIEW={
     },
     {
       "file": "apps/web/app/app/scans/[scanId]/page.tsx",
-      "sha256": "cb55f8b182c0b441ceaa702282ed1c2fc92cda24c46abffcb7ca51cd6a5e4f96",
-      "bytes": 7069,
-      "review": "Owner-requested active-account guard runs before report reads. Findings, scores and historical projections are unchanged; access and branding regressions pass."
+      "sha256": "42ef680f3c13fb76f80f344c5dc4ac5f9f742845c8c618c2c77dde2ab3d7cc49",
+      "bytes": 10471,
+      "review": "Load only verified scoped cross-page Reject evidence and bind the selected crawl page and timeline inventory to the retained report."
     },
     {
       "file": "apps/web/components/scans/accessibility-evidence.tsx",
-      "sha256": "919c0e87a9136110d0e7dba822b0db612f704e95cc3a04a67c7d3720dcbf172e",
-      "bytes": 7996,
-      "review": "Existing report/export capability review; bytes reverified unchanged."
+      "sha256": "36e7e2ffb6b2437932f5b3f79a3e2dbd27757e2db1054001cfe6eee35028a176",
+      "bytes": 8436,
+      "review": "Unchanged from deployed 98d3f96e8. Latest source commit: 991beeec3 Clarify when an accessibility audit needs manual review."
     },
     {
       "file": "apps/web/components/scans/cmp-details.tsx",
-      "sha256": "9c9b6ec8707d16c9801d9154aceb0ac8fd6e8170799e2140d675c0c17b00e6af",
-      "bytes": 24830,
-      "review": "Render duration values consistently in seconds and preserve the retained CMP source details."
+      "sha256": "bdf919910447e14641ff7dd1a299464009ea4017495225506c0062a8f0d8a8b8",
+      "bytes": 24925,
+      "review": "Preserve deployed CMP review layout and suppress empty controls where the selected crawl page has no CMP evidence."
     },
     {
       "file": "apps/web/components/scans/cms-security-evidence.tsx",
@@ -42,15 +42,15 @@ export const MASTER_SOURCE_REVIEW={
     },
     {
       "file": "apps/web/components/scans/regulatory-review-focus.tsx",
-      "sha256": "35b910936ab2da3998e6509c4b36a66db9a85d38d2d768074ee3c77088cd3e4f",
-      "bytes": 30478,
-      "review": "The inactive posture tab displays the alternate canonical score with its accessible label."
+      "sha256": "67370a8268fc50e3890551ed4f32b179b6055b8b06c7bcd7471f686488b3dc7b",
+      "bytes": 36937,
+      "review": "Unchanged from deployed 98d3f96e8. Latest source commit: af668fb43 Integrate California report and retained consent evidence updates."
     },
     {
       "file": "apps/web/components/scans/report-lab/shadow-scan-report.tsx",
-      "sha256": "925a8f8c6cff6861f2a7c78f5ed34872c1dc559ce06e2d0f0ad98ce10390b279",
-      "bytes": 114221,
-      "review": "Render retained GPC service and request timing in seconds and preserve scope labels."
+      "sha256": "96095f8619b602745363f6a4cc6eb0cda5e6028bd8bc4518e5a9cb0877694d43",
+      "bytes": 123564,
+      "review": "Render captured journeys, grouped evidence and scoped findings on the appropriate page or full-site overview."
     },
     {
       "file": "apps/web/components/scans/site-integrity-evidence.tsx",
@@ -60,9 +60,9 @@ export const MASTER_SOURCE_REVIEW={
     },
     {
       "file": "apps/web/components/scans/sitewide-evidence-card.tsx",
-      "sha256": "52beb862ed61b6be48127495f3608559e1b39f2ed7d1ad03d3be1505d2541d7f",
-      "bytes": 4313,
-      "review": "Existing report/export capability review; bytes reverified unchanged."
+      "sha256": "9697fcdb688a3ce5d6e031ce6a36c99ba631b9477c5412e8bac180d78079b48c",
+      "bytes": 4174,
+      "review": "Unchanged from deployed 98d3f96e8. Latest source commit: 3ec0b99a9 Release report evidence and GPC capture improvements."
     },
     {
       "file": "apps/web/lib/scans/accessibility-report.ts",
@@ -78,9 +78,9 @@ export const MASTER_SOURCE_REVIEW={
     },
     {
       "file": "apps/web/lib/scans/cmp-audit-projection.ts",
-      "sha256": "5ddb3c8814132cac446d8caf5e068587c252a507ea4193f3faa32ae80c0831f2",
-      "bytes": 29898,
-      "review": "Three-way reconciliation preserves integrated report/form fixes and adds owner-requested canonical output parity. Static source reviewed for generation binding and public evidence safety."
+      "sha256": "b886a28c7487268faf42c78846cc477561167873fc4fee0c9f6438bf062e647f",
+      "bytes": 34396,
+      "review": "Unchanged from deployed 98d3f96e8. Latest source commit: ede85bb67 Preserve verified first-layer options labels."
     },
     {
       "file": "apps/web/lib/scans/detailed-evidence-presentation.ts",
@@ -96,21 +96,21 @@ export const MASTER_SOURCE_REVIEW={
     },
     {
       "file": "apps/web/lib/scans/report-framework-scope.ts",
-      "sha256": "3d28e3a9a0f0a056971386f45d603ecd07daa50459dd8c8fd5ff4bd8ab5808c8",
-      "bytes": 3993,
-      "review": "Three-way reconciliation preserves integrated report/form fixes and adds owner-requested canonical output parity. Static source reviewed for generation binding and public evidence safety."
+      "sha256": "b64f05e0f4f12f2d7a3de294939516a8fc45308cc32230574122b11e8f739db1",
+      "bytes": 4048,
+      "review": "Unchanged from deployed 98d3f96e8. Latest source commit: 13ba641c0 Publish verified privacy notice evidence in customer reports."
     },
     {
       "file": "apps/web/lib/pulse/projection.ts",
-      "sha256": "b805320703aaa3c4b9401d616f7cd9af259f8160fc0093320c44a9ea12764851",
-      "bytes": 118880,
-      "review": "Project bounded visit-stage counts only when a scan identity is available."
+      "sha256": "c0093720788026932b8eb3b19685f9e7865fb1d8ae4ea1f56ff1843df300277b",
+      "bytes": 120997,
+      "review": "Unchanged from deployed 98d3f96e8. Latest source commit: fbf6b9f25 Release California report checks and round scan duration."
     },
     {
       "file": "packages/certscore-sdk/src/client.ts",
-      "sha256": "8355bfaff567ad5486437f49df5135c933b103409c87fe58f4aada35f56bbec4",
-      "bytes": 34177,
-      "review": "Existing report/export capability review; bytes reverified unchanged."
+      "sha256": "0fb2f25cb11c3856e9aa9b43f76b97de29a1c341a4edd3a1fd24bb5074ffafda",
+      "bytes": 36964,
+      "review": "Unchanged from deployed 98d3f96e8. Latest source commit: 59ebb3cca Deliver canonical report documents and guard staged site-scan promotion."
     },
     {
       "file": "packages/certscore-sdk/src/client.test.ts",
@@ -120,27 +120,27 @@ export const MASTER_SOURCE_REVIEW={
     },
     {
       "file": "apps/web/app/api/v2/scans/[scanId]/report-evidence/route.ts",
-      "sha256": "974895db3fc826240fda47b6aee4c183e8ef8b7d743921c849b7ef09a564dae1",
-      "bytes": 11238,
-      "review": "Three-way reconciliation preserves integrated report/form fixes and adds owner-requested canonical output parity. Static source reviewed for generation binding and public evidence safety."
+      "sha256": "b8270b7c7132714c91253733ce88611dba09d8d2ad126c476fe1bf201e67d954",
+      "bytes": 14152,
+      "review": "Include bound full-site journey evidence and preserve the source-bound report and export contract."
     },
     {
       "file": "apps/web/lib/api-v2/report-display-export.ts",
-      "sha256": "3bd2307665551fddd28396a9add01c37f05d2f5cb6fe5df3a607bbd06bc6838d",
-      "bytes": 5956,
-      "review": "Three-way reconciliation preserves integrated report/form fixes and adds owner-requested canonical output parity. Static source reviewed for generation binding and public evidence safety."
+      "sha256": "039e0c9143ed3207ab6b0bf7b73a2ed7f92ac6e17fdf8e749ca068a52abd0de2",
+      "bytes": 7342,
+      "review": "Render full-site journey results from the typed export projection with separate request and cookie evidence."
     },
     {
       "file": "apps/web/lib/api-v2/report-visible-fields.ts",
-      "sha256": "31975870bbc6e94e4461ebfc9bd76101ce1085382e5416a9533a64845456411a",
-      "bytes": 3318,
-      "review": "Three-way reconciliation preserves integrated report/form fixes and adds owner-requested canonical output parity. Static source reviewed for generation binding and public evidence safety."
+      "sha256": "72dc7fe5a27eaad1b66642e77b6ab50ef16546222989bc5dae7e18893e91b697",
+      "bytes": 3399,
+      "review": "Unchanged from deployed 98d3f96e8. Latest source commit: dbbcb27f3 Show verified full-site Reject coverage across reports."
     },
     {
       "file": "apps/web/lib/scans/detailed-evidence-report.ts",
-      "sha256": "504c4eddb4992137edfc5e781507fd5f4856526b8ebbea52f174c68873894998",
-      "bytes": 12666,
-      "review": "Existing report/export capability review; bytes reverified unchanged."
+      "sha256": "ad363ee913db6c393063097219aa5648893c5df37ccb43ece0af51dbfe63077b",
+      "bytes": 14415,
+      "review": "Unchanged from deployed 98d3f96e8. Latest source commit: 67429776e Align retained policy and consent coverage summaries."
     },
     {
       "file": "apps/web/lib/api-v2/after-action-summary.ts",
@@ -150,15 +150,15 @@ export const MASTER_SOURCE_REVIEW={
     },
     {
       "file": "apps/web/components/scans/report-lab/shadow-report-data.ts",
-      "sha256": "406af736570824682eb443e57b90cee1849b8ea55171f9c867c5f29cb027f938",
-      "bytes": 39265,
-      "review": "Use canonical retained inventory and coverage for scan-report evidence sections."
+      "sha256": "48216c0ae8346352fea60c61f3d02e9ba2f94e4e096af0dc9fd42753478cc94c",
+      "bytes": 40557,
+      "review": "Carry separate verified journey evidence alongside retained policy evidence in the report model."
     },
     {
       "file": "scripts/lib/audit-progress-contracts.ts",
-      "sha256": "62f29c26022ae5088cb003535f6f07cb327284266e25c4776ede429a40f0dea1",
-      "bytes": 28469,
-      "review": "Bind cumulative Reject and GPC stages to their visit evidence and preserve stage coverage semantics."
+      "sha256": "786a7dc70a0f0526785bc26d48d6b94a00af6f609ee9786e5794a417c5f6a5e9",
+      "bytes": 28916,
+      "review": "Unchanged from deployed 98d3f96e8. Latest source commit: a591df3c5 Recover bounded consent frame proof and retain action stages."
     },
     {
       "file": "packages/certscore-contracts/src/site-metadata.ts",
@@ -186,15 +186,15 @@ export const MASTER_SOURCE_REVIEW={
     },
     {
       "file": "packages/certscore-contracts/src/collection-surface-form.ts",
-      "sha256": "9bf791ba4d28d33bf68de52d3d7babcdfb9ef6f29b1a3988bebe2018cd7a1b4f",
-      "bytes": 5044,
-      "review": "collectionSurfaceFieldSchema: confidence is numeric 0..1; disabled/readOnly are separate booleans; no entered values."
+      "sha256": "c070101d7bd6437223fb82cb916bb09bf5e1185e90e30c0667494a065e48aa45",
+      "bytes": 5804,
+      "review": "Unchanged from deployed 98d3f96e8. Latest source commit: 6d0e00aad Improve form evidence and keep workbook IDs internal."
     },
     {
       "file": "apps/web/components/scans/collection-surfaces-table.tsx",
-      "sha256": "174a2105b4c9675cd307ff5edb6a0fbc3f0671b0ed2ea0e39f01e16aec4c239c",
-      "bytes": 20447,
-      "review": "Render retained form timing with the report time formatter."
+      "sha256": "7750d9f51ca752134e36c7811423c49b98ddb28949744c83eea78b0b5bc22aa9",
+      "bytes": 23649,
+      "review": "Unchanged from deployed 98d3f96e8. Latest source commit: 2a751bedd Show configured form destinations and their provider evidence."
     },
     {
       "file": "packages/certscore-contracts/src/consent-action-stages.ts",
@@ -216,15 +216,15 @@ export const MASTER_SOURCE_REVIEW={
     },
     {
       "file": "packages/certscore-contracts/src/gpc-activity-comparison.ts",
-      "sha256": "73cc6ecea70ce74cc2ee693192911b882e96b85f76e5a4675761ac5969d637a9",
-      "bytes": 2444,
-      "review": "gpcActivityComparisonSchema: matched request window, fixed duration and separately bound collection samples."
+      "sha256": "829682227cc2a035339f3f657443d5531db489c3d363edd6432d0c5ff03834a7",
+      "bytes": 2849,
+      "review": "Unchanged from deployed 98d3f96e8. Latest source commit: 3ec0b99a9 Release report evidence and GPC capture improvements."
     },
     {
       "file": "packages/certscore-contracts/src/cmp-audit-evidence.ts",
-      "sha256": "7ded2d4d7ba7b3fe6ce92c05682307545b045a30d079b328354f51682f1ae891",
-      "bytes": 48646,
-      "review": "Three-way reconciliation preserves integrated report/form fixes and adds owner-requested canonical output parity. Static source reviewed for generation binding and public evidence safety."
+      "sha256": "43c2fa1b914d4ed39c92d3e3d48ee0ccd675864fb4b09ae40fe484b40b413e7e",
+      "bytes": 52744,
+      "review": "Unchanged from deployed 98d3f96e8. Latest source commit: cc9df07ce Distinguish configured and visible consent categories."
     },
     {
       "file": "packages/certscore-contracts/src/site-integrity.ts",
@@ -246,9 +246,9 @@ export const MASTER_SOURCE_REVIEW={
     },
     {
       "file": "apps/web/components/scans/report-lab/timeline-report-model.ts",
-      "sha256": "df029e2c597f348090ad085f4e94a732c170b165dbf766270483d6926304aa4b",
-      "bytes": 40462,
-      "review": "Render timeline labels in seconds using the retained event timestamps."
+      "sha256": "92ac15c2378eadbc7a97ae42d190e2c232b9fc455af55b5ec0e84d0a851b0b05",
+      "bytes": 43916,
+      "review": "Project verified withdrawal and cross-page Reject evidence while preserving scope-bound existing report data."
     }
   ]
 } as const;

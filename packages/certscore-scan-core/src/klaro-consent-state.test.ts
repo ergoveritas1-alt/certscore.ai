@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import { runInNewContext } from "node:vm";
 import test from "node:test";
-import { decodeKlaroServiceDecision } from "./klaro-consent-state.js";
+import type { Page } from "playwright";
+import { captureKlaroConfiguration, decodeKlaroServiceDecision } from "./klaro-consent-state.js";
 
 const configuration = {
   services: [
@@ -11,6 +13,16 @@ const configuration = {
   timeOrigin: 123,
 };
 const decode = (receipt: string) => decodeKlaroServiceDecision(encodeURIComponent(receipt), configuration);
+
+test("the serialized Klaro reader works in a browser realm without the tsx helper", async () => {
+  const window: Record<string, unknown> = { klaro: {}, klaroConfig: { services: configuration.services } };
+  window.top = window;
+  const page = { evaluate: async (script: string) =>
+    runInNewContext(script, { window, performance: { timeOrigin: configuration.timeOrigin } }),
+  } as unknown as Page;
+  assert.deepEqual(JSON.parse(JSON.stringify(await captureKlaroConfiguration(page))), configuration);
+  assert.equal(Object.hasOwn(window, "__name"), false);
+});
 
 test("Klaro decodes only a complete decision over the configured optional services", () => {
   assert.equal(decode('{"required-service":true,"analytics":false,"optional-feedback":false}'), "denied");

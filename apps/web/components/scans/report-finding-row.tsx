@@ -129,11 +129,12 @@ export function EvidenceTools({
   );
 }
 
-export function FindingRow({ finding, dense = false, priority = false, pages, observations, affectedPageReportHref, idPrefix = "", reviewFocus = "gdpr_eprivacy" }: {
+export function FindingRow({ finding, dense = false, priority = false, showFullSummary = false, pages, observations, affectedPageReportHref, idPrefix = "", reviewFocus = "gdpr_eprivacy" }: {
   reviewFocus?: ReportReviewFocus;
   finding: ShadowFinding;
   dense?: boolean;
   priority?: boolean;
+  showFullSummary?: boolean;
   pages?: SitePriorityFinding["pages"];
   observations?: SitePriorityFinding["observations"];
   affectedPageReportHref?: (page: SitePriorityFinding["pages"][number]) => string;
@@ -154,6 +155,11 @@ export function FindingRow({ finding, dense = false, priority = false, pages, ob
   const id = `${idPrefix}${finding.id}`;
   const rank = String(finding.rank).padStart(2, "0");
   const badge = <StatusBadge status={finding.status} priority={finding.priority} />;
+  const prioritySummary = <>
+    <FindingReferenceLine references={references.slice(0, 2)} scope={applicability?.scopeCheck ?? ""} />
+    {!dense ? <p className={`mt-0.5 text-xs leading-5 text-zinc-600 ${showFullSummary ? "" : "line-clamp-3 group-has-[>details[open]]/priority-finding:line-clamp-none"}`}>{formatRetainedReportTiming(readerSummary)}</p> : null}
+    {why ? <p className={`mt-1 max-w-3xl text-zinc-700 ${combinedOptOut ? "text-xs leading-5" : "text-sm leading-5"}`}><span className="font-semibold text-zinc-900">Why it matters: </span>{why}</p> : null}
+  </>;
   const detailsContent = (
       <div className={`${dense ? "pl-0 sm:pl-11" : priority ? "px-3 sm:pl-16 sm:pr-4" : "pl-0 sm:pl-12"} pb-6`}>
         {dense ? <p className="mb-3 max-w-3xl text-sm leading-6 text-zinc-600">{formatRetainedReportTiming(readerSummary)}</p> : null}
@@ -229,9 +235,7 @@ export function FindingRow({ finding, dense = false, priority = false, pages, ob
           <h3 className="text-base font-semibold text-zinc-950">{finding.title}</h3>
           {pages?.length ? <span className="text-xs text-zinc-600">{pages.length} {pages.length === 1 ? "affected page" : "affected pages"}</span> : null}
         </div>
-        <FindingReferenceLine references={references.slice(0, 2)} scope={applicability?.scopeCheck ?? ""} />
-        {!dense ? <p className="mt-0.5 line-clamp-3 text-xs leading-5 text-zinc-600 group-has-[>details[open]]/priority-finding:line-clamp-none">{formatRetainedReportTiming(readerSummary)}</p> : null}
-        {why ? <p className={`mt-1 max-w-3xl text-zinc-700 ${combinedOptOut ? "text-xs leading-5" : "text-sm leading-5"}`}><span className="font-semibold text-zinc-900">Why it matters: </span>{why}</p> : null}
+        {prioritySummary}
         {!dense ? <span className="mt-2 inline-flex sm:hidden">{badge}</span> : null}
       </div>
       {!dense ? <div className="hidden items-start gap-2 sm:flex">

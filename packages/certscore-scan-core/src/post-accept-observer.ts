@@ -1,4 +1,7 @@
+import { acceptWithdrawalEligibility } from "./withdrawal-eligibility.js";
+import { observePostAcceptWithdrawal, unavailableWithdrawal, withdrawalContinuationBudgetMs } from "./post-accept-withdrawal.js";
 import { captureKlaroBaseline, type KlaroBaseline } from "./klaro-consent-state.js";
+import { observeLocalKlaroWithdrawal, unavailableLocalKlaroWithdrawal, type LocalKlaroWithdrawal } from "./local-klaro-withdrawal.js";
 import { ALMA_AXEPTIO_ACCEPT_CONTROL, BRADESCO_SEGUROS_ACCEPT_CONTROL, REGISTERED_ONETRUST_ACCEPT_CONTROLS, REVIEWED_COOKIE_ACCEPT_CONTROLS } from "@certscore/contracts";
 import { dispatchWorkerDiscoveredConsentControl } from "./cmp-action-control-proof.js";
 import { takePreparedConsentActionPage, type PreparedConsentActionPage, type DeferredConsentProof } from "./consent-action-browser";
@@ -49,6 +52,7 @@ import {
   CONSENT_ACCEPT_POST_CLICK_REQUEST_LIMIT,
   ACCEPT_REQUEST_RETENTION_POLICY,
   consentReceiptChangeValue,
+  isKlaroLoopbackCanaryPage,
   POST_ACCEPT_DEFAULT_OBSERVATION_WINDOW_MS,
   postAcceptEvidencePacketSchema,
 
@@ -92,7 +96,7 @@ import {
   classifyNavigationFailure,
   inspectRecoverableCommittedDocument,
 } from "./post-refusal-observer.js";
-import { installPublicNetworkGuardRoute } from "./public-network-guard.js";
+import { installPublicNetworkGuardRoute, isScopedLiveKlaroChoiceVisit, localKlaroFixtureOrigin } from "./public-network-guard.js";
 import { installWebBotAuthRoute } from "./web-bot-auth-routing.js";
 import { diagnoseCmpActionCoverage } from "./cmp-action-coverage.js";
 import {
@@ -213,6 +217,17 @@ export interface PostAcceptActionRecipe {
 }
 
 export interface PostAcceptObserverInput {
+  /** Collect a separate withdrawal receipt after freezing Accept on the admitted loopback fixture. */
+  onLocalKlaroWithdrawal?: (receipt: LocalKlaroWithdrawal) => void;
+  /** When enabled, decide from frozen Accept evidence before opening preferences. */
+  requireWithdrawalActivity?: boolean;
+  /** Existing Accept lane entry points enable the bounded same-session continuation. */
+  observeWithdrawal?: boolean;
+  onWithdrawalReady?: () => void;
+  withdrawalDeadlineAtMs?: number;
+  /** Transfer saved state in memory after a completed loopback withdrawal. */
+  onLocalKlaroWithdrawalState?: (state: Awaited<ReturnType<BrowserContext["storageState"]>>) => void;
+  localLiveKlaroChoiceScanId?: string;
   /** Bounded operational diagnostics; never consent evidence. */
   onDiagnosticStage?: (stage: string) => void;
   formSnapshotReviewer?: FormSnapshotReviewer;
@@ -257,6 +272,8 @@ export interface PostAcceptObserverInput {
   observationWindowMs?: number;
   /** Artifact-only calibration may finish the existing configured window after a positive. */
   requireFullConfiguredWindow?: boolean;
+  /** Keep the full after-click inventory for the caller's bounded Accept visit. */
+  retainConfirmedAfterClickInventory?: boolean;
   confirmationTimeoutMs?: number;
   actionSearchTimeoutMs?: number;
   resultBudgetMs?: number;
@@ -551,6 +568,13 @@ export async function runPostAcceptObserver(
 
   // Await finalization before async cleanup: otherwise a validation/write failure
   // can be unhandled while the browser closes, before the Lambda caller catches.
+  const writePacket = async (packet: PostAcceptEvidencePacket) => {
+    if (input.outDir) {
+      await mkdir(input.outDir, { recursive: true });
+      await writeFile(path.join(input.outDir, "PostAcceptEvidencePacket.json"), `${JSON.stringify(packet, null, 2)}\n`, "utf8");
+    }
+    return packet;
+  };
   const finalize = async (fields: {
     resolverFound: boolean;
     resolverReason?: string;
@@ -603,6 +627,8 @@ export async function runPostAcceptObserver(
       ...(formCapture ? { formCapture } : {}),
       ...(formSnapshotCapture ? { formSnapshotCapture } : {}),
       ...(afterActionCapture ? { afterActionCapture } : {}),
+      ...(input.observeWithdrawal ? { withdrawal: unavailableWithdrawal(
+        confirmed ? "accept_activity_capture_incomplete" : "accept_not_verified") } : {}),
       ...(terminalDecisionEvidence ? { terminalDecisionEvidence } : {}),
       decisionEvidence,
       captureCoverage: { ...captureCoverage, postActionRetention: postActionRetention.summary() },
@@ -686,15 +712,7 @@ export async function runPostAcceptObserver(
       },
       limitations,
     });
-    if (input.outDir) {
-      await mkdir(input.outDir, { recursive: true });
-      await writeFile(
-        path.join(input.outDir, "PostAcceptEvidencePacket.json"),
-        `${JSON.stringify(packet, null, 2)}\n`,
-        "utf8",
-      );
-    }
-    return packet;
+    return writePacket(packet);
   };
 
   try {
@@ -797,7 +815,8 @@ export async function runPostAcceptObserver(
         if (!selection.retained) return;
       } else bucket.push(captured);
       captured.choiceRole = choiceRequestRole(request.url(), request.method(), request.resourceType());
-      if (captured.choiceRole && captured.choiceRole !== "tag_library") measurementRequests.set(request, captured);
+      if ((actionDispatched && (input.retainConfirmedAfterClickInventory || input.observeWithdrawal)) ||
+          (captured.choiceRole && captured.choiceRole !== "tag_library")) measurementRequests.set(request, captured);
       requestIds.set(request, requestId);
       activeRequestIds.add(requestId);
       if (actionDispatched) extendFormLifecycle();
@@ -1926,17 +1945,18 @@ export async function runPostAcceptObserver(
       (confirmationScope === page || confirmationScope === page.mainFrame())
       ? createTerminalRead(acceptanceRegisteredAtEpochMs) : undefined;
     const observationStartedAtMs = Date.now();
+    const requireFullWindow = Boolean(formCaptureHandle || input.requireFullConfiguredWindow || input.observeWithdrawal);
     const observationResult = await waitForPostAcceptObservation({
       confirmation: selectedRecipe.confirmation,
       onObservationTick: registeredTerminal?.tick,
       confirmedState,
       getCapturedRequests: () => retainedRequests(),
       observationWindowMs,
-      requireFullWindow: Boolean(formCaptureHandle || input.requireFullConfiguredWindow),
+      requireFullWindow,
       page,
       parentScanStartedAtMs,
       acceptanceRegisteredAtEpochMs,
-      canExitEarly: () => !formCaptureHandle && !input.requireFullConfiguredWindow && (!formSnapshotHandle || formSnapshotHandle.done()),
+      canExitEarly: () => !requireFullWindow && (!formSnapshotHandle || formSnapshotHandle.done()),
       signal: effectiveSignal,
       targetUrl: observationTargetUrl,
     });
@@ -2011,8 +2031,43 @@ export async function runPostAcceptObserver(
       retainedRequests(),
       parentScanStartedAtMs,
       acceptanceRegisteredAtEpochMs,
+      input.retainConfirmedAfterClickInventory || input.observeWithdrawal,
     );
     const terminalStorage = storageCollectionDiagnostics.postAction;
+    if ((input.retainConfirmedAfterClickInventory || input.observeWithdrawal) && actionControlProof?.action === "accept" &&
+        diagnostics.click.outcome === "completed" && diagnostics.navigation.documentCommitted &&
+        diagnostics.navigation.finalUrlAuthorized && !sourceDocumentChanged && !effectiveSignal?.aborted &&
+        observationResult.completed && observationResult.reason === "window_elapsed") {
+      const afterClick = requests.filter(row => row.startedAtMs >= actionDispatchedAtMs &&
+        row.startedAtMs <= timing.observationEndedAtMs!);
+      const starts = new Map(afterClick.map(row => [row.requestId, row.startedAtMs]));
+      afterActionCapture = {
+        policyVersion: "bounded_after_action_capture.v2", action: "accept", activationStatus: "completed",
+        requestRetentionPolicy: ACCEPT_REQUEST_RETENTION_POLICY,
+        actionDispatchedAtMs, captureEndedAtMs: Math.max(timing.observationEndedAtMs, postActionCapturedAtMs),
+        requestedWindowMs: observationWindowMs, stopReason: "window_elapsed",
+        requestsDropped: captureCoverage.requestsDroppedAfterAction,
+        storageSnapshotRetained: postActionCapturedAtMs >= actionDispatchedAtMs + observationWindowMs &&
+          terminalStorage !== undefined &&
+          [terminalStorage.cookies, terminalStorage.localStorage, terminalStorage.sessionStorage].every(channel => channel.status !== "failed"),
+        storageWriteCoverage: "bounded_main_document_sample",
+        storageWrites: instrumentedWrites.filter(write => write.observedAtEpochMs >= actionDispatchedAtEpochMs &&
+          write.observedAtEpochMs <= observationEndedAtEpochMs)
+          .flatMap(write => {
+            const row = classifyStorageWrite(write, parentScanStartedAtMs, actionDispatchedAtEpochMs, observationTargetUrl, postActionStorage);
+            return row ? [{ storageType: row.storageType, name: row.name, hostname: row.hostname,
+              observedAtMs: row.observedAtMs, nonEssential: row.nonEssential, vendor: row.vendor }] : [];
+          }).slice(0, 48),
+        requestIds: afterClick.map(row => row.requestId),
+        requestAncestry: retainedRequests().flatMap(row => {
+          const started = starts.get(row.requestId);
+          if (started === undefined) return [];
+          const root = requestStartedAtEpochMs.get(row.request);
+          return [{ requestId: row.requestId, rootStartedAtMs: root === undefined ? started :
+            Math.min(started, elapsed(parentScanStartedAtMs, root)) }];
+        }),
+      };
+    }
     if (registeredTerminal && observationResult.completed && observationResult.reason === "window_elapsed" &&
       timing.observationMs >= observationWindowMs && captureCoverage.requestsDroppedAfterAction === 0 &&
       postActionCapturedAtMs >= acceptanceRegisteredAtMs + observationWindowMs && terminalStorage &&
@@ -2034,16 +2089,13 @@ export async function runPostAcceptObserver(
     const eligibleWritesAfterAccept = instrumentedWrites
       .filter((write) => write.observedAtEpochMs > acceptanceRegisteredAtEpochMs! &&
         write.observedAtEpochMs <= observationEndedAtEpochMs)
-      .map((write) => classifyStorageWrite(
-        write,
-        parentScanStartedAtMs,
-        acceptanceRegisteredAtEpochMs!,
-        observationTargetUrl,
-        postActionStorage,
-      ))
-      .filter((write): write is PostAcceptStorageWrite => Boolean(write))
-      .filter((write) => write.nonEssential);
-    const writesAfterAccept = eligibleWritesAfterAccept.slice(0, 48);
+      .flatMap((write) => {
+        const classified = classifyStorageWrite(write, parentScanStartedAtMs, acceptanceRegisteredAtEpochMs!,
+          observationTargetUrl, postActionStorage);
+        return classified?.nonEssential ? [{ classified, deletion: write.deletion }] : [];
+      });
+    const retainedWritesAfterAccept = eligibleWritesAfterAccept.slice(0, 48);
+    const writesAfterAccept = retainedWritesAfterAccept.map(row => row.classified);
     const preActionByIdentity = new Map(preActionStorage.map((item) => [storageKey(item), item]));
     const itemsCreatedOrChangedAfterAccept = postActionStorage.filter((item) => {
       const before = preActionByIdentity.get(storageKey(item));
@@ -2076,7 +2128,7 @@ export async function runPostAcceptObserver(
       writesAfterAccept,
     });
 
-    return await finalize({
+    const acceptPacket = await finalize({
       resolverFound: true,
       registration,
       preActionCapturedAtMs,
@@ -2105,6 +2157,47 @@ export async function runPostAcceptObserver(
       ...(postAcceptTcfState ? { postAcceptTcfState } : {}),
       observations,
     });
+    if (input.onLocalKlaroWithdrawal && page && !effectiveSignal?.aborted &&
+        acceptPacket.acceptanceRegistration.status === "confirmed" &&
+        acceptPacket.acceptanceRegistration.acceptanceExercised) {
+      const liveCanaryScanId = input.crawlPageExactUrl === input.url && input.interactionAuthorization.kind === "scan_target" &&
+        input.interactionAuthorization.normalizedUrl === input.url &&
+        isScopedLiveKlaroChoiceVisit(input.url, input.localLiveKlaroChoiceScanId) ? input.localLiveKlaroChoiceScanId : undefined;
+      if (input.requireWithdrawalActivity) {
+        const fixtureAnalyticsUrl = liveCanaryScanId || (isKlaroLoopbackCanaryPage(input.url) &&
+          new URL(input.url).origin === localKlaroFixtureOrigin())
+          ? new URL("analytics.json", input.url).href : undefined;
+        const eligibility = acceptWithdrawalEligibility(acceptPacket,
+          retainedWritesAfterAccept.flatMap(row => row.deletion ? [] : [row.classified]), fixtureAnalyticsUrl);
+        if (eligibility !== "eligible" || sourceDocumentChanged || page.url() !== input.url) {
+          input.onLocalKlaroWithdrawal(unavailableLocalKlaroWithdrawal(input.url,
+            eligibility !== "eligible" ? eligibility : "exact_target_unavailable"));
+          return acceptPacket;
+        }
+      }
+      input.onLocalKlaroWithdrawal(await observeLocalKlaroWithdrawal(page, input.url, effectiveSignal,
+        input.onLocalKlaroWithdrawalState, liveCanaryScanId));
+    }
+    if (!input.observeWithdrawal || !page) return acceptPacket;
+    const finishWithdrawal = (withdrawal: NonNullable<PostAcceptEvidencePacket["withdrawal"]>) =>
+      writePacket(postAcceptEvidencePacketSchema.parse({ ...acceptPacket, withdrawal }));
+    const eligibility = acceptWithdrawalEligibility(acceptPacket,
+      retainedWritesAfterAccept.flatMap(row => row.deletion ? [] : [row.classified]));
+    if (eligibility !== "eligible") return finishWithdrawal(unavailableWithdrawal(eligibility));
+    if (sourceDocumentChanged || page.url() !== input.url || sourceFrameBinding.boundFrame !== page.mainFrame() ||
+        !sourceFrameBinding.current) {
+      return finishWithdrawal(unavailableWithdrawal("exact_target_unavailable"));
+    }
+    const cmp = acceptPacket.actionControlProof?.cmpId?.toLowerCase();
+    if (cmp !== "klaro" && cmp !== "onetrust") return finishWithdrawal(unavailableWithdrawal("unsupported_cmp"));
+    const remaining = Math.min(withdrawalContinuationBudgetMs, (input.withdrawalDeadlineAtMs ?? Infinity) - Date.now());
+    if (remaining < withdrawalContinuationBudgetMs - 2_000 || input.signal?.aborted) {
+      return finishWithdrawal(unavailableWithdrawal("lane_deadline"));
+    }
+    const withdrawalSignal = AbortSignal.any([sourceFrameBinding.signal, AbortSignal.timeout(remaining),
+      ...(input.signal ? [input.signal] : [])]);
+    return finishWithdrawal(await observePostAcceptWithdrawal(page, input.url, cmp,
+      withdrawalSignal, input.onWithdrawalReady));
   } catch (error) {
     if (!(error instanceof ActionOperationStopped)) throw error;
     resultBudgetAbortController.abort(error);
@@ -3491,6 +3584,7 @@ function classifyRequests(
   captured: CapturedRequest[],
   scanStartedAtMs: number,
   acceptanceRegisteredAtEpochMs?: number,
+  retainRequestMetadata = false,
 ): PostAcceptNetworkRequest[] {
   return captured.map((entry) => {
     const url = entry.request.url();
@@ -3502,7 +3596,8 @@ function classifyRequests(
       : elapsed(scanStartedAtMs, entry.startedAtEpochMs) - elapsed(scanStartedAtMs, acceptanceRegisteredAtEpochMs);
     return {
       requestId: entry.requestId,
-      ...(role ? {choiceRequestRole:role, method:entry.request.method(), httpStatus:entry.measurementStatus} : {}),
+      ...(role ? { choiceRequestRole: role } : {}),
+      ...(role || retainRequestMetadata ? { method: entry.request.method(), httpStatus: entry.measurementStatus } : {}),
       sanitizedUrl: sanitizeUrl(url),
       ...(googleConsentMode ? { googleConsentMode } : {}),
       ...(hostnameFromUrl(url) ? { hostname: hostnameFromUrl(url) } : {}),

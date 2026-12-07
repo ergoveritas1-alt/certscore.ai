@@ -66,6 +66,7 @@ import {
   verifyRuntimeEvidenceGraph,
   type RuntimeGraphDispatch,
   classifyV2DagLambdaResultDisposition,
+  CROSS_PAGE_REJECT_PILOT_VERSION,
   CALIFORNIA_POLICY_DATE_VERSION,
   CALIFORNIA_ADDITIONAL_REVIEW_VERSION,
   derivePolicySurfaceInspectionOutcome,
@@ -100,7 +101,7 @@ import type { RunScanInput } from "@certscore/scan-core";
 import { applyGoverningPolicySelection, mergePolicySurfaceObservations } from "@certscore/scan-core/policy-surface-projection";
 import { buildScanEvidenceLaneAssessment } from "@certscore/scan-core/scan-evidence-lane-assessment";
 import { chromiumContextOptions, chromiumLaunchArgs, chromiumLaunchOptions, isAwsLambdaRuntime, lambdaChromiumSingleProcessEnabled } from "@certscore/scan-core/playwright-runtime";
-import { assertPublicNetworkUrl, publicNetworkGuardEnabled, PublicNetworkGuardError, type PublicNetworkGuardDiagnostic } from "@certscore/scan-core/public-network-guard";
+import { assertPublicNetworkUrl, isLocalKlaroScanTarget, publicNetworkGuardEnabled, PublicNetworkGuardError, type PublicNetworkGuardDiagnostic } from "@certscore/scan-core/public-network-guard";
 import { buildGpcResponseAssessment } from "@certscore/scan-core/gpc-response-assessment";
 import { buildGpcProductionAssessment } from "@certscore/scan-core/gpc-production-observation";
 import { buildGpcActivityComparison, buildGpcMeasurementInventory } from "@certscore/scan-core/gpc-activity-comparison";
@@ -139,6 +140,7 @@ const ACCEPT_FINAL_CHECKPOINT_PROBE_DELAY_MS = 500;
 const ACCEPT_FINAL_CHECKPOINT_READ_BUDGET_MS = 250;
 const ACCEPT_LATE_CHECKPOINT_PACKET_TAIL_MS = 3_500;
 export const POST_ACCEPT_LATE_FORM_ADDITIONAL_TAIL_WAIT_MS = 12_000;
+const POST_ACCEPT_WITHDRAWAL_ADDITIONAL_TAIL_WAIT_MS = 14_000;
 export const POST_REFUSAL_REJECT_WORKER_MAX_TAIL_WAIT_MS =
   POST_REFUSAL_CANONICAL_BARRIER_MAX_TAIL_WAIT_MS;
 const DEDICATED_REJECT_OBSERVATION_WINDOW_MS = 8_000;
@@ -1486,8 +1488,8 @@ export async function runLocalV2DagLambdaArtifactChain(
   shards?: LocalV2DagLambdaShardResult[];
 }> {
   if (options.localPolicyNanoAssistProvider && (payload.targetEnvironment !== "local" ||
-      !isLoopbackPostRefusalTarget(payload.targetUrl))) {
-    throw new Error("A local policy-assist fixture is restricted to local loopback scans.");
+      (!isLoopbackPostRefusalTarget(payload.targetUrl) && !isLocalKlaroScanTarget(payload.targetUrl)))) {
+    throw new Error("A local policy-assist fixture requires an authorized local simulator target.");
   }
   const workspaceRoot = options.workspaceRoot ?? process.cwd();
   const artifactRoot = path.resolve(workspaceRoot, options.artifactRoot);
@@ -2932,6 +2934,7 @@ export async function runLocalV2DagLambdaPostAcceptArtifactChain(
     deferredProof?: DeferredConsentProof<AcceptFirstLayerProof>;
     s3Client?: S3PutClient;
     signal?: AbortSignal;
+    deadlineAtMs?: number;
   },
 ): Promise<ArtifactChainResult> {
   if (payload.workerLane !== "accept_observation" || !payload.postAcceptObservation) {
@@ -2959,6 +2962,7 @@ export async function runLocalV2DagLambdaPostAcceptArtifactChain(
   const checkpoint = actionWorkerCheckpoints(options.artifactRoot, "accept");
   await checkpoint("observation_started");
   let lateFormProgressUpload: Promise<void> | undefined;
+  let withdrawalProgressUpload: Promise<void> | undefined;
   const recipes = config.resolver.kind === "canonical_cmp_registry"
     ? buildCanonicalPostAcceptActionRecipes()
     : [buildPostAcceptCmpActionRecipe({
@@ -3001,6 +3005,17 @@ export async function runLocalV2DagLambdaPostAcceptArtifactChain(
       formSnapshotReviewer: createFormSnapshotSafetyClassifier(),
       runtimeGraph: payload.runtimeGraph,
       onActionDispatchCommitted: () => { void checkpoint("action_dispatched"); },
+      observeWithdrawal: true,
+      withdrawalDeadlineAtMs: options.deadlineAtMs,
+      onWithdrawalReady: () => {
+        const body = JSON.stringify({ contractVersion: "certscore.post_accept_withdrawal_progress.v1",
+          scanId: payload.scanId, parentDispatchSha256: payload.parentDispatchSha256,
+          targetSha256: createHash("sha256").update(payload.targetUrl).digest("hex") });
+        withdrawalProgressUpload = (options.s3Client ?? localV2DagLambdaS3Client(payload.awsRegion)).send(new PutObjectCommand({
+          Body: body, Bucket: requireArtifactBucket(), ContentType: "application/json",
+          Key: `${artifactKeyPrefix(payload)}/WithdrawalProgress.json`,
+        }), { abortSignal: AbortSignal.timeout(1_200) }).then(() => undefined).catch(() => undefined);
+      },
       onLateFormDetected: () => {
         const body = JSON.stringify({ contractVersion: "certscore.post_accept_late_form_progress.v1",
           scanId: payload.scanId, parentDispatchSha256: payload.parentDispatchSha256,
@@ -3037,7 +3052,7 @@ export async function runLocalV2DagLambdaPostAcceptArtifactChain(
       url: payload.targetUrl,
     });
   });
-  await lateFormProgressUpload;
+  await Promise.all([lateFormProgressUpload, withdrawalProgressUpload]);
   const body = Buffer.from(JSON.stringify(postAcceptEvidencePacketSchema.parse(packet)));
   await checkpoint("packet_validated");
   const sha256 = createHash("sha256").update(body).digest("hex");
@@ -3917,6 +3932,22 @@ export async function runLocalV2DagLambdaShardedArtifactChain(
     });
     throw error;
   }
+  const homepageCrossPageReject = payload.resourceInventoryCrawl &&
+    process.env.CERTSCORE_FULL_SITE_CROSS_PAGE_REJECT_SCAN_ID === payload.scanId
+    ? import("./full-site-privacy.js").then(({ runHomepageCrossPageRejectLane }) => runHomepageCrossPageRejectLane({
+      parentScanId: payload.scanId, url: payload.targetUrl, region: payload.awsRegion, profile: payload.profile,
+      finalUrl: runtimeEvidenceBundle.resourceInventoryContext?.finalUrl ?? null,
+      configurationHash: runtimeEvidenceBundle.resourceInventoryContext?.configurationHash,
+      baselineVerified: !((bundle.scanNoGoAssessment ?? bundle.scan_no_go_assessment)?.decision === "no_go") &&
+        getUsableRuntimeVisitSnapshot(runtimeEvidenceBundle, runtimeEvidenceBundle.domSnapshots)?.url === runtimeEvidenceBundle.resourceInventoryContext?.finalUrl,
+      bucket: requireArtifactBucket(), deadline: Math.min(Date.now() + 36_000, (options.deadlineAtMs ?? Infinity) - 1_000),
+    }, options.signal ?? new AbortController().signal,
+    payload.targetEnvironment === "local" && process.env.CERTSCORE_FULL_SITE_LOCAL_EXECUTION === "1" &&
+      !process.env.AWS_LAMBDA_RUNTIME_API ? "local" : "aws")).catch((error: unknown) => {
+      console.warn("[full-site] homepage cross-page Reject unavailable", { reason: error instanceof Error ? error.name : "unknown" });
+      return undefined;
+    })
+    : undefined;
   if (payload.gpcObservation?.enabled === true) {
     const baselineResult = workerResults.find((result) => result.workerLane === "runtime_evidence");
     const gpcResult = workerResults.find((result) => result.workerLane === "gpc_observation");
@@ -4018,6 +4049,7 @@ export async function runLocalV2DagLambdaShardedArtifactChain(
   const normalAcceptTailWaitMs = Math.min(preparedActionWindows.accept ?? POST_ACCEPT_WORKER_MAX_TAIL_WAIT_MS, acceptOuterTailWaitMs);
   let postAcceptMaxTailWaitMs = normalAcceptTailWaitMs;
   let acceptLateFormProgress: Promise<boolean> | undefined;
+  let acceptWithdrawalProgress: Promise<boolean> | undefined;
   const awaitPostAcceptWithinTail = async (workerPromise: Promise<void>, workerAlreadySettled = false): Promise<boolean> => {
     if (postAcceptAbortController.signal.aborted || options.signal?.aborted) {
       void workerPromise.catch(() => undefined);
@@ -4038,6 +4070,8 @@ export async function runLocalV2DagLambdaShardedArtifactChain(
       }
       // The legacy marker can be checked while the click-qualified packet joins.
       acceptLateFormProgress = verifiedPostAcceptLateFormProgress(payload, options.s3GetClient, options.signal);
+      acceptWithdrawalProgress = verifiedPostAcceptProgress(payload, "WithdrawalProgress.json",
+        "certscore.post_accept_withdrawal_progress.v1", options.s3GetClient, options.signal);
       const clickCutoff = passiveLaneBarrierCompletedAtMs + normalAcceptTailWaitMs;
       const activeProof = qualifiedForAction()?.accept;
       if (canReadClickCheckpoint("accept") && activeProof?.outcome === "qualified" &&
@@ -4074,14 +4108,19 @@ export async function runLocalV2DagLambdaShardedArtifactChain(
         postAcceptMaxTailWaitMs = Math.min(normalAcceptTailWaitMs + additionalWaitMs, acceptOuterTailWaitMs);
       }
     }
-    if (acceptLateFormProgress) {
+    if (acceptLateFormProgress && acceptWithdrawalProgress) {
       if (postAcceptMaxTailWaitMs > normalAcceptTailWaitMs && await waitForAccept(new AbortController())) return true;
-      const lateForm = await acceptLateFormProgress;
+      const [lateForm, initialWithdrawal] = await Promise.all([acceptLateFormProgress, acceptWithdrawalProgress]);
       acceptLateFormProgress = undefined;
+      acceptWithdrawalProgress = undefined;
+      const withdrawal = initialWithdrawal || (postAcceptMaxTailWaitMs > normalAcceptTailWaitMs &&
+        await verifiedPostAcceptProgress(payload, "WithdrawalProgress.json",
+          "certscore.post_accept_withdrawal_progress.v1", options.s3GetClient, options.signal));
       const lateFormTailWaitMs = Math.min(
-        normalAcceptTailWaitMs + POST_ACCEPT_LATE_FORM_ADDITIONAL_TAIL_WAIT_MS, acceptOuterTailWaitMs,
+        normalAcceptTailWaitMs + (withdrawal ? POST_ACCEPT_WITHDRAWAL_ADDITIONAL_TAIL_WAIT_MS
+          : POST_ACCEPT_LATE_FORM_ADDITIONAL_TAIL_WAIT_MS), acceptOuterTailWaitMs,
       );
-      if (!lateForm || options.signal?.aborted || lateFormTailWaitMs <= postAcceptMaxTailWaitMs) {
+      if ((!lateForm && !withdrawal) || options.signal?.aborted || lateFormTailWaitMs <= postAcceptMaxTailWaitMs) {
         postAcceptAbortController.abort(new Error("Accept Path exceeded its post-primary join budget."));
         return false;
       }
@@ -4506,6 +4545,8 @@ export async function runLocalV2DagLambdaShardedArtifactChain(
   };
   const workerDiscoveredClicks = discoveredAccept || discoveredReject ?
     {parentDispatchSha256:consentParentSha256, accept:discoveredAccept, reject:discoveredReject} : undefined;
+  const fullSiteCrossPageReject = await homepageCrossPageReject;
+  if (fullSiteCrossPageReject) bundle = { ...bundle, fullSiteCrossPageReject };
   const artifacts = await writeAndUploadLocalV2DagLambdaArtifacts({
     workerDiscoveredClicks,
     ...(consentActionStages ? { consentGateShadow: {
@@ -5873,15 +5914,21 @@ export async function verifiedPostAcceptLateFormProgress(
   s3GetClient?: S3GetClient,
   signal?: AbortSignal,
 ): Promise<boolean> {
+  return verifiedPostAcceptProgress(payload, "LateFormCaptureProgress.json",
+    "certscore.post_accept_late_form_progress.v1", s3GetClient, signal);
+}
+
+async function verifiedPostAcceptProgress(payload: LocalV2DagLambdaDispatchPayload,
+  file: string, contractVersion: string, s3GetClient?: S3GetClient, signal?: AbortSignal): Promise<boolean> {
   try {
     const response = await (s3GetClient ?? localV2DagLambdaS3Client(payload.awsRegion)).send(new GetObjectCommand({
       Bucket: requireArtifactBucket(),
-      Key: `${artifactKeyPrefix(payload)}/lanes/accept_observation/LateFormCaptureProgress.json`,
+      Key: `${artifactKeyPrefix(payload)}/lanes/accept_observation/${file}`,
     }), { abortSignal: signal ? AbortSignal.any([signal, AbortSignal.timeout(500)]) : AbortSignal.timeout(500) });
     const body = await streamToBuffer(response.Body);
     if (body.byteLength > 512) return false;
     const progress = JSON.parse(body.toString("utf8")) as Record<string, unknown>;
-    return progress.contractVersion === "certscore.post_accept_late_form_progress.v1" &&
+    return progress.contractVersion === contractVersion &&
       progress.scanId === payload.scanId &&
       progress.parentDispatchSha256 === postRefusalParentDispatchSha256(payload) &&
       progress.targetSha256 === createHash("sha256").update(payload.targetUrl).digest("hex");
@@ -7892,6 +7939,13 @@ export async function handler(event: unknown, options: HandlerOptions = {}) {
   let policyEvidenceHandoff: Promise<LocalV2DagLambdaPolicyEvidenceMessage | undefined> | undefined;
   let runtimePreviewHandoff: Promise<LocalV2DagLambdaRuntimePreviewMessage | undefined> | undefined;
   const dispatchEvent = unwrapLocalV2DagLambdaDispatchEvent(event);
+  if (asRecord(dispatchEvent.payload).contractVersion === CROSS_PAGE_REJECT_PILOT_VERSION) {
+    if (dispatchEvent.transport !== "direct" || isAwsLambdaRuntime() || process.env.NODE_ENV === "production") {
+      throw new Error("cross_page_reject_pilot_requires_local_direct_dispatch");
+    }
+    const { runCrossPageRejectPilot } = await import("@certscore/scan-core/cross-page-reject-journey");
+    return runCrossPageRejectPilot(dispatchEvent.payload, options.callerSignal);
+  }
   if (asRecord(dispatchEvent.payload).contractVersion === "certscore.full-site-privacy-lane.v1") {
     const {handleSitePrivacyLane} = await import("./full-site-privacy.js");
     return handleSitePrivacyLane(dispatchEvent.payload);
@@ -8074,6 +8128,7 @@ export async function handler(event: unknown, options: HandlerOptions = {}) {
         : dispatchPayload.orchestrationMode === "worker" && dispatchPayload.workerLane === "accept_observation"
         ? runLocalV2DagLambdaPostAcceptArtifactChain(dispatchPayload, {
             artifactRoot: runOptions.artifactRoot,
+            deadlineAtMs: runOptions.deadlineAtMs,
             earlyActionPage,
             ...(takeEarlyProof ? { deferredProof: {
               parentDispatchSha256: dispatchPayload.parentDispatchSha256!,

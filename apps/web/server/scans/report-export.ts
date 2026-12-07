@@ -1,4 +1,5 @@
 import { reportScanExecution } from "../../lib/scans/report-scan-execution";
+import { startingPageCrossPageRejectCaliforniaVisits } from "./cross-page-reject-california";
 import { projectReportPriorityFindings } from "../../lib/scans/report-priority-projection";
 import { retainedConsentAssessment } from "../../lib/scans/after-action-report-eligibility";
 import { projectRetainedAdTechRequestDetails } from "../../lib/scans/adtech-request-details";
@@ -12,6 +13,7 @@ import { buildReportAppendixEvidence } from "./report-export-evidence";
 import { deriveCanonicalOverallScoreForReport } from "./canonical-overall-score";
 import { projectScanReportNoGo, resolveScanReportScore } from "../../lib/scans/scan-report-disposition";
 import { californiaAssessmentPresentation } from "../../lib/scans/california-assessment-presentation";
+import { readStartingPageWithdrawal, summarizeWithdrawalPages } from "../../lib/scans/withdrawal-report";
 import { projectSiteAssessment } from "../../lib/api-v2/site-assessment";
 import type { FullSiteReportExport } from "./full-site-report";
 import { readAccessibilityAudit, projectAccessibilityAuditSummary } from "../../lib/scans/accessibility-audit-evidence";
@@ -358,8 +360,12 @@ export function buildCanonicalReportExport(scanRecord: ScanDetailResponse, fullS
   const score = { value: fullSite ? fullSite.score?.value ?? null : startingPageScore,
     scope: fullSite ? "full_site" as const : "starting_page" as const };
   const assessment = consentAssessment(scanRecord);
-  const californiaScore = deriveCaliforniaRegulatoryScore({ assessment: readCaliforniaPrivacyReviewFromConsent(assessment),
-    checklistRows: canonical.checklistRows, unifiedFindings: canonical.ownerUnifiedFindings });
+  const californiaReview = readCaliforniaPrivacyReviewFromConsent(assessment);
+  const startingPageWithdrawal = !noGo ? readStartingPageWithdrawal(scanRecord.runtimeArtifacts, scanRecord.scan.id) : undefined;
+  const californiaScore = deriveCaliforniaRegulatoryScore({ assessment: californiaReview,
+    checklistRows: canonical.checklistRows, unifiedFindings: canonical.ownerUnifiedFindings,
+    withdrawalPages: startingPageWithdrawal ? [startingPageWithdrawal] : [] },
+    startingPageCrossPageRejectCaliforniaVisits(scanRecord, californiaReview?.documentUrl));
   const findings = canonical.ownerUnifiedFindings as Array<Record<string, unknown>>;
   const siteIntegrity = selectSiteIntegrityFinding(canonical.ownerUnifiedFindings);
   const normalizedConcerns = canonical.normalizedConcerns as Array<Record<string, unknown>>;
@@ -411,6 +417,8 @@ export function buildCanonicalReportExport(scanRecord: ScanDetailResponse, fullS
   return redactGpcProducerBindings({
     ...(noGo ?? {}),
     ...(fullSite ? { fullSite, siteAssessment } : {}),
+    ...(!siteAssessment && startingPageWithdrawal
+      ? { withdrawalAfterAccept: summarizeWithdrawalPages([startingPageWithdrawal]) } : {}),
     artifactType: "certscore_canonical_report_export",
     artifactVersion: CANONICAL_REPORT_EXPORT_VERSION,
     generatedAt: new Date().toISOString(),

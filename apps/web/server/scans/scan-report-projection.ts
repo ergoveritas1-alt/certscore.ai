@@ -19,6 +19,7 @@ import {
 } from "@certscore/contracts";
 import { query, queryOne } from "@website-signal-risk-scanner/db";
 import type { ScanDetailResponse } from "./get-scan-by-id";
+import { readStartingPageWithdrawal } from "../../lib/scans/withdrawal-report";
 import {
   LOCAL_V2_DAG_SCAN_PROCESSOR,
   shouldUseLocalV2DagScanTool
@@ -808,8 +809,9 @@ export async function deriveScanReportProjection(
   const industry = stringValue(scanRecord.domainBenchmark?.industry) ?? stringValue(sourceSnapshot?.admin_industry_label) ?? stringValue(snapshot?.admin_industry_label);
   const score = resolveScanReportScore(projectionScanRecord, canonicalScore ?? numberValue(snapshot?.certscore_overall));
   if (source.enforceDualPostureScores) {
+    const withdrawal = readStartingPageWithdrawal(projectionScanRecord.runtimeArtifacts, projectionScanRecord.scan.id);
     const california = deriveCaliforniaRegulatoryScore({ assessment: readCaliforniaPrivacyReviewFromConsent(assessment),
-      checklistRows: checklist, unifiedFindings: reportState.globalUnifiedFindings });
+      checklistRows: checklist, unifiedFindings: reportState.globalUnifiedFindings, withdrawalPages: withdrawal ? [withdrawal] : [] });
     assertReportablePostureScores({ eu: score, california: california.score, noGo: Boolean(noGo) });
   }
   const egressId = shouldUseLocalV2DagScanTool() ? null : stringValue(sourceSnapshot?.egress_id) ?? stringValue(snapshot?.egress_id);

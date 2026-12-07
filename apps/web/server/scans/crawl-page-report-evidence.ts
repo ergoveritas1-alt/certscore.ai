@@ -33,8 +33,11 @@ export async function buildCrawlPageReportEvidence(visit: CrawlObservation, rawB
       schemaVersion: baseline.schemaVersion, verificationStatus: "verified" },
   }});
   try {
+    // The materialized detail already assesses this baseline and adds any
+    // bound California child evidence. Only merge the separate choice lanes.
+    const { consentControlAssessment: _baselineControls, ...choiceLanes } = choice;
     const { canonicalInputRecord, canonicalReportProjection } = await deriveScanReportProjection({
-      ...detail, runtimeArtifacts: { ...detail.runtimeArtifacts, ...choice },
+      ...detail, runtimeArtifacts: { ...detail.runtimeArtifacts, ...choiceLanes },
     }, { skipDomainRankLookup: true });
     const record = { ...canonicalInputRecord, canonicalReportProjection };
     const model = buildTimelineReportModel(record);

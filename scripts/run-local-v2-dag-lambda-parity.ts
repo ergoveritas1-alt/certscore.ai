@@ -12,6 +12,7 @@ import { GetObjectCommand, PutObjectCommand, type GetObjectCommandOutput, type P
 import { SendMessageCommand } from "@aws-sdk/client-sqs";
 import { InvokeCommand, type InvokeCommandOutput } from "@aws-sdk/client-lambda";
 import { createLocalGpcAdaptivePair } from "@certscore/scan-core";
+import { isLocalKlaroScanTarget } from "@certscore/scan-core/public-network-guard";
 import {
   LOCAL_V2_DAG_LAMBDA_DISPATCH_CONTRACT_VERSION,
   LOCAL_V2_DAG_LAMBDA_AWS_REGIONS,
@@ -250,7 +251,10 @@ async function main() {
   }
 
   const args = parseArgs(process.argv.slice(2));
-  assertLocalParityPrerequisites(process.env);
+  const offlineKlaro = process.env.CERTSCORE_FULL_SITE_CROSS_PAGE_REJECT_SCAN_ID === args.scanId &&
+    isLocalKlaroScanTarget(args.targetUrl);
+  if (!offlineKlaro) assertLocalParityPrerequisites(process.env);
+  else process.env.OPENAI_API_KEY = "";
   const workspaceRoot = process.cwd();
   const artifactBaseDir = path.resolve(workspaceRoot, args.artifactDir);
   const fakeS3Root = path.join(artifactBaseDir, "_fake-s3");
@@ -308,7 +312,7 @@ async function main() {
 
   try {
     applyRegionalLambdaParityEnv(args.awsRegion);
-    if (target.hostname === "127.0.0.1" || target.hostname === "localhost" || target.hostname === "::1") {
+    if (offlineKlaro || target.hostname === "127.0.0.1" || target.hostname === "localhost" || target.hostname === "::1") {
       // The parity fixture must exercise local Chromium directly even when the
       // developer env file also contains production-region proxy settings.
       delete process.env.CERTSCORE_V2_DAG_LAMBDA_PROXY_SERVER;

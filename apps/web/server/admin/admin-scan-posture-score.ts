@@ -4,6 +4,7 @@ import {isRejectPresencePolicy} from "../../lib/scans/after-reject-scoring-contr
 import { californiaPrivacyReviewSchema } from "@certscore/contracts";
 import { gpcResponseAssessmentSchema } from "@certscore/contracts";
 import { deriveCaliforniaRegulatoryScore } from "../../lib/scans/california-regulatory-score";
+import { readStartingPageWithdrawal } from "../../lib/scans/withdrawal-report";
 import { deriveCaliforniaGpcResponsePolicy } from "../../lib/scans/california-gpc-response-policy";
 import { deriveGppPropagationPolicy, GPP_PROPAGATION_FINDING_ID } from "../../lib/scans/gpp-propagation-policy";
 import { readAfterRejectScoringAssessment, AFTER_REJECT_SCORING_POLICY } from "../../lib/scans/after-reject-scoring-contract";
@@ -33,9 +34,11 @@ export function projectAdminCaliforniaScore(scanId:string, snapshot:ScoreSnapsho
   const parsed=californiaPrivacyReviewSchema.safeParse(input.assessment);
   if(!parsed.success || parsed.data.scanId!==scanId)return unavailable;
   try {
+    const withdrawal = readStartingPageWithdrawal(input, scanId);
     const score=deriveCaliforniaRegulatoryScore({assessment:parsed.data,
       checklistRows:input.checklistRows as GdprEprivacyCoverageChecklistItem[],
-      unifiedFindings:input.unifiedFindings as UnifiedFindingDisplayPacket[]});
+      unifiedFindings:input.unifiedFindings as UnifiedFindingDisplayPacket[],
+      withdrawalPages: withdrawal ? [withdrawal] : []});
     return {score:score.score,policyVersion:score.policyVersion};
   } catch {return unavailable;}
 }

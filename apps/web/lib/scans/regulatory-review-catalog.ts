@@ -97,6 +97,9 @@ export const REGULATORY_REVIEW_TOPICS: RegulatoryReviewTopic[] = [
   { id: "california-destination", title: "Broken privacy-choice destination", findingIds: ["california_privacy_choice_destination_error"], contexts: { ccpa_cpra: {
     why: "People need a working route to exercise applicable sale/sharing opt-out rights. A confirmed missing destination warrants repairing the route and checking available alternative methods.",
     rule: "CCPA §1798.135; regulations §§7013, 7026", ruleUrl: "https://cppa.ca.gov/regulations/pdf/ccpa_statute_eff_20260101.pdf", cases: [], priority: 95 } } },
+  { id: "california-reject-return-mismatch", title: "Reject choice did not carry over", findingIds: ["california_cross_page_reject_return_mismatch"], contexts: { ccpa_cpra: {
+    why: "A page that receives the recorded Reject choice should apply that choice during the return visit.",
+    rule: "California privacy-choice review", ruleUrl: california, cases: [], priority: 98 } } },
   { id: "california-post-reject", title: "Advertising collection after Reject", findingIds: ["california_post_reject_collection"], contexts: { ccpa_cpra: {
     why: "The observed collection followed a recorded cookie choice. Review the recipient’s activity and whether the control communicated a California sale or sharing choice.",
     rule: "CCPA §1798.120; regulation §7026", ruleUrl: "https://cppa.ca.gov/regulations/pdf/ccpa_statute_eff_20260101.pdf#page=50", cases: [], priority: 99 } } },

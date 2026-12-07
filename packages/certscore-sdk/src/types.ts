@@ -321,6 +321,131 @@ export interface SiteRejectCoverage {
   }>;
 }
 
+export type CrossPageRejectItemDetail =
+  | { id: "analytics" | "replay" | "nonessential_request"; kind: "request"; label: string; method: "GET" | "POST" | "HEAD" | "other"; resource: string; httpStatus: number }
+  | { id: "storage"; kind: "storage"; label: string; storageKey: string; state: "present" };
+
+export interface CrossPageRejectAssessment {
+  /** Observed item count. Null means the evidence did not establish a count. */
+  itemCount: number | null;
+  lowerBound: boolean;
+  measuredPages: number;
+  incompletePages: number;
+  completedWithoutCount: number;
+  verifiedClicks: number;
+  pages: Array<{
+    auditedUrl: string;
+    rejectUrl?: string;
+    status: "completed" | "link_unavailable" | "reject_unverified" | "return_incomplete" | "baseline_incomplete" | "unavailable";
+    reason?: string;
+    verifiedClick: boolean;
+    itemCount: number | null;
+    observedItems: Array<"analytics" | "replay" | "storage" | "nonessential_request">;
+    /** Details for the existing observedItems list. Older API responses may omit them. */
+    observedItemDetails?: CrossPageRejectItemDetail[];
+    returned?: {
+      observedWindowMs: number;
+      itemCountScope?: "permitted_same_origin_requests" | "same_origin_items";
+      /** Cross-origin analytics attributed to the return window, separate from itemCount. */
+      crossOriginAnalytics?: { requestCount: number | null; earlierDocumentRequestsExcluded: number };
+      iframeAnalytics?: { requestCount: number | null; earlierDocumentRequestsExcluded: number };
+      crossOriginIframeAnalytics?: { requestCount: number | null; earlierDocumentRequestsExcluded: number; attribution?: "nested" };
+      workerAnalytics?: { requestCount: number | null; earlierDocumentRequestsExcluded: number };
+      localStorageDecision?: {
+        key: "certscore_klaro_fixture";
+        onReject: "denied";
+        onReturn: {
+          start: "denied" | "accepted" | "absent" | "unknown";
+          end: "denied" | "accepted" | "absent" | "unknown";
+        };
+      };
+      decisionCookie: "sent" | "not_sent" | "unknown";
+      decisionReadback: "denied" | "undecided" | "accepted" | "unknown";
+      /** Display label for decisionReadback. Older API responses may omit it. */
+      decisionReadbackLabel?: string;
+      /** Classified return cookies for California collection review, outside the activity count. */
+      reviewCookies?: Array<{ name: string; entity: string; purpose: string }>;
+      prompt: { start: "visible" | "hidden" | "unknown"; end: "visible" | "hidden" | "unknown" };
+    };
+  }>;
+}
+
+export interface WithdrawalAssessment {
+  /** Requests initiated after verified withdrawal. Null means coverage is incomplete. */
+  itemCount: number | null;
+  measuredPages: number;
+  incompletePages: number;
+  pages: WithdrawalPage[];
+}
+
+type WithdrawalReadback = { cookie: boolean | null; manager: boolean | null };
+
+export interface WithdrawalPage {
+  pageId: string;
+  auditedUrl: string;
+  status: "completed" | "incomplete" | "unavailable";
+  reason?: string;
+  accepted?: WithdrawalReadback;
+  readback?: WithdrawalReadback;
+  terminalReadback?: WithdrawalReadback;
+  readbackLabel: string;
+  savedAtMs?: number;
+  confirmedAtMs?: number;
+  windowMs: number | null;
+  extended: boolean;
+  extensionReason?: "late_activity" | "awaiting_response";
+  /** Requests initiated after the verified Accept click. Null means the capture was unavailable or incomplete. Older reports may omit this field. */
+  acceptRequestCount?: number | null;
+  /** Resources retained in the Accept window, grouped as in the web inventory. */
+  acceptRequests?: Array<{
+    resource: string;
+    method: string | null;
+    httpStatus: number | null;
+    firstSeenMs: number | null;
+    observations: number;
+  }>;
+  itemCount: number | null;
+  requests: Array<{
+    label: string;
+    resource: string;
+    purpose: "advertising" | "analytics" | "session_replay";
+    method: string;
+    httpStatus?: number;
+    startedAtMs?: number;
+    phase: "save_transition" | "confirmed_withdrawal" | "unverified_initiation";
+    awaitingResponseAtEnd: boolean;
+  }>;
+  analyticsStorage?: { key: "optional-analytics"; presentBefore?: boolean; presentAtEnd?: boolean };
+}
+
+export type LaterRejectReturnPage = {
+  version: "local_klaro_reject_return.v1" | "local_onetrust_reject_return.v1";
+  url: string;
+} & ({
+  status: "completed";
+  gapMs: number;
+  windowMs: number;
+  savedChoiceLabel: "Reject" | "Accept" | "Unknown";
+  deliveredCookieChoice: boolean | null;
+  cookieExpiry?: { savedChoice: "denied"; expiresAtMs: number; onReturn: "expired" | "retained" };
+  localStorageChoice?: { savedChoice: "denied"; onReturn: "denied" | "undecided"; fixtureTtlMs?: number };
+  start: { cookie: boolean | null; manager: boolean | null };
+  end: { cookie: boolean | null; manager: boolean | null };
+  promptObserved: boolean;
+  analyticsKeyBefore: boolean;
+  analyticsKeyOnReturn: boolean;
+  requestCount: number;
+  requests: Array<{
+    resource: "analytics.json" | "replay.json" | "dirty-replay.json" | "fixture-analytics.json";
+    method: "GET" | "POST";
+    startedAtMs: number;
+    httpStatus: number | null;
+  }>;
+} | {
+  status: "unavailable";
+  reason: "exact_target_unavailable" | "reject_not_verified" | "saved_choice_unavailable" | "return_timeout" | "return_capture_incomplete";
+});
+
 export interface SiteAssessment {
   scope: "full_site";
   gdprEprivacyScore: number | null;
@@ -330,12 +455,18 @@ export interface SiteAssessment {
   scoredPages: number | null;
   limitedPages: number | null;
   rejectCoverage?: Omit<SiteRejectCoverage, "pages">;
+  /** Retained GDPR/ePrivacy and California scores keyed by crawl page ID. */
+  pageScores?: Record<string, { eu: number | null; ca: number | null }>;
   choiceCoverage?: {
     verifiedAcceptClicks: number;
     verifiedRejectClicks: number;
     gpcDelivered: number;
     visibleGpcAcknowledgments: number;
   };
+  crossPageReject?: CrossPageRejectAssessment;
+  withdrawalAfterAccept?: WithdrawalAssessment;
+  laterRejectReturns?: LaterRejectReturnPage[];
+  laterWithdrawalReturns?: LaterRejectReturnPage[];
 }
 
 export interface PostureScores {

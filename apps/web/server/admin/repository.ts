@@ -1494,6 +1494,7 @@ export async function loadAdminScanListPageData(limit: number, offset = 0, reque
                     'projectionScanId', report_projection_payload #>> '{canonicalReportProjection,legacyScoreAssessmentInput,scanId}',
                     'assessment', report_projection_payload #> '{runtimeArtifacts,consentControlAssessment,californiaPrivacyReview}',
                     'gpcAssessment', report_projection_payload #> '{runtimeArtifacts,gpcResponseAssessment}',
+                    'withdrawalAfterAccept', report_projection_payload #> '{runtimeArtifacts,withdrawalAfterAccept}',
                     'rejectSourceHash', report_projection_payload #>> '{runtimeArtifacts,postRefusalEvidenceProjection,packetSha256}',
                     'checklistRows', (
                       select coalesce(jsonb_agg(item), '[]'::jsonb)

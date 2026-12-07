@@ -3,6 +3,7 @@ import { formCountStatus, scanFormsSummarySchema, scanScoreExplanationSchema } f
 import type { ScanDetailResponse } from "../../server/scans/get-scan-by-id";
 import { getPersistedCanonicalReportProjection } from "../../server/scans/persisted-canonical-report-projection";
 import { deriveCanonicalOverallScoreExplanationForReport, CANONICAL_OVERALL_SCORE_VERSION } from "../../server/scans/canonical-overall-score";
+import { withdrawalFindingId } from "../scans/withdrawal-report";
 import { projectPostAcceptForms } from "../scans/post-accept-form-projection";
 import { isAfterActionReportEligible, retainedConsentAssessment } from "../scans/after-action-report-eligibility";
 import { buildChecklistConcernTopFindings } from "../scans/checklist-concern-top-findings";
@@ -53,6 +54,7 @@ export function projectScanScoreExplanation(scan: ScanDetailResponse, score: num
   const parsed = scanScoreExplanationSchema.safeParse({ ...explanation, contractVersion: "certscore.score-explanation.v1",
     scope: "starting_page_canonical_score", deductions: explanation.deductions.map(family => ({ ...family,
       rules: family.rules.map(rule => ({ ...rule, findingIds: [
+        ...(rule.ruleId === withdrawalFindingId ? [withdrawalFindingId] : []),
         ...checklistFindings.filter(finding => finding.id === `regulatory_gap__gdpr_eprivacy__${rule.ruleId}`).map(finding => finding.id),
         ...canonical.ownerUnifiedFindings.filter(finding => finding.unifiedFindingId === rule.ruleId ||
           (rule.ruleId === "post_reject_tracking_reduction" && rule.decisionVerification === "unconfirmed" && finding.unifiedFindingId === "post_reject_click_tracking"))

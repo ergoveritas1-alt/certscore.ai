@@ -329,5 +329,6 @@ test("page selector preserves a zero EU score and an unavailable California scor
   </CrawlReportScope>);
   assert.match(html, /EU score 0 out of 100/);
   assert.match(html, /CA score unavailable/);
-  assert.match(html, /aria-label="Report scope: https:\/\/example.org\/, EU 0, CA unavailable"/);
+  assert.match(html, /aria-label="Report scope: https:\/\/example.org\/, Starting page, EU 0, CA unavailable"/);
+  assert.match(html, />Starting page<\/span>/);
 });

@@ -38,7 +38,8 @@ export function focusReportEvidence(targetId: string, fallback = false) {
   target.setAttribute("data-evidence-target", "");
   // Incoming shared aliases remain stable on reload and when the report URL is copied.
   if (fallback && target.id) window.history.replaceState(window.history.state, "", `#${encodeURIComponent(target.id)}`);
-  const focus = target.querySelector<HTMLElement>("summary") ?? target;
+  // The findings anchor points to the carousel. Its cards have independent disclosures.
+  const focus = target.id === "report-top-issues" ? target : target.querySelector<HTMLElement>("summary") ?? target;
   focus.closest("details")?.setAttribute("open", "");
   focus.setAttribute("tabindex", "-1");
   window.requestAnimationFrame(() => {

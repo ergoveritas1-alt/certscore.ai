@@ -11,6 +11,7 @@ import {
 import {
   GPC_OBSERVATION_DISPATCH_CONTRACT_VERSION,
   buildPostActionObservationDispatchConfigs,
+  isKlaroLoopbackCanaryPage,
   selectRuntimeGraphDispatch,
   readPersistedRuntimeGraphDispatch,
   type RuntimeGraphDispatch,
@@ -18,6 +19,7 @@ import {
   type PostAcceptLambdaDispatchConfig,
   type PostRefusalLambdaDispatchConfig,
 } from "@certscore/contracts";
+import { isLocalKlaroFixtureHomepage, localKlaroFixtureOrigin } from "@certscore/scan-core/public-network-guard";
 import {
   LOCAL_V2_DAG_LAMBDA_DISPATCH_CONTRACT_VERSION,
   LOCAL_V2_DAG_SCAN_PROCESSOR,
@@ -443,7 +445,11 @@ export function buildLocalV2DagLambdaDispatchPayload(input: {
   }
   const awsRegion = requireAwsRegion(intent.awsRegion);
   const policySurfaceSeeds = policySurfaceSeedsFromConfig(input.scanConfig);
-  const targetUrl = normalizeUrl(requireString(config.normalizedUrl, "normalizedUrl"));
+  const requestedUrl = requireString(config.normalizedUrl, "normalizedUrl");
+  const fixtureOrigin = intent.targetEnvironment === "local" &&
+    process.env.CERTSCORE_FULL_SITE_CROSS_PAGE_REJECT_SCAN_ID === input.scanId ? localKlaroFixtureOrigin() : undefined;
+  const targetUrl = fixtureOrigin && (isKlaroLoopbackCanaryPage(requestedUrl) || isLocalKlaroFixtureHomepage(requestedUrl)) && new URL(requestedUrl).origin === fixtureOrigin
+    ? requestedUrl : normalizeUrl(requestedUrl);
   const hostname = requireString(config.hostname, "hostname").toLowerCase();
   if (new URL(targetUrl).hostname.toLowerCase() !== hostname) {
     throw new Error("Local v2 DAG Lambda target hostname does not match normalizedUrl.");

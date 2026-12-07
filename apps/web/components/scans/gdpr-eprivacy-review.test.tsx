@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { renderToStaticMarkup } from "react-dom/server";
 import { GdprEprivacyCoverageSummary, GdprEprivacyReview } from "./gdpr-eprivacy-review";
 
-test("EU coverage summarizes projected evidence and keeps complete analysis expandable", () => {
+test("EU coverage summarizes projected evidence and opens complete analysis by default", () => {
   const rows = [
     {id:"legal_basis_disclosure_observed",status:"Observed"},
     {id:"data_subject_rights_disclosure",status:"Observed"},
@@ -21,7 +21,7 @@ test("EU coverage summarizes projected evidence and keeps complete analysis expa
   assert.match(initial,/example.test/);assert.match(initial,/Legal basis/);assert.match(initial,/Data subject rights/);
   assert.doesNotMatch(initial,/Retention|Profiling|Original gap|compliant|passed/i);
   assert.match(html,/id="original-analysis"/);assert.match(html,/Original gap and limitation analysis/);
-  assert.match(html,/Evidence &amp; assessment details/);assert.doesNotMatch(html,/<details[^>]+open=/);
+  assert.match(html, /<details(?=[^>]*\bopen="")(?=[^>]*\bdata-gdpr-eprivacy-review-details)[^>]*><summary[^>]*>Evidence &amp; assessment details<\/summary>/);
   assert.deepEqual(rows,before);
 });
 

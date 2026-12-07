@@ -87,7 +87,7 @@ export function CmpDetails({ audit, vendor, compact = false, children, evidenceR
     </DetailedEvidenceFinding>;
   };
   return <details id="cmp-details" className="group/cmp border-b border-r border-zinc-200 p-5">
-    <EvidenceSectionHeader title={experience.title} recap={cmpDetailsRecap(experience, evidenceSectionRecap(rows))}
+    <EvidenceSectionHeader title={experience.title} recap={experience.mode === "capture_limited" ? "Consent checks unavailable" : cmpDetailsRecap(experience, evidenceSectionRecap(rows))}
       badge={experience.mode === "cmp_details" ? <EvidenceHeaderStatus rows={rows} /> : experience.mode === "capture_limited"
         ? <EvidenceStatusBadge label="Limited" tone="limited" /> : <EvidenceHeaderStatus rows={defaultRows.filter(row => row.status === "Review recommended")} />} />
     <div className="mt-3">
@@ -102,11 +102,13 @@ export function CmpDetails({ audit, vendor, compact = false, children, evidenceR
       {experience.availability ? <details className="mt-3 rounded-md border border-zinc-200 text-xs leading-5 text-zinc-600" data-cmp-availability>
         <summary className="cursor-pointer rounded-md px-3 py-2 font-medium text-zinc-800 hover:bg-slate-50">Why detailed CMP checks are unavailable</summary>
         <div className="space-y-2 border-t border-zinc-200 px-3 py-2">
+          <p>{experience.summary}</p>
           {experience.availability.recordedLimitations ? <p>{experience.availability.recordedLimitations}</p> : null}
           <p><strong>What to check:</strong> {experience.availability.whatToCheck}</p>
           <p><strong>Retest:</strong> {experience.availability.retest}</p>
         </div>
       </details> : null}
+      {experience.mode === "capture_limited" && !experience.availability ? <p className="mt-3 text-xs text-zinc-600">{experience.summary}</p> : null}
       {experience.mode !== "cmp_details" && experience.mode !== "consent_signals" ? <div className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-xs">
         {experience.controls ? <EvidenceJumpLink targetId="consent-choice-controls">View consent choices</EvidenceJumpLink> : null}
         {relatedEvidence.map(link => <EvidenceJumpLink key={link.targetId} targetId={link.targetId}>{link.label}</EvidenceJumpLink>)}

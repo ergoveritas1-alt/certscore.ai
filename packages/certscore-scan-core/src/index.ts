@@ -112,7 +112,7 @@ import {
 } from "./consent-geometry-access.js";
 import { maybeFulfillHeavyResource } from "./resource-stubbing.js";
 import { installWebBotAuthRoute } from "./web-bot-auth-routing.js";
-import { assertPublicNetworkUrl, installPublicNetworkGuardRoute, publicNetworkGuardEnabled } from "./public-network-guard.js";
+import { assertPublicNetworkUrl, installPublicNetworkGuardRoute, isLocalKlaroScanTarget, publicNetworkGuardEnabled } from "./public-network-guard.js";
 import { throwIfAborted } from "./abort.js";
 import { alternateWwwNavigationUrl,
   classifyNavigationFailure,
@@ -143,6 +143,8 @@ export {
   assertPublicNetworkUrl,
   guardedPublicFetch,
   installPublicNetworkGuardRoute,
+  localKlaroFixtureOrigin,
+  localLiveKlaroEnabled,
   publicNetworkGuardEnabled,
   PublicNetworkGuardError,
   PUBLIC_NETWORK_GUARD_ERROR_CODE,
@@ -153,6 +155,7 @@ export {
   type PostRefusalActionRecipe,
   type PostRefusalObserverInput,
 } from "./post-refusal-observer.js";
+export { runLocalKlaroRejectReturn } from "./local-klaro-reject-return.js";
 
 export {
   runPostAcceptObserver,
@@ -484,7 +487,7 @@ export async function runScan(input: RunScanInput): Promise<CanonicalEvidenceBun
     evidenceLane === "policy_evidence"
     ? "never"
     : input.preConsentScreenshotMode ?? (leanPreConsent ? "selective" : "always");
-  if (input.localPolicyNanoAssistProvider && !isLoopbackPostRefusalTarget(input.url)) {
+  if (input.localPolicyNanoAssistProvider && !isLoopbackPostRefusalTarget(input.url) && !isLocalKlaroScanTarget(input.url)) {
     throw new Error("A local policy-assist provider is restricted to loopback scan targets.");
   }
   const nanoPolicyAssistProvider = policySurfaceEnabled

@@ -1,4 +1,7 @@
 import { localScanOrigin, reportScanExecution } from "../../../lib/scans/report-scan-execution";
+import { readStartingPageWithdrawal, withdrawalFinding } from "../../../lib/scans/withdrawal-report";
+import { projectWithdrawalInventory } from "../../../lib/scans/withdrawal-inventory";
+import { startingPageCrossPageRejectCaliforniaVisits } from "../../../server/scans/cross-page-reject-california";
 import { embeddedCookieDisclosureSchema } from "../../../lib/scans/embedded-cookie-disclosure";
 import { formatReportSeconds, formatScanDurationSeconds } from "../../../lib/scans/report-time";
 import { projectActionResourceInventory } from "../../../lib/scans/action-resource-inventory";
@@ -539,6 +542,10 @@ export function buildTimelineReportModel(scanRecord: ScanDetailResponse, reviewe
   const evidenceRows = reportableChecklistRows.map((item) => mapChecklistRow(item, capturedAt));
   const consentControlSummary = canonical.consentControlSummary ?? null;
   const findings = projectReportPriorityFindings(reportableChecklistRows, canonical.ownerUnifiedFindings);
+  const withdrawal = readStartingPageWithdrawal(scanRecord.runtimeArtifacts, scanRecord.scan.id);
+  const withdrawalPages = withdrawal ? [withdrawal] : [];
+  const withdrawalIssue = withdrawalFinding(withdrawalPages, findings.length + 1);
+  if (withdrawalIssue) findings.push({ ...withdrawalIssue, focus: "Consent", vendors: [] });
   const { projection: inventoryProjection, resources: resourceInventory, inventorySummary } = projectReportRuntimeInventory(scanRecord, reviewedPolicies);
   const inventory = inventoryProjection.ungroupedRows.map((row) => ({
     category: row.macroCategory,
@@ -635,7 +642,8 @@ export function buildTimelineReportModel(scanRecord: ScanDetailResponse, reviewe
   const scoreExplanation = projectScanScoreExplanation(scanRecord, score);
   const californiaPrivacyReview = readCaliforniaPrivacyReviewFromConsent(retainedConsentAssessment(scanRecord));
   const californiaScore = deriveCaliforniaRegulatoryScore({ assessment: californiaPrivacyReview,
-    checklistRows, unifiedFindings: canonical.ownerUnifiedFindings });
+    checklistRows, unifiedFindings: canonical.ownerUnifiedFindings, withdrawalPages },
+    startingPageCrossPageRejectCaliforniaVisits(scanRecord, californiaPrivacyReview?.documentUrl));
   const cmpAudit = projectCmpAudit({ scanId: scanRecord.scan.id, normalizedConcerns: canonical.normalizedConcerns,
     consentControlAssessment: retainedConsentAssessment(scanRecord), checklistRows: reportableChecklistRows,
     unifiedFindings: canonical.ownerUnifiedFindings, scoreExplanation, consentVendor });
@@ -746,6 +754,8 @@ export function buildTimelineReportModel(scanRecord: ScanDetailResponse, reviewe
     californiaOptOutPresence: projectCaliforniaOptOutPresence(canonical.ownerUnifiedFindings, scanRecord.scan.id, californiaPrivacyReview?.documentUrl),
     californiaChoicePresence: projectCaliforniaChoicePresence(canonical.ownerUnifiedFindings, scanRecord.scan.id, californiaPrivacyReview?.documentUrl),
     californiaScore,
+    withdrawal,
+    withdrawalInventory: withdrawal ? projectWithdrawalInventory(withdrawal, reviewedPolicies) : undefined,
     privacyAuditEvidence: readPrivacyAuditEvidence(runtimeArtifacts, scanRecord.scan.id),
     acceptPath,
     actionTimelines,

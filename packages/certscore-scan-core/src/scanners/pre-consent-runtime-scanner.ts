@@ -713,6 +713,10 @@ export async function preConsentRuntimeScanner(
   const captureScope = input.captureScope ?? "combined";
   const captureRuntimeEvidence = captureScope !== "consent_proof";
   const captureConsentEvidence = captureScope !== "runtime_evidence";
+  // A crawl page has no separate consent-proof worker. Reuse the passive
+  // post-settle DOM inventory without enabling screenshots or geometry.
+  const captureCrawlConsentInventory = captureScope === "runtime_evidence" &&
+    input.pairedInventoryCapture === true && !input.globalPrivacyControlEnabled;
   const captureRenderedPolicyEvidence = captureScope === "combined";
   const bindStartingPageText = captureScope === "runtime_evidence" && !input.globalPrivacyControlEnabled &&
     input.executionProfile !== "inventory_only";
@@ -943,7 +947,7 @@ export async function preConsentRuntimeScanner(
     "Install bounded pre-consent browser API access probes for entropy/fingerprinting review.",
     () => installBrowserApiAccessProbe(browserContext, captureScope !== "consent_proof"),
   );
-  if (captureConsentEvidence) {
+  if (captureConsentEvidence || captureCrawlConsentInventory) {
     await recordTiming(
       timingBreakdown,
       "consent inventory probe install",
@@ -2480,7 +2484,7 @@ export async function preConsentRuntimeScanner(
     // rapid inventory is useful positive evidence, but an empty result cannot
     // establish absence until the passive render window has elapsed.
     const postSettleBaseObservation = preScreenshotConsentObservation ?? await consentUiObservationPromise;
-    if (captureConsentEvidence) {
+    if (captureConsentEvidence || captureCrawlConsentInventory) {
       const postSettleInventoryBudgetMs = Math.min(
         postSettleInventoryMaxMs,
         Math.max(0, remainingModuleBudgetMs() - postSettleInventoryReserveMs),
@@ -2494,7 +2498,7 @@ export async function preConsentRuntimeScanner(
           () => readFirstLayerInventory(postSettleInventoryBudgetMs, "post_settle"),
           () => emptyConsentUiObservation(input.scanStartedAtMs, page.url()),
         );
-        preScreenshotConsentObservation = reconcilePostSettleConsentUiObservation({
+        preScreenshotConsentObservation = captureCrawlConsentInventory ? postSettleInventory : reconcilePostSettleConsentUiObservation({
           current: postSettleBaseObservation,
           candidate: postSettleInventory,
         });
@@ -5291,7 +5295,7 @@ export async function preConsentRuntimeScanner(
       ...(retainedGpcOptOutObservation ? { gpcOptOutObservation: retainedGpcOptOutObservation } : {}),
       ...(retainedGpcObservationSession ? { gpcObservationSession: retainedGpcObservationSession } : {}),
       iframeEvents,
-      consentUiObservations: retainOriginalBanner(captureConsentEvidence ? [consentObservation] : []),
+      consentUiObservations: retainOriginalBanner(captureConsentEvidence || captureCrawlConsentInventory ? [consentObservation] : []),
       ...("siteIntegrityObservation" in pageEvidence && pageEvidence.siteIntegrityObservation &&
         baselineDocumentIdentity?.token === pageEvidence.siteIntegrityObservation.documentToken &&
         !input.signal?.aborted ? { siteIntegrityObservation: pageEvidence.siteIntegrityObservation } : {}),

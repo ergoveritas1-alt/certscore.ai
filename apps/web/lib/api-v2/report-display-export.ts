@@ -53,6 +53,24 @@ export function buildReportDisplayExport(report: Record<string, unknown>, option
     if (parsed.success && (!scanId || parsed.data.scanId === scanId)) report[key] = key === "detailedEvidence" && "sections" in parsed.data ? { ...parsed.data, sections: parsed.data.sections.filter(row => row.id !== "gpc" || verifiedGpc) } : parsed.data;
     else delete report[key];
   }
+  const entries = Object.entries(report).filter(([key]) => REPORT_FIELDS.has(key));
+  const referenceContainers = new Set<string>();
+  function collectReferenceContainers(value: unknown) {
+    if (!value || typeof value !== "object") return;
+    if ("reportContentRef" in value && typeof value.reportContentRef === "string" && value.reportContentRef.startsWith("/")) {
+      const parts = value.reportContentRef.split("/");
+      parts.pop();
+      while (parts.length > 1) {
+        referenceContainers.add(parts.join("/"));
+        parts.pop();
+      }
+    }
+    for (const [key, child] of Object.entries(value)) {
+      if (!DIAGNOSTICS.has(key)) collectReferenceContainers(child);
+    }
+  }
+  for (const [, value] of entries) collectReferenceContainers(value);
+
   const seen = new Map<string, string>();
   function project(value: unknown, path: string): unknown {
     if (!value || typeof value !== "object") return value;
@@ -61,8 +79,9 @@ export function buildReportDisplayExport(report: Record<string, unknown>, option
     const encoded = JSON.stringify(value);
     if (encoded.length >= 512) {
       const previous = seen.get(encoded);
-      if (previous) return { reportContentRef: previous };
-      seen.set(encoded, path);
+      // JSON Pointers to individual rows still need their containing arrays.
+      if (previous && !referenceContainers.has(path)) return { reportContentRef: previous };
+      if (!previous) seen.set(encoded, path);
     }
     const projected: unknown = Array.isArray(value)
       ? value.map((child, i) => project(child, `${path}/${i}`))
@@ -76,7 +95,6 @@ export function buildReportDisplayExport(report: Record<string, unknown>, option
       exclusions: ["diagnostic_json_downloads", "internal_runtime_graph", "image_binary_bytes", "internal_page_state", "raw_resource_occurrences", "graph_json_viewers"],
       references: "reportContentRef is an RFC 6901 pointer into this exported document. Resolve it to retrieve an identical displayed record stored once. Form fields, inventory rows, coverage limitations and snapshot links are retained.",
     },
-    ...Object.fromEntries(Object.entries(report).filter(([key]) => REPORT_FIELDS.has(key))
-      .map(([key, value]) => [key, project(value, `/${pointer(key)}`)])),
+    ...Object.fromEntries(entries.map(([key, value]) => [key, project(value, `/${pointer(key)}`)])),
   };
 }

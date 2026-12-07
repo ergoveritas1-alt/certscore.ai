@@ -1,3 +1,4 @@
+import { loadFullSiteRejectAssessment } from "./full-site-reject-evidence";
 import { summarizeSiteIntegrityLinks } from "../../lib/scans/site-integrity-report";
 import { projectSiteExecutiveRuntimeCards } from "../../lib/scans/executive-runtime-cards";
 import { buildNetworkInventoryOverview } from "../../lib/scans/network-inventory-overview";
@@ -51,6 +52,11 @@ export type FullSiteReportSupporting = {
 type ReportOptions = { crawl?: FullSiteCrawlRow | null; onOverview?: (overview: FullSiteReportOverview) => void; onSupporting?: (supporting: FullSiteReportSupporting) => void; onIncompleteDetails?: () => void };
 const pendingReports = new Map<string, { result: Promise<FullSiteReportResponse | null>; overview?: FullSiteReportOverview; supporting?: FullSiteReportSupporting; overviewListeners: Set<NonNullable<ReportOptions["onOverview"]>>; supportingListeners: Set<NonNullable<ReportOptions["onSupporting"]>> }>();
 
+// Refresh cached withdrawal projections that lack the retained Accept inventory.
+function hasCurrentWithdrawalEvidence(withdrawal: NonNullable<FullSiteReportOverview["score"]>["withdrawalAfterAccept"]) {
+  return !withdrawal || withdrawal.pages.every(page => page.acceptRequestCount === null || Array.isArray(page.acceptRequests));
+}
+
 export async function loadFullSiteReport(
   scanId: string,
   params = new URLSearchParams(),
@@ -65,7 +71,8 @@ export async function loadFullSiteReport(
     if (sourceKey) {
       const cached = await readFullSiteReportCache(scanId, sourceKey) as FullSiteReportResponse | null;
       if (cached?.summary?.state?.scanId === scanId && cached.summary.state.status === "completed" &&
-          Array.isArray(cached.resources?.rows) && Array.isArray(cached.pages?.rows)) {
+          Array.isArray(cached.resources?.rows) && Array.isArray(cached.pages?.rows) &&
+          hasCurrentWithdrawalEvidence(cached.score?.withdrawalAfterAccept)) {
         options.onOverview?.({ summary: cached.summary, score: cached.score,
           additionalPageNoticeCoverage: cached.additionalPageNoticeCoverage, finalizationStartedAt: cached.finalizationStartedAt });
         console.info("[full-site-report]", { scanId, cache: "hit", elapsedMs: Math.round(performance.now() - started) });
@@ -657,12 +664,14 @@ async function buildFullSiteReport(
 export type FullSiteReportResponse = Omit<NonNullable<Awaited<ReturnType<typeof buildFullSiteReport>>>,
   "additionalPageNoticeCoverage"> & Pick<FullSiteReportOverview, "additionalPageNoticeCoverage">;
 
-export async function loadFullSiteExport(scanId: string) {
+export async function loadFullSiteExport(scanId: string, record: Parameters<typeof loadFullSiteRejectAssessment>[0]) {
   const report = await loadFullSiteReport(scanId, new URLSearchParams({ kind: "all" }), true);
   if (!report) return undefined;
+  const crossPageReject = await loadFullSiteRejectAssessment(record, report.pageChoices);
   return {
     scope: report.score?.choiceCoverage ? "Full homepage audit plus resource inventory, GPC, Accept and Reject on eligible additional pages" : "Full homepage audit plus additional-page resource inventories",
     scoreScope: "Full-site score",
+    ...(crossPageReject ? { crossPageReject } : {}),
     score: report.score,
     ...(report.additionalPageNoticeCoverage ? { additionalPageNoticeCoverage: report.additionalPageNoticeCoverage } : {}),
     condition: report.score?.choiceCoverage ? "Fresh baseline and independent choice visits." : "Fresh visit, no consent action.",
@@ -716,7 +725,8 @@ export async function loadFullSiteReportPreview(scanId: string, retainedCrawl?: 
   const key = source ? `${source}:overview.v1` : null;
   if (key) {
     const cached = await readFullSiteReportCache(scanId, key).catch(() => null) as FullSiteReportPreview | null;
-    if (cached?.version === "full-site-report-preview.v1" && cached.summary?.state?.scanId === scanId) return cached;
+    if (cached?.version === "full-site-report-preview.v1" && cached.summary?.state?.scanId === scanId &&
+        hasCurrentWithdrawalEvidence(cached.score?.withdrawalAfterAccept)) return cached;
     const pending = pendingPreviews.get(key);
     if (pending) return pending;
   }
@@ -751,7 +761,11 @@ export async function loadFullSiteReportPreview(scanId: string, retainedCrawl?: 
         limitedPages: score.limitedPages, scope: score.scope, priorityReview: score.priorityReview,
         californiaSiteScore: score.californiaSiteScore,
         pageScores: score.pageScores,
+        withdrawalAfterAccept: score.withdrawalAfterAccept,
+        laterRejectReturns: score.laterRejectReturns,
+        laterWithdrawalReturns: score.laterWithdrawalReturns,
         choiceCoverage: score.choiceCoverage,
+        consentControls: score.consentControls,
         choiceActivity: score.choiceActivity,
         rejectCoverage: score.rejectCoverage,
         additionalAcceptForms: score.additionalAcceptForms,

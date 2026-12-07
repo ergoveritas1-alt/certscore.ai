@@ -1,6 +1,6 @@
 "use client";
 
-import { ReportScopeSelect, useCrawlReportPage, type CrawlReportPage } from "./full-site-report-scope";
+import { ReportScopeSelect, useCrawlReportPage, useIsStartingCrawlPage, useScopedCrawlFindings, type CrawlReportPage } from "./full-site-report-scope";
 import { californiaAssessmentPresentation } from "../../lib/scans/california-assessment-presentation";
 import { buildRegulatoryAssessmentHighlights } from "../../lib/scans/regulatory-assessment-highlights";
 import type { AssessmentReportIdentity } from "../../lib/scans/california-assessment-result-summary";
@@ -39,6 +39,8 @@ export function FullSiteExecutiveSummary({ scopePages, score, californiaScore, p
 }) {
   const hasDetailedEvidence = useHasDetailedEvidence();
   const selectedPage = useCrawlReportPage();
+  const startingPage = useIsStartingCrawlPage();
+  const scopedFindings = useScopedCrawlFindings(score?.priorityReview);
   const panesRef = useRef<HTMLDivElement>(null);
   const [collapsedHeight, setCollapsedHeight] = useState(0);
   useEffect(() => {
@@ -76,8 +78,8 @@ export function FullSiteExecutiveSummary({ scopePages, score, californiaScore, p
   const limitedSitePages = score?.limitedPages ?? 0;
   const limitedCoverage = californiaReview ? californiaScore?.coverage === "limited" || limitedSitePages > 0 : limitedSitePages > 0;
   const context = { score: value, coverage: { state: limitedCoverage ? "limited" as const : "unknown" as const } };
-  const review = reviewFocus && score?.priorityReview ? buildRegulatoryAssessmentHighlights(score.priorityReview, reviewFocus, scope, context, reportIdentity, californiaScore?.reviewCoverage, hasDetailedEvidence) : null;
-  const priorities = review?.topIssues ?? score?.priorityReview;
+  const review = reviewFocus && scopedFindings ? buildRegulatoryAssessmentHighlights(scopedFindings, reviewFocus, scope, context, reportIdentity, californiaScore?.reviewCoverage, hasDetailedEvidence) : null;
+  const priorities = review?.topIssues ?? scopedFindings;
   const priorityCount = review ? review.topIssues.length - review.reviewItemCount : 0;
   const scopeLabel = californiaReview ? "California site score" : "Site score";
   const scoreLabel = singlePage ? (californiaReview ? "California score" : "Score") : scopeLabel;
@@ -111,7 +113,7 @@ export function FullSiteExecutiveSummary({ scopePages, score, californiaScore, p
         {!singlePage && score && scannedPages !== null && score.scoredPages !== scannedPages ? <p className="mt-1 text-xs text-zinc-600">{score.scoredPages} of {scannedPages} scanned pages contributed to the score.</p> : null}
         {limitedSitePages > 0 ? <p className="mt-1 text-xs text-amber-800">{limitedSitePages} {limitedSitePages === 1 ? "page has" : "pages have"} limited scoring coverage.</p> : null}
         </div>
-        {hasDetailedEvidence && <div data-overview-block>{snapshot ?? <p className="py-3 text-sm text-zinc-500">The signal snapshot will appear when the starting-page assessment is ready.</p>}</div>}
+        {(!selectedPage || startingPage) && hasDetailedEvidence && <div data-overview-block>{snapshot ?? <p className="py-3 text-sm text-zinc-500">The signal snapshot will appear when the starting-page assessment is ready.</p>}</div>}
       </div>
       <div className="flex min-w-0 flex-col justify-between gap-4 md:min-h-[var(--overview-height)]">
         <div data-overview-block>

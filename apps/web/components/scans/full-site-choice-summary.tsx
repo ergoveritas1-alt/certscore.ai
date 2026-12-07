@@ -5,14 +5,19 @@ import type { ConsentTrackingTile } from "../../lib/scans/consent-tracking-overv
 import type { NetworkInventoryOverview } from "../../lib/scans/network-inventory-overview";
 import { ConsentTrackingSummary } from "./consent-tracking-summary";
 import type { ReportInventoryMetric } from "./report-inventory-summary";
+import type { RejectJourneyReport } from "../../lib/scans/cross-page-reject-summary";
 
-export function FullSiteChoiceSummary({ focus, inventory, coverage, activity, rejectCoverage, openPage, forms, formsLimited, optOut, preliminary }: {
+export function FullSiteChoiceSummary({ focus, inventory, coverage, activity, rejectCoverage, openPage, forms, formsLimited, optOut, preliminary, rejectJourneys, withdrawal, laterRejectReturns, laterWithdrawalReturns }: {
   focus?: ReportReviewFocus; inventory?: NetworkInventoryOverview; coverage?: FullSiteScore["choiceCoverage"];
   activity?: FullSiteScore["choiceActivity"];
   rejectCoverage?: FullSiteScore["rejectCoverage"];
   openPage?: (pageId: string) => void;
   forms?: number; formsLimited?: boolean; optOut?: ConsentTrackingTile;
   preliminary?: ReportInventoryMetric[];
+  rejectJourneys?: RejectJourneyReport;
+  withdrawal?: FullSiteScore["withdrawalAfterAccept"];
+  laterRejectReturns?: FullSiteScore["laterRejectReturns"];
+  laterWithdrawalReturns?: FullSiteScore["laterWithdrawalReturns"];
 }) {
   const ca = focus === "ccpa_cpra";
   function tile(id: ConsentTrackingTile["id"], label: string, count?: number | null, caption?: string): ConsentTrackingTile {
@@ -51,7 +56,8 @@ export function FullSiteChoiceSummary({ focus, inventory, coverage, activity, re
     notes: preliminary.flatMap(metric => metric.note ? [metric.note] : []),
   } : { ...before, breakdown, metrics };
   return <div className="space-y-2">
-    <ConsentTrackingSummary crawl tiles={[baseline, ...actions,
+    <ConsentTrackingSummary crawl rejectJourneys={rejectJourneys} withdrawal={withdrawal} laterRejectReturns={laterRejectReturns}
+      laterWithdrawalReturns={laterWithdrawalReturns} tiles={[baseline, ...actions,
     ...(ca ? [optOut ?? tile("opt-out", "After Opt-out"), gpc] : [
       { ...tile("services", "Services pre-consent", inventory?.identifiedServices), services: inventory?.identifiedServiceNames },
       { ...tile("storage", "Cookies & storage", inventory?.distinctStorage), breakdown: counts?.storage }]), formTile]} />

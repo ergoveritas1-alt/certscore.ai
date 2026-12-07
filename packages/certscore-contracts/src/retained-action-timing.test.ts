@@ -37,5 +37,9 @@ for (const action of ["accept", "reject"] as const) {
     assert.equal(schema({ ...source, registeredObservationCompletion: { completedAtMs: 500 } }).safeParse(ended).success, true);
     assert.equal(schema({ ...source, registeredObservationCompletion: { completedAtMs: 501 } }).safeParse(ended).success, false);
     assert.equal(schema({ ...source, afterActionCapture: { actionDispatchedAtMs: 100, captureEndedAtMs: 501 } }).safeParse(ended).success, false);
+    const withLaterSnapshot = { ...source, afterActionCapture: { actionDispatchedAtMs: 100, captureEndedAtMs: 501 },
+      registeredObservationCompletion: { completedAtMs: 500, termination: "window_elapsed" } };
+    assert.equal(schema(withLaterSnapshot).safeParse(ended).success, action === "accept");
+    assert.equal(schema(withLaterSnapshot).safeParse({ ...ended, observationEndedAtMs: 501 }).success, false);
   });
 }

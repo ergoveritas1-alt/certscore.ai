@@ -2,17 +2,22 @@
 
 import React, { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { getGdprEprivacyPostureTone } from "../../lib/scans/regulatory-coverage-score";
+import type { SitePriorityFinding } from "../../lib/scans/full-site-priority-review";
 
 export type CrawlReportPage = { id: string; url: string; status: string; source: string };
 type Scores = { eu: number | null; ca: number | null };
 type ScoreIndex = { site: Scores; pages: Record<string, Scores> };
-type ScopeContext = { pages: CrawlReportPage[]; selected: string; scanId?: string };
+type ScopeContext = { pages: CrawlReportPage[]; selected: string; scanId?: string; scoreIndex?: ScoreIndex; fixtureSource?: string };
 const Scope = createContext<ScopeContext | null>(null);
 
-export function CrawlReportScope({ pages, selected = "", scanId, children }: Omit<ScopeContext, "selected"> & {
+export function CrawlReportScope({ pages, selected = "", scanId, scoreIndex, fixtureSource, children }: Omit<ScopeContext, "selected"> & {
   selected?: string; children: ReactNode;
 }) {
-  return <Scope.Provider value={{ pages, selected, scanId }}>{children}</Scope.Provider>;
+  return <Scope.Provider value={{ pages, selected, scanId, scoreIndex, fixtureSource }}>{children}</Scope.Provider>;
+}
+
+export function useCrawlReportFixtureSource() {
+  return useContext(Scope)?.fixtureSource;
 }
 
 export function useCrawlReportPage() {
@@ -21,6 +26,20 @@ export function useCrawlReportPage() {
 
 export function useCrawlReportScanId() {
   return useContext(Scope)?.scanId;
+}
+
+export function useIsStartingCrawlPage() {
+  const scope = useContext(Scope);
+  return Boolean(scope?.selected && scope.pages.some(page => page.id === scope.selected && page.source === "homepage"));
+}
+
+export function useScopedCrawlFindings(findings: SitePriorityFinding[] | undefined) {
+  const selected = useCrawlReportPage();
+  // Site-level findings can contain combined summaries and evidence. Page views
+  // receive their own projection, with the selected page as its only source.
+  return selected ? findings?.filter(finding => finding.pages.length > 0 &&
+    finding.pages.every(page => page.id === selected) &&
+    (finding.observations ?? []).every(observation => observation.pages.every(page => page.id === selected))) : findings;
 }
 
 function ScorePair({ scores }: { scores?: Scores }) {
@@ -39,6 +58,10 @@ function ScorePair({ scores }: { scores?: Scores }) {
   </span>;
 }
 
+function StartingPageBadge() {
+  return <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium leading-4 text-slate-700">Starting page</span>;
+}
+
 export function ReportScopeSelect({ updatedPages, index, current }: {
   updatedPages?: CrawlReportPage[]; index?: ScoreIndex; current?: Scores;
 }) {
@@ -50,7 +73,7 @@ export function ReportScopeSelect({ updatedPages, index, current }: {
   const [loaded, setLoaded] = useState<{ id: string; index: ScoreIndex } | null>(null);
   const [failed, setFailed] = useState(false);
   const scanId = scope?.scanId;
-  const scores = index ?? (loaded?.id === scanId ? loaded?.index : undefined);
+  const scores = index ?? scope?.scoreIndex ?? (loaded?.id === scanId ? loaded?.index : undefined);
   useEffect(() => {
     if (!location) return;
     function outside(event: PointerEvent) {
@@ -74,11 +97,11 @@ export function ReportScopeSelect({ updatedPages, index, current }: {
 
   if (!scope) return null;
   const pages = (updatedPages ?? scope.pages).filter(page => page.status === "completed");
-  const entries = [{ id: "", label: `Full site (${pages.length} ${pages.length === 1 ? "page" : "pages"})`, scores: scores?.site },
-    ...pages.map(page => ({ id: page.id, label: page.url, scores: scores?.pages[page.id] }))];
+  const entries = [{ id: "", label: `Full site (${pages.length} ${pages.length === 1 ? "page" : "pages"})`, scores: scores?.site, starting: false },
+    ...pages.map(page => ({ id: page.id, label: page.url, scores: scores?.pages[page.id], starting: page.source === "homepage" }))];
   const selected = entries.find(entry => entry.id === scope.selected) ?? entries[0]!;
   const activeScores = selected.scores ?? current;
-  const triggerLabel = `Report scope: ${selected.label}, EU ${activeScores?.eu ?? "unavailable"}, CA ${activeScores?.ca ?? "unavailable"}`;
+  const triggerLabel = `Report scope: ${selected.label}${selected.starting ? ", Starting page" : ""}, EU ${activeScores?.eu ?? "unavailable"}, CA ${activeScores?.ca ?? "unavailable"}`;
   return <div ref={root} className="relative ml-auto min-w-0 max-w-full sm:max-w-[55%]"
     onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setLocation(null); }}
     onKeyDown={event => {
@@ -96,7 +119,8 @@ export function ReportScopeSelect({ updatedPages, index, current }: {
     <button ref={trigger} type="button" aria-label={triggerLabel} aria-expanded={Boolean(location)} aria-controls={id}
       className="inline-flex max-w-full items-center gap-2 rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-800"
       onClick={() => { setFailed(false); setLocation(location ? null : window.location.href); }}>
-      <ScorePair scores={activeScores} /><span className="truncate">{selected.label}</span><span aria-hidden="true">▾</span>
+      <ScorePair scores={activeScores} /><span className="truncate">{selected.label}</span>
+      {selected.starting && <StartingPageBadge />}<span aria-hidden="true">▾</span>
     </button>
     {location && <nav id={id} aria-label="Report scopes" className="absolute right-0 z-30 mt-1 overflow-y-auto rounded-lg border border-slate-200 bg-white p-1 shadow-lg"
       style={{width:"min(34rem, calc(100vw - 5rem))", maxHeight:"min(22rem, 50vh)"}}>
@@ -110,7 +134,10 @@ export function ReportScopeSelect({ updatedPages, index, current }: {
         return <a key={entry.id} href={url.href} aria-current={active ? "page" : undefined} title={entry.label}
           onClick={() => { if (active) { setLocation(null); trigger.current?.focus(); } }}
           className={`flex items-center gap-3 rounded-md px-2 py-2 text-sm hover:bg-slate-100 focus-visible:outline-sky-600 ${active ? "bg-sky-50 font-semibold" : "text-slate-800"}`}>
-          <ScorePair scores={entry.scores ?? (active ? current : undefined)} /><span className="min-w-0 break-all">{entry.label}</span>
+          <ScorePair scores={entry.scores ?? (active ? current : undefined)} />
+          <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+            <span className="min-w-0 break-all">{entry.label}</span>{entry.starting && <StartingPageBadge />}
+          </span>
         </a>;
       })}
     </nav>}

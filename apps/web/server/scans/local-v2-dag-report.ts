@@ -1,7 +1,8 @@
+import { projectStandardWithdrawal } from "./withdrawal-assessment";
 import { projectScoredPostRefusalEvidence } from "./reject-identifier-projection";
 import {buildAuditComparisonDelivery,readAuditComparisonDelivery,type AuditComparisonDelivery} from '../../../../packages/certscore-contracts/src/audit-comparison';
 import { parseCanonicalEvidenceArtifact } from "@certscore/contracts/dist/canonical-evidence-artifact.js";
-import { projectAuditNavigationBlock, readBoundGpcCmpStateComparison } from "@certscore/contracts";
+import { crossPageRejectEvidenceForScan, fullSiteCrossPageRejectForScan, projectAuditNavigationBlock, readBoundGpcCmpStateComparison } from "@certscore/contracts";
 import {reviewedOptOutPolicyOwner,reviewedOptOutPolicyRedirect} from "@certscore/contracts";
 import {assessGpcPotentialRisk, type CaliforniaPotentialRiskAssessment} from "../../lib/scans/california-potential-risk-policy";
 import {withPropertySaleSharingSource} from "../../lib/scans/property-sale-sharing-source";
@@ -99,7 +100,7 @@ import {
   resolveVendorObservations,
   type VendorResolverInput
 } from "@certscore/vendor-resolver";
-import { isScanNoGoSnapshotOutcome, resolveScanNoGoPresentation } from "@website-signal-risk-scanner/shared";
+import { crawlDisplayUrl, isScanNoGoSnapshotOutcome, resolveScanNoGoPresentation } from "@website-signal-risk-scanner/shared";
 import { findRuntimeRequestOwner } from "../../lib/scans/runtime-vendor-ownership";
 import {
   adaptGdprTransparencyTopicCandidatesForProduction,
@@ -6924,6 +6925,10 @@ export function buildMaterializedLocalV2Detail(
     ? projectRetainedCookieRetention(bundle, finalDocumentUrl) : undefined;
   const runtimeArtifacts = {
     ...inheritedRuntimeArtifacts,
+    withdrawalAfterAccept: !localV2NoGo && bundle.postAcceptEvidence && scanRecord.scan.id === bundle.scanId &&
+      postAcceptPacketPointer?.sha256 && canonicalDocumentUrl
+      ? projectStandardWithdrawal(bundle.postAcceptEvidence, bundle.scanId, scanRecord.scan.id,
+        canonicalDocumentUrl, postAcceptReportProjection) : undefined,
     retainedCookieRetention: retention ? { ...retention, sourceHash: retentionSource?.sha256 } : undefined,
     auditNavigationBlock: diagnosticSourceHash && scanRecord.events.filter(e => e.eventType === "v2_lambda_result.received").length === 1 &&
       getLocalV2DagLambdaArtifactPointer(scanRecord, "scanArtifactUri")?.sha256 === diagnosticSourceHash
@@ -6980,6 +6985,14 @@ export function buildMaterializedLocalV2Detail(
     }),
     ...timingArtifacts,
     ...postRefusalRuntimeProjection,
+    crossPageRejectEvidence: !localV2NoGo && canonicalDocumentUrl &&
+      options.policyTextEvidenceContext?.sourceBundle.verificationStatus === "verified"
+      ? crossPageRejectEvidenceForScan(bundle.crossPageRejectEvidence, scanRecord.scan.id, canonicalDocumentUrl)
+      : undefined,
+    fullSiteCrossPageReject: !localV2NoGo && canonicalDocumentUrl && bundle.resourceInventoryContext &&
+      options.policyTextEvidenceContext?.sourceBundle.verificationStatus === "verified"
+      ? fullSiteCrossPageRejectForScan(bundle.fullSiteCrossPageReject, scanRecord.scan.id, crawlDisplayUrl(canonicalDocumentUrl))
+      : undefined,
     ...postAcceptRuntimeProjection,
     ...buildGpcResponseRuntimeProjection(bundle),
     saleSharingOptOutLaneOutcome: bundle.scanId === scanRecord.scan.id &&

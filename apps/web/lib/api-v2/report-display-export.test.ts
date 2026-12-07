@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { buildReportDisplayExport } from "./report-display-export";
+import { resolveFullEvidenceReferences } from "./full-evidence-export";
 
 test("exports report content without internal diagnostic payloads and retains complete form fields", () => {
   const fields = Array.from({ length: 20 }, (_, i) => ({ name: `field${i}`, label: `Field ${i}`, required: false }));
@@ -65,6 +66,18 @@ test("phase service references resolve inside their own inventory without exposi
   }
   assert.ok(!JSON.stringify(result).includes('private-'));
   assert.deepEqual(source,before);
+});
+
+test("identical phase inventories keep the containers addressed by service resource pointers", () => {
+  const resource = { key: "resource", name: "Retained request ".repeat(40) };
+  const inventory = { resources: [resource], services: [{ name: "Analytics", resources: [resource] }] };
+  const exported = buildReportDisplayExport({ actionInventories: {
+    accept: { inventory }, reject: { inventory },
+  } }) as Record<string, any>;
+  const reject = exported.actionInventories.reject.inventory;
+  assert.deepEqual(reject.services[0].resources[0], { reportContentRef: "/actionInventories/reject/inventory/resources/0" });
+  assert.deepEqual(reject.resources, [{ reportContentRef: "/actionInventories/accept/inventory/resources/0" }]);
+  assert.deepEqual(resolveFullEvidenceReferences(exported).actionInventories.reject.inventory.services[0].resources, [resource]);
 });
 
 test("unverified GPC inventory cannot leak through report display or a GDPR view",()=>{

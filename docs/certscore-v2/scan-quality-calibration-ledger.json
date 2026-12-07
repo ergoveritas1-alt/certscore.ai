@@ -3739,10 +3739,65 @@
       "lastOutcome": "completed",
       "state": "cooldown",
       "url": "https://www.toptenreviews.com/"
+    },
+    "https://www.ergoveritas.com/.well-known/certscore-canary/cross-page-reject-v1/dirty.html": {
+      "consecutiveNoGoCount": 0,
+      "cooldownUntil": "2027-01-03T02:33:39.428Z",
+      "lastContactAt": "2026-12-06T02:33:39.428Z",
+      "lastContactSource": "calibration",
+      "lastNoGoReasons": [],
+      "lastOutcome": "completed",
+      "state": "cooldown",
+      "url": "https://www.ergoveritas.com/.well-known/certscore-canary/cross-page-reject-v1/dirty.html",
+      "note": "Owner-requested standard localhost full-site canary fb61d5ce-9338-460c-ae84-f373fb58c559; five exact public fixtures, simulated Lambda runtime."
+    },
+    "https://www.ergoveritas.com/.well-known/certscore-canary/cross-page-reject-v1/clean.html": {
+      "consecutiveNoGoCount": 0,
+      "cooldownUntil": "2027-01-03T02:34:46.665Z",
+      "lastContactAt": "2026-12-06T02:34:46.665Z",
+      "lastContactSource": "calibration",
+      "lastNoGoReasons": [],
+      "lastOutcome": "completed",
+      "state": "cooldown",
+      "url": "https://www.ergoveritas.com/.well-known/certscore-canary/cross-page-reject-v1/clean.html",
+      "note": "Owner-requested standard localhost full-site canary fb61d5ce-9338-460c-ae84-f373fb58c559; five exact public fixtures, simulated Lambda runtime."
+    },
+    "https://www.ergoveritas.com/.well-known/certscore-canary/cross-page-reject-v1/reject.html": {
+      "consecutiveNoGoCount": 0,
+      "cooldownUntil": "2027-01-03T02:35:06.322Z",
+      "lastContactAt": "2026-12-06T02:35:06.322Z",
+      "lastContactSource": "calibration",
+      "lastNoGoReasons": [],
+      "lastOutcome": "completed",
+      "state": "cooldown",
+      "url": "https://www.ergoveritas.com/.well-known/certscore-canary/cross-page-reject-v1/reject.html",
+      "note": "Owner-requested standard localhost full-site canary fb61d5ce-9338-460c-ae84-f373fb58c559; five exact public fixtures, simulated Lambda runtime."
+    },
+    "https://www.ergoveritas.com/.well-known/certscore-canary/sentinels/runtime-transport.html": {
+      "consecutiveNoGoCount": 0,
+      "cooldownUntil": "2027-01-03T02:36:47.725Z",
+      "lastContactAt": "2026-12-06T02:36:47.725Z",
+      "lastContactSource": "calibration",
+      "lastNoGoReasons": [],
+      "lastOutcome": "completed",
+      "state": "cooldown",
+      "url": "https://www.ergoveritas.com/.well-known/certscore-canary/sentinels/runtime-transport.html",
+      "note": "Owner-requested standard localhost full-site canary fb61d5ce-9338-460c-ae84-f373fb58c559; five exact public fixtures, simulated Lambda runtime."
+    },
+    "https://www.ergoveritas.com/.well-known/certscore-canary/sentinels/multilingual-rtl.html": {
+      "consecutiveNoGoCount": 0,
+      "cooldownUntil": "2027-01-03T02:36:29.389Z",
+      "lastContactAt": "2026-12-06T02:36:29.389Z",
+      "lastContactSource": "calibration",
+      "lastNoGoReasons": [],
+      "lastOutcome": "completed",
+      "state": "cooldown",
+      "url": "https://www.ergoveritas.com/.well-known/certscore-canary/sentinels/multilingual-rtl.html",
+      "note": "Owner-requested standard localhost full-site canary fb61d5ce-9338-460c-ae84-f373fb58c559; five exact public fixtures, simulated Lambda runtime."
     }
   },
   "ledgerVersion": "certscore.scan_quality_calibration_ledger.1",
-  "updatedAt": "2026-12-01T20:45:18.522Z",
+  "updatedAt": "2026-12-06T02:39:07.991Z",
   "contactOnlyUrls": [
     "https://10tv.com/",
     "https://aacsb.edu/",
@@ -3984,6 +4039,11 @@
     "https://you.com/",
     "https://yy.com",
     "https://zooplus.de/",
-    "https://zype.com/"
+    "https://zype.com/",
+    "https://www.ergoveritas.com/.well-known/certscore-canary/cross-page-reject-v1/dirty.html",
+    "https://www.ergoveritas.com/.well-known/certscore-canary/cross-page-reject-v1/clean.html",
+    "https://www.ergoveritas.com/.well-known/certscore-canary/cross-page-reject-v1/reject.html",
+    "https://www.ergoveritas.com/.well-known/certscore-canary/sentinels/runtime-transport.html",
+    "https://www.ergoveritas.com/.well-known/certscore-canary/sentinels/multilingual-rtl.html"
   ]
 }

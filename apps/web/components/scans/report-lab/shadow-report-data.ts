@@ -173,6 +173,9 @@ export type ShadowReportData = {
   cmsSecurity?: import("@certscore/contracts").CmsSecurityProjection | null;
   siteMetadata?: import("@certscore/contracts").SiteMetadataProjection | null;
   fullSite?: import("@website-signal-risk-scanner/shared").CrawlOptions;
+  rejectJourneys?: import("../../../lib/scans/cross-page-reject-summary").RejectJourneyReport;
+  withdrawal?: import("@certscore/api-contracts").WithdrawalPage;
+  withdrawalInventory?: import("../../../lib/scans/single-page-resource-inventory").SinglePageResourceInventory;
   gpcResourceInventory?: import("../../../lib/scans/action-resource-inventory").ActionResourceInventory | null;
   actionInventories?: Partial<Record<"accept" | "reject", import("../../../lib/scans/action-resource-inventory").ActionResourceInventory | null>>;
   resourceInventory?: import("../../../lib/scans/single-page-resource-inventory").SinglePageResourceInventory;

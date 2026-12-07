@@ -31,7 +31,7 @@ export function projectCaliforniaRegulatoryPriorities(findings: UnifiedFindingDi
       const proof = verifiedCaliforniaPostRejectFinding(finding);
       if (!proof) continue;
       result.push({
-        id: CALIFORNIA_POST_REJECT_FINDING, title: "Advertising collection after Reject", status: "Partial concern",
+        id: CALIFORNIA_POST_REJECT_FINDING, title: finding.title === "Advertising collection after rejecting on another page" ? finding.title : "Advertising collection after Reject", status: "Partial concern",
         summary: "Qualified advertising collection continued after the recorded cookie rejection during the observed visit.",
         evidence: [`Recorded control: “${proof.controlLabel}”`, ...proof.requests.filter(row => row.reason === "qualified_collection")
           .map(row => `${row.entity ?? row.entityId}: ${row.msAfterClick} ms after the click`)],

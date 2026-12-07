@@ -111,9 +111,9 @@ export function projectVerifiedActionResourceInventory(input: {
       add("request", crawlDisplayUrl(row.sanitizedUrl), null,
         row.hostname, row.vendor, row.purpose, row.startedAtMs - clockStart, row.requestId,
         row.nonEssential, row.resourceType, { method: row.method ?? null,
+          ...(row.httpStatus !== undefined || row.resourceType.toLowerCase() === "image" ? { httpStatus: row.httpStatus ?? null } : {}),
           ...(role ? {choiceRequestRole: role, measurementResponseVerified: row.httpStatus !== undefined && row.httpStatus >= 200 && row.httpStatus < 300} : {}),
           ...(row.resourceType.toLowerCase() === "image" ? {
-            httpStatus: row.httpStatus ?? null,
             hasOtherImageParameters: hasOtherImageParameters(row.sanitizedUrl),
             hasCookieOrTrackingEvidence: Boolean(row.responseCookieNamesSet?.length || row.responseCookieWrites?.length ||
               row.measurementEvidence || row.californiaCollection || row.googleConsentMode),
@@ -150,7 +150,8 @@ export function projectVerifiedActionResourceInventory(input: {
     clockLabel: start !== undefined ? `Times from the ${input.action === "accept" ? "Accept" : "Reject"} click` : `Times from confirmed ${input.action === "accept" ? "Accept" : "Reject"}`,
     measurement: {
       execution,
-      requestCoverage: requests && execution.observationCompleted && !documentChanged ? "complete" : "limited",
+      requestCoverage: requests && execution.observationCompleted && !documentChanged &&
+        (capture?.requestsDropped ?? 0) === 0 ? "complete" : "limited",
       storageSnapshotRetained: capture ? capture.storageSnapshotRetained && !!p.afterActionStorage : scoring?.postActionCapturedAtMs !== undefined,
       ...(documentChanged ? { documentChanged: true } : {}),
       ...(end !== undefined && end >= clockStart ? { elapsedMs: end - clockStart } : {}),

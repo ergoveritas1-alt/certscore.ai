@@ -8,6 +8,11 @@ import {
   CALIFORNIA_GPC_RESPONSE_POLICY_VERSION,
 } from "../../lib/scans/california-gpc-response-policy";
 import { deriveCanonicalOverallScoreForReport, deriveCanonicalOverallScoreExplanationForReport } from "./canonical-overall-score";
+import { deriveCaliforniaFullSiteScore, deriveCaliforniaRegulatoryScore } from "../../lib/scans/california-regulatory-score";
+import { withdrawalFinding, withdrawalScorePolicy } from "../../lib/scans/withdrawal-report";
+import type { WithdrawalPage } from "@certscore/api-contracts";
+import { californiaCoverageFixture, CA_FIXTURE_SOURCE, CA_FIXTURE_URL } from "./california-review-coverage.fixture";
+import { projectCaliforniaPrivacyReview } from "./california-privacy-review-projection";
 
 const checkedChecklist = [{
   assessmentStatus: "checked",
@@ -16,6 +21,47 @@ const checkedChecklist = [{
   id: "consent_surface_observed",
   status: "Observed",
 }] as unknown as GdprEprivacyCoverageChecklistItem[];
+
+test("confirmed withdrawal evidence is charged once by both canonical scorers per page or site", () => {
+  const dirty: WithdrawalPage = {
+    pageId: "699eb9d3-7aaa-4122-93a8-0d5aa095ac84", auditedUrl: CA_FIXTURE_URL, status: "completed",
+    readback: { cookie: false, manager: null }, terminalReadback: { cookie: false, manager: null },
+    readbackLabel: "Withdrawal read back as denied", windowMs: 8000, extended: false, itemCount: 2,
+    requests: [1, 2].map(startedAtMs => ({ label: "Analytics", method: "POST", resource: "/collect",
+      purpose: "analytics", httpStatus: 204, phase: "confirmed_withdrawal", awaitingResponseAtEnd: false, startedAtMs })),
+  };
+  const reversal: WithdrawalPage = { ...dirty, pageId: "b7bd29fe-150d-4c7b-897a-ac16fcc11aaa",
+    status: "incomplete", reason: "withdrawal_changed", readbackLabel: "Accept read back after verified withdrawal",
+    terminalReadback: { cookie: true, manager: null }, itemCount: null, requests: [] };
+  const quiet: WithdrawalPage = { ...dirty, itemCount: 0, requests: [] };
+  const eu = { scanRecord: { scan: { id: dirty.pageId, status: "completed" }, runtimeArtifacts: { withdrawalAfterAccept: dirty } },
+    checklistRows: checkedChecklist, unifiedFindings: [] };
+  const fixture = californiaCoverageFixture();
+  const assessment = projectCaliforniaPrivacyReview(fixture.bundle, CA_FIXTURE_SOURCE, CA_FIXTURE_URL, fixture.policyEvidence);
+  assert.ok(assessment);
+  const california = { assessment, checklistRows: [], unifiedFindings: buildUnifiedFindingDisplayPackets({
+    runtimeArtifacts: { consentControlAssessment: { californiaPrivacyReview: assessment } },
+    reviewFindingCandidates: [], validationFindings: [], validationFindingLookup: new Map(),
+  }) };
+  const caBaseline = deriveCaliforniaRegulatoryScore(california).score;
+  assert.notEqual(caBaseline, null);
+  assert.equal(deriveCanonicalOverallScoreForReport(eu), 85);
+  assert.equal(deriveCanonicalOverallScoreForReport({ ...eu, scanRecord: { ...eu.scanRecord,
+    scan: { ...eu.scanRecord.scan, id: reversal.pageId } } }), 100);
+  for (const withdrawalPages of [[dirty], [reversal], [dirty, reversal, dirty]]) {
+    const european = deriveCanonicalOverallScoreExplanationForReport({ ...eu, withdrawalPages });
+    assert.equal(european?.score, 85);
+    assert.equal(european.deductions.filter(row => row.family === withdrawalScorePolicy).length, 1);
+    assert.equal(deriveCaliforniaRegulatoryScore({ ...california, withdrawalPages }).score, caBaseline! - 7);
+    assert.equal(deriveCaliforniaFullSiteScore({ ...california, withdrawalPages }, [])?.score, caBaseline! - 7);
+  }
+  assert.deepEqual(withdrawalFinding([dirty, reversal], 1)?.pages.map(page => page.id), [dirty.pageId, reversal.pageId]);
+  for (const withdrawalPages of [[quiet], [{ ...dirty, status: "incomplete" as const }], [{ ...dirty, status: "unavailable" as const }]]) {
+    assert.equal(deriveCanonicalOverallScoreForReport({ ...eu, withdrawalPages }), 100);
+    assert.equal(deriveCaliforniaRegulatoryScore({ ...california, withdrawalPages }).score, caBaseline);
+  }
+  assert.equal(deriveCaliforniaRegulatoryScore({ ...california, assessment: null, withdrawalPages: [dirty] }).score, null);
+});
 
 function gpcFinding(deductionPoints: number): UnifiedFindingDisplayPacket {
   return {

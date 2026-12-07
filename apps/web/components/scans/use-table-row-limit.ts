@@ -24,12 +24,12 @@ export function tableRowViewportHeight({
 }
 
 /** Measure actual rows so wrapping, zoom and expanded details keep scrolling bounded. */
-export function useTableRowLimit(limit: number, minimumRows = 0) {
+export function useTableRowLimit(limit: number, minimumRows = 0, enabled = true) {
   const ref = useRef<HTMLDivElement>(null);
   const [maxHeight, setMaxHeight] = useState<number>();
   useLayoutEffect(() => {
     const root = ref.current;
-    if (!root) return;
+    if (!enabled || !root) return;
     const measure = () => {
       const table = [...root.querySelectorAll("table")].find(table =>
         table.offsetHeight > 0 && [...table.querySelectorAll<HTMLTableRowElement>(":scope > tbody > tr")].some(row => row.offsetHeight > 0));

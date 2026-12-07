@@ -1,5 +1,5 @@
 "use client";
-import { useCrawlReportPage } from "./full-site-report-scope";
+import { useCrawlReportFixtureSource, useCrawlReportPage } from "./full-site-report-scope";
 import React from "react";
 import type { ReportReviewFocus } from "@certscore/api-contracts";
 import { REVIEW_FOCUS_LABELS } from "../../lib/scans/report-review-focus";
@@ -11,7 +11,9 @@ export function RegulatoryReviewFocus({ focus, scores, scoredPages }: {
   scoredPages?: number;
 }) {
   const page = useCrawlReportPage();
+  const fixtureSource = useCrawlReportFixtureSource();
   return <form method="get" aria-label="Review focus" className="inline-flex max-w-full flex-wrap items-center gap-x-3 border-b border-zinc-200 text-xs">
+    {fixtureSource ? <input type="hidden" name="source" value={fixtureSource} /> : null}
     {page ? <input type="hidden" name="reportPage" value={page} /> : null}
     {scoredPages !== undefined ? <span className="whitespace-nowrap py-1 text-zinc-600">Full crawl · {scoredPages} scored pages</span> : null}
     {(Object.keys(REVIEW_FOCUS_LABELS) as ReportReviewFocus[]).map(value => {

@@ -8,6 +8,7 @@ import { canonicalEvidenceBundleSchema } from "@certscore/contracts";
 import { parseCanonicalEvidenceArtifact } from "@certscore/contracts/dist/canonical-evidence-artifact.js";
 import {
   guardedPublicFetch,
+  localKlaroFixtureOrigin,
   projectFullSiteInventory,
 } from "@certscore/scan-core";
 import {
@@ -402,14 +403,17 @@ async function discoverSitemapsWithDiagnostics(
   diagnostics: CrawlDiscoveryDiagnostic[],
 ) {
   const policy = c.policy_json as FullSitePolicy;
-  const base = `https://${c.hosts[0]}/`;
+  const fixtureOrigin = process.env.CERTSCORE_FULL_SITE_CROSS_PAGE_REJECT_SCAN_ID === c.scan_id ? localKlaroFixtureOrigin() : undefined;
+  const originForHost = (host: string) => host === "127.0.0.1" && fixtureOrigin ? fixtureOrigin : `https://${host}`;
+  const base = originForHost(c.hosts[0]!) + "/";
   const byHost: Record<string, RobotsPolicy> = {};
   for (const host of c.hosts) {
+    const robotsUrl = originForHost(host) + "/robots.txt";
     const robots = await fetchDocument(
-      `https://${host}/robots.txt`,
+      robotsUrl,
       policy.discoveryBytes,
     ).catch((error) => {
-      diagnostics.push(discoveryDiagnostic("robots", `https://${host}/robots.txt`, discoveryFetchFailure(error)));
+      diagnostics.push(discoveryDiagnostic("robots", robotsUrl, discoveryFetchFailure(error)));
       throw new Error("robots_unavailable_or_blocked");
     });
     if (
@@ -419,7 +423,7 @@ async function discoverSitemapsWithDiagnostics(
       robots.status === 401 ||
       robots.status === 403
     ) {
-      diagnostics.push(discoveryDiagnostic("robots", `https://${host}/robots.txt`,
+      diagnostics.push(discoveryDiagnostic("robots", robotsUrl,
         robots.status === 429 ? "rate_limited" : robots.status < 400 ? "redirect_not_followed" : "http_error", robots.status));
       if (robots.status === 429)
         await pauseDiscoveryRateLimit(c, robots.retryAfter);
@@ -428,7 +432,7 @@ async function discoverSitemapsWithDiagnostics(
     try {
       byHost[host] = parseCrawlRobots(robots.text, getCrawlerProductToken());
     } catch {
-      diagnostics.push(discoveryDiagnostic("robots", `https://${host}/robots.txt`, "invalid_robots", robots.status));
+      diagnostics.push(discoveryDiagnostic("robots", robotsUrl, "invalid_robots", robots.status));
       throw new Error("robots_unavailable_or_blocked");
     }
   }

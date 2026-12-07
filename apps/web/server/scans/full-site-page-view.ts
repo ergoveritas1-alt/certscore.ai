@@ -1,3 +1,6 @@
+import { withdrawalFinding } from "../../lib/scans/withdrawal-report";
+import { projectWithdrawalInventory } from "../../lib/scans/withdrawal-inventory";
+import { californiaRejectReturnMismatchFinding } from "../../lib/scans/california-cross-page-reject-policy";
 import { verifiedCrawlPageImage } from "./crawl-page-image";
 import { buildCrawlPageReportEvidence } from "./crawl-page-report-evidence";
 import { mapChecklistRow } from "../../components/scans/report-lab/timeline-report-model";
@@ -6,11 +9,12 @@ import { getReportableGdprEprivacyCoverageItems } from "../../lib/scans/gdpr-epr
 import { selectSiteIntegrityFinding } from "../../lib/scans/site-integrity-report";
 import { projectAccessibilityAuditSummary } from "../../lib/scans/accessibility-audit-evidence";
 import { projectCrawlPageAssessment } from "./crawl-page-assessment";
+import { describeGpcObservedFacts } from "../../lib/scans/gpc-observed-facts";
 import "server-only";
 import { z } from "zod";
-import { canonicalEvidenceBundleSchema, gpcResponseAssessmentSchema, runtimeEvidenceEventSchema, scanModuleRunSchema } from "@certscore/contracts";
+import { canonicalEvidenceBundleSchema, fullSiteCrossPageRejectForScan, gpcResponseAssessmentSchema, runtimeEvidenceEventSchema, scanModuleRunSchema } from "@certscore/contracts";
 import { crawlDisplayUrl, type CrawlObservation } from "@website-signal-risk-scanner/shared";
-import { query } from "@website-signal-risk-scanner/db";
+import { loadVerifiedRejectJourneys, presentRejectJourney } from "./full-site-reject-evidence";
 import { projectRuntimeEvidenceGraphs } from "./runtime-evidence-graph-projection";
 import { projectGpcResourceInventory, projectGpcRequestLog } from "../../lib/scans/gpc-resource-inventory";
 import { loadFullSiteGraphContext } from "./full-site-graph";
@@ -32,10 +36,15 @@ import { projectVerifiedPostAcceptForms } from "../../lib/scans/post-accept-form
 import type { CollectionSurfaceTableRow } from "../../lib/scans/collection-surface-table-row";
 import { withFormDestinationEvidence } from "../../lib/scans/form-destination-evidence";
 
-export async function loadReportScopePages(scanId: string) {
-  const { rows } = await query<{ id: string; target_url: string; status: string; source: string }>(
-    "select id,target_url,status,source from full_site_pages where scan_id=$1 and status='completed' order by (source='homepage') desc,created_at,id", [scanId]);
-  return rows.map(({ id, target_url, status, source }) => ({ id, url: crawlDisplayUrl(target_url), status, source }));
+import { projectCrossPageRejectInventory } from "../../lib/scans/cross-page-reject-inventory";
+
+export { loadReportScopePages } from "./full-site-reject-evidence";
+
+export async function loadReportRejectJourneys(input: Parameters<typeof loadVerifiedRejectJourneys>[0]) {
+  const report = await loadVerifiedRejectJourneys(input);
+  if (!report) return;
+  const { starting, results, missing } = report;
+  return { results: results.map(presentRejectJourney), missing, inventory: starting ? projectCrossPageRejectInventory(starting) : undefined };
 }
 
 export async function loadCrawlPageView(scanId: string, pageId: string) {
@@ -54,12 +63,20 @@ export async function projectCrawlPageView(evidence: Record<string, unknown>, vi
   if (!rows) return null;
   const accessibility = projectAdditionalPageAccessibilityAudit(evidence, visit, visit.parentScanId);
   const projection = projectCrawlPageAssessment({ pagePrivacy: evidence.pagePrivacy, visit, rows, choice,
+    fullSiteCrossPageReject: evidence.fullSiteCrossPageReject,
     accessibilityAudit: accessibility,
     siteIntegrity: projectAdditionalPageSiteIntegrity(evidence, visit, visit.parentScanId) });
   if (!projection) return null;
-  const { raw, assessment, packets, california, score } = projection;
+  const { raw, assessment, packets, crossPageFindings, california, score } = projection;
   const executive = projectExecutiveFindingsFromUnifiedPackets(packets.filter(f => f.unifiedFindingId === "acceptance_signal_contradicts_action")).topFindings;
-  const findings = buildSitePriorityReview(rows, [{id: pageId, url, homepage: true, findingIds: [...rows.map(row => row.id), ...executive.map(f => f.id)]}], executive, packets);
+  const findings = buildSitePriorityReview(rows, [{id: pageId, url, homepage: true, findingIds: [...rows.map(row => row.id), ...executive.map(f => f.id)]}], executive, [...packets, ...crossPageFindings]);
+  if (projection.crossPageChoiceVisit) {
+    const mismatch = californiaRejectReturnMismatchFinding([projection.crossPageChoiceVisit], () => ({ id: pageId, url, homepage: false }), findings.length + 1);
+    if (mismatch) findings.push(mismatch);
+  }
+  const withdrawal = projection.withdrawal;
+  const withdrawalIssue = withdrawal && withdrawalFinding([withdrawal], findings.length + 1);
+  if (withdrawalIssue) findings.push(withdrawalIssue);
   const postReject = projectCrawlPostRejectPriority(rows, choice?.postRefusalEvidenceProjection, { id: pageId, url, homepage: false });
   if (postReject && !findings.some(finding => finding.id === GDPR_POST_REJECT_FINDING_ID)) findings.push(postReject);
   const timeline = sitePageTimeline(pageId, url, choice, timelineInput.safeParse(evidence).data, packets, visit.attemptId);
@@ -102,12 +119,19 @@ export async function projectCrawlPageView(evidence: Record<string, unknown>, vi
   function tilesFor(focus: "ccpa_cpra" | "gdpr_eprivacy") {
     return buildConsentTrackingOverview(report, focus).map(tile => {
       if (tile.id === "gpc" && coverage) return {...buildCrawlPageGpcTile(receipt),
-        caption:`Classified requests · ${coverage.gpcDelivered} delivered · ${coverage.visibleGpcAcknowledgments} acknowledged`};
+        caption: coverage.gpcDelivered ? "GPC delivery verified" : "GPC delivery could not be verified",
+        facts: receipt?.contractVersion === "certscore.gpc-response-assessment.v3"
+          ? describeGpcObservedFacts(receipt.observation) : undefined};
       if ((tile.id === "accept" || tile.id === "reject") && coverage) {
         const verified = tile.id === "accept" ? coverage.verifiedAcceptClicks : coverage.verifiedRejectClicks;
         const projection = tile.id === "accept" ? choice?.postAcceptEvidenceProjection : choice?.postRefusalEvidenceProjection;
         const execution = verified && !tile.facts?.length ? readChoicePathExecution(projection, tile.id) : undefined;
         const facts = execution ? [{ label: "Choice", value: execution.consentConfirmed ? "Confirmed" : "Click recorded, choice unconfirmed" }] : tile.facts;
+        const count = withdrawal?.acceptRequestCount;
+        if (tile.id === "accept" && count != null) {
+          return { ...tile, count, unit: "requests after Accept click", state: "recorded" as const,
+            breakdown: undefined, facts, caption: `Verified click · ${count} ${count === 1 ? "request" : "requests"} after click` };
+        }
         return {...tile, facts, caption: verified ? "Verified click" : "No verified click"};
       }
       if (tile.id === "forms") return {...tile, count:report.collectionTableRows.length || (forms?.coverage.status === "complete" && !afterAccept.limited ? 0 : null)};
@@ -141,8 +165,15 @@ export async function projectCrawlPageView(evidence: Record<string, unknown>, vi
   }
   const imageHref = verifiedCrawlPageImage(evidence, visit)
     ? `/api/scans/${visit.parentScanId}/full-site?imagePage=${pageId}&attempt=${visit.attemptId}` : null;
+  const fullSiteCrossPageReject = fullSiteCrossPageRejectForScan(evidence.fullSiteCrossPageReject, visit.attemptId, url);
   return {...(imageHref ? { imageHref } : {}), ...(gpcRequestInventory ? { gpcRequestInventory } : {}), evidenceReport, retainedRows, url, tiles, score, california, assessment, findings, timeline, activity, coverage, overview:inventory.requestMetric?.overview,
     inventory, gpcResourceInventory, actionInventories:report.actionInventories,
+    ...(withdrawal ? { withdrawal, withdrawalInventory: projectWithdrawalInventory(withdrawal) } : {}),
+    ...(projection.laterRejectReturn ? { laterRejectReturn: projection.laterRejectReturn } : {}),
+    ...(projection.laterWithdrawalReturn ? { laterWithdrawalReturn: projection.laterWithdrawalReturn } : {}),
     formRows: formObservations, formsLimited:forms?.coverage.status !== "complete", afterAcceptLimited:afterAccept.limited,
+    ...(fullSiteCrossPageReject ? { fullSiteCrossPageReject: presentRejectJourney(fullSiteCrossPageReject),
+      crossPageRejectInventory: projectCrossPageRejectInventory(fullSiteCrossPageReject),
+      crossPageReviewCookies: projection.crossPageReviewCookies } : {}),
     startedAt:visit.startedAt, completedAt:visit.completedAt};
 }

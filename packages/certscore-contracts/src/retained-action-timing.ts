@@ -34,18 +34,23 @@ export function retainActionTiming(input: {
 export function validateRetainedActionTiming(value: z.infer<typeof retainedActionTimingSchema> | undefined,
   projection: { packetSha256?: string; actionControlProof?: { action: string }; interactionDiagnostics?: { click: { outcome: string } };
     afterActionCapture?: { actionDispatchedAtMs: number; captureEndedAtMs?: number };
-    registeredObservationCompletion?: { completedAtMs: number };
+    registeredObservationCompletion?: { completedAtMs: number; termination?: string };
     acceptanceRegisteredAtMs?: number; refusalRegisteredAtMs?: number },
   action: "accept" | "reject", context: z.RefinementCtx) {
   if (!value) return;
   const registeredAt = action === "accept" ? projection.acceptanceRegisteredAtMs : projection.refusalRegisteredAtMs;
+  const captureEnd = projection.afterActionCapture?.captureEndedAtMs;
+  const completion = projection.registeredObservationCompletion;
+  // The Accept storage snapshot may finish after the registered request window closes.
+  const acceptSnapshotAfterWindow = action === "accept" && completion?.termination === "window_elapsed" &&
+    value.observationEndedAtMs === completion.completedAtMs && captureEnd !== undefined && captureEnd >= completion.completedAtMs;
   if (!projection.packetSha256 || projection.actionControlProof?.action !== action || value.action !== action ||
     projection.interactionDiagnostics?.click.outcome !== "completed" ||
     (registeredAt !== undefined && value.actionDispatchedAtMs > registeredAt) ||
     (projection.afterActionCapture && value.actionDispatchedAtMs !== projection.afterActionCapture.actionDispatchedAtMs) ||
     (value.observationEndedAtMs !== undefined && (
-      (projection.afterActionCapture?.captureEndedAtMs !== undefined && value.observationEndedAtMs !== projection.afterActionCapture.captureEndedAtMs) ||
-      (projection.registeredObservationCompletion && value.observationEndedAtMs !== projection.registeredObservationCompletion.completedAtMs)
+      (captureEnd !== undefined && value.observationEndedAtMs !== captureEnd && !acceptSnapshotAfterWindow) ||
+      (completion && value.observationEndedAtMs !== completion.completedAtMs)
     ))) {
     context.addIssue({ code: z.ZodIssueCode.custom, path: ["retainedActionTiming"], message: "Action timing requires source-bound completed click evidence." });
   }

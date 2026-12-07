@@ -1,4 +1,4 @@
-import type { Locator } from "playwright";
+import type { Locator, Page } from "playwright";
 import { randomUUID } from "node:crypto";
 import { armKlaroLocalRejectSave } from "./klaro-local-reject-state.js";
 
@@ -39,6 +39,12 @@ export function readKlaroConfiguration(): KlaroConfiguration | undefined {
   return { services: rows, timeOrigin: performance.timeOrigin };
 }
 
+export function captureKlaroConfiguration(page: Page): Promise<KlaroConfiguration | undefined> {
+  // tsx may emit a name-preservation helper inside the serialized reader.
+  // Keep the helper lexical to this read instead of modifying the page.
+  return page.evaluate(`(() => { const __name = value => value; return (${readKlaroConfiguration.toString()})(); })()`);
+}
+
 export async function captureKlaroBaseline(control: Locator, action: "accept" | "reject"): Promise<KlaroBaseline | undefined> {
   const bound = await control.evaluate((element, intent) => {
     const selector = intent === "reject" ? ".cn-decline" : ".cm-btn-success";
@@ -56,11 +62,11 @@ export async function captureKlaroBaseline(control: Locator, action: "accept" | 
     return local?.timeOrigin === bound.timeOrigin && local.documentUrl === bound.documentUrl ? local : undefined;
   }
   // Playwright serializes this self-contained reader into the same document.
-  const configuration = await control.page().evaluate(readKlaroConfiguration).catch(() => undefined);
+  const configuration = await captureKlaroConfiguration(control.page()).catch(() => undefined);
   return configuration && configuration.timeOrigin === bound.timeOrigin ? { ...configuration, ...bound } : undefined;
 }
 
-export function decodeKlaroServiceDecision(value: string, configuration: KlaroConfiguration) {
+export function decodeKlaroServiceDecision(value: string, configuration: Pick<KlaroConfiguration, "services">) {
   if (value.length > 2048) return undefined;
   try {
     const decoded = decodeURIComponent(value);

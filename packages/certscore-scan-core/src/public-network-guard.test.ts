@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { once } from "node:events";
+import { ERGOVERITAS_KLARO_CANARY_ROOT, KLARO_LOOPBACK_CANARY_PAGES, ONETRUST_LOOPBACK_RETURN_ASSET, ONETRUST_LOOPBACK_RETURN_PATH } from "@certscore/contracts";
 import { entryNavigationGuardObserver, navigationFailureCode } from "./transport-fallback.js";
-import { assertPublicNetworkUrl, guardedPublicFetch, installPublicNetworkGuardRoute, PublicNetworkGuardError } from "./public-network-guard.js";
+import { assertPublicNetworkUrl, guardedPublicFetch, installPublicNetworkGuardRoute, isScopedLiveKlaroChoiceVisit, isScopedLocalOneTrustRejectReturn, localKlaroFixtureOrigin, localLiveKlaroEnabled, PublicNetworkGuardError } from "./public-network-guard.js";
 
 test("runtime guard accepts only all-public DNS answers", async () => {
   await assert.doesNotReject(() => assertPublicNetworkUrl("https://example.com/path", {
@@ -24,6 +25,136 @@ test("runtime guard rejects direct private literals and local aliases", async ()
   for (const url of ["http://127.0.0.1", "http://[::1]", "http://localhost", "http://service.internal"]) {
     await assert.rejects(() => assertPublicNetworkUrl(url), PublicNetworkGuardError);
   }
+});
+
+test("the simulated Klaro crawl admits only its exact fixture surface", async () => {
+  const origin = "http://127.0.0.1:3418";
+  const configured = {
+    CERTSCORE_FULL_SITE_KLARO_FIXTURE_ORIGIN: origin,
+    CERTSCORE_FULL_SITE_CROSS_PAGE_REJECT_SCAN_ID: "a31d8c5e-1407-401f-a4f2-726efa08d3d0",
+    CERTSCORE_V2_DAG_LAMBDA_SIMULATED: "true",
+    CERTSCORE_FULL_SITE_LOCAL_EXECUTION: "1",
+  };
+  const previous = Object.fromEntries(Object.keys(configured).map(key => [key, process.env[key]]));
+  Object.assign(process.env, configured);
+  try {
+    const root = origin + "/.well-known/certscore-canary/cross-page-reject-klaro-v1/";
+    assert.equal(localKlaroFixtureOrigin(), origin);
+    assert.equal(localKlaroFixtureOrigin({ ...configured, NODE_ENV: "production" }), undefined);
+    assert.equal(localKlaroFixtureOrigin({ ...configured, AWS_LAMBDA_RUNTIME_API: "fixture" }), undefined);
+    assert.equal(localKlaroFixtureOrigin({ ...configured, CERTSCORE_FULL_SITE_LOCAL_EXECUTION: "0" }), undefined);
+    await assert.doesNotReject(() => assertPublicNetworkUrl(root + "clean.html"));
+    await assert.doesNotReject(() => assertPublicNetworkUrl(root + "analytics.json"));
+    await assert.doesNotReject(() => assertPublicNetworkUrl(root + "dirty-fixture-v2.js"));
+    await assert.doesNotReject(() => assertPublicNetworkUrl(root + "dirty-replay.json"));
+    for (const url of [root + "other.html", root + "clean.html?other=true", root + "dirty-fixture-v2.js?x=1",
+      origin + "/admin", "http://127.0.0.1:3417/robots.txt", "https://example.com/"]) {
+      await assert.rejects(() => assertPublicNetworkUrl(url, { resolver: async () => assert.fail("Do not resolve a hostname in fixture mode") }), PublicNetworkGuardError);
+    }
+  } finally {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
+
+test("the OneTrust return grant admits only the two loopback documents and their fixture collector", async (t) => {
+  const scanId = "a31d8c5e-1407-401f-a4f2-726efa08d3d0";
+  const origin = "http://127.0.0.1:3418";
+  const env = {
+    CERTSCORE_LOCAL_ONETRUST_FIXTURE_ORIGIN: origin,
+    CERTSCORE_LOCAL_REJECT_RETURN_SCAN_ID: scanId,
+    CERTSCORE_FULL_SITE_CROSS_PAGE_REJECT_SCAN_ID: scanId,
+    CERTSCORE_PUBLIC_NETWORK_GUARD_FORCE: "true",
+    CERTSCORE_V2_DAG_LAMBDA_SIMULATED: "true",
+    CERTSCORE_FULL_SITE_LOCAL_EXECUTION: "1",
+  };
+  const previous = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]));
+  t.after(() => {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+  Object.assign(process.env, env);
+  const root = origin + ONETRUST_LOOPBACK_RETURN_PATH;
+  const quiet = root + "quiet.html";
+  const tracked = root + "tracked.html";
+  const collector = root + ONETRUST_LOOPBACK_RETURN_ASSET;
+  for (const url of [quiet, tracked, collector]) assert.equal((await assertPublicNetworkUrl(url)).href, url);
+  for (const url of [quiet + "?extra=1", root + "elsewhere.html", quiet.replace(":3418", ":3419"), "https://example.com/"]) {
+    await assert.rejects(() => assertPublicNetworkUrl(url), PublicNetworkGuardError);
+  }
+  assert(isScopedLocalOneTrustRejectReturn(quiet, scanId, env));
+  assert(!isScopedLocalOneTrustRejectReturn(collector, scanId, env));
+  assert(!isScopedLocalOneTrustRejectReturn(quiet, "different-scan", env));
+  assert(!isScopedLocalOneTrustRejectReturn(quiet, scanId, { ...env, NODE_ENV: "production" }));
+  assert(!isScopedLocalOneTrustRejectReturn(quiet, scanId, { ...env, AWS_LAMBDA_RUNTIME_API: "runtime" }));
+});
+
+test("live Klaro simulator validates public DNS and rejects URLs outside the owned fixture surface", async (t) => {
+  const config = {
+    CERTSCORE_FULL_SITE_KLARO_LIVE_FIXTURES: "1",
+    CERTSCORE_FULL_SITE_KLARO_HOMEPAGE: "0",
+    CERTSCORE_FULL_SITE_CROSS_PAGE_REJECT_SCAN_ID: "a31d8c5e-1407-401f-a4f2-726efa08d3d0",
+    CERTSCORE_V2_DAG_LAMBDA_SIMULATED: "true",
+    CERTSCORE_FULL_SITE_LOCAL_EXECUTION: "1",
+  };
+  const original = Object.fromEntries(Object.keys(config).map(key => [key, process.env[key]]));
+  t.after(() => {
+    for (const [key, value] of Object.entries(original)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+  Object.assign(process.env, config);
+  assert.equal(localLiveKlaroEnabled(), true);
+  assert.equal(localLiveKlaroEnabled({ ...config, NODE_ENV: "production" }), false);
+  assert.equal(localLiveKlaroEnabled({ ...config, AWS_LAMBDA_RUNTIME_API: "runtime" }), false);
+  const root = ERGOVERITAS_KLARO_CANARY_ROOT;
+  const resolve = async (hostname: string) => {
+    assert.equal(hostname, "www.ergoveritas.com");
+    return [{ address: "93.184.216.34", family: 4 }];
+  };
+  for (const path of [...KLARO_LOOPBACK_CANARY_PAGES, "analytics.json", "dirty-fixture.js", "dirty-fixture-v2.js", "dirty-replay.json", "withdrawal-fixture-v1.js"]) {
+    await assert.doesNotReject(() => assertPublicNetworkUrl(root + path, { resolver: resolve }));
+  }
+  await assert.rejects(() => assertPublicNetworkUrl(root + "dirty.html", {
+    resolver: async () => [{ address: "127.0.0.1", family: 4 }],
+  }), PublicNetworkGuardError);
+  for (const url of [root + "unlisted.html", root + "dirty.html?x=1", root + "dirty-replay.json?x=1",
+    "https://www.ergoveritas.com/", "https://example.com/"]) {
+    await assert.rejects(() => assertPublicNetworkUrl(url, { resolver: () => assert.fail("URL is out of scope") }), PublicNetworkGuardError);
+  }
+  process.env.CERTSCORE_FULL_SITE_KLARO_HOMEPAGE = "1";
+  for (const path of ["/", "/privacy/", "/assets/ergo-consent/klaro-0.7.21.js"]) {
+    await assert.doesNotReject(() => assertPublicNetworkUrl("https://www.ergoveritas.com" + path, { resolver: resolve }));
+  }
+  await assert.rejects(() => assertPublicNetworkUrl("https://www.ergoveritas.com/other.html", {
+    resolver: () => assert.fail("Additional pages must be in the explicit roster"),
+  }), PublicNetworkGuardError);
+});
+
+test("live withdrawal and later return require the approved scan ID and an exact owned page", () => {
+  const scanId = "a31d8c5e-1407-401f-a4f2-726efa08d3d0";
+  const config = {
+    CERTSCORE_FULL_SITE_KLARO_LIVE_FIXTURES: "1",
+    CERTSCORE_FULL_SITE_CROSS_PAGE_REJECT_SCAN_ID: scanId,
+    CERTSCORE_LOCAL_LIVE_KLARO_CHOICE_SCAN_ID: scanId,
+    CERTSCORE_V2_DAG_LAMBDA_SIMULATED: "true",
+    CERTSCORE_FULL_SITE_LOCAL_EXECUTION: "1",
+  };
+  const dirty = ERGOVERITAS_KLARO_CANARY_ROOT + "dirty.html";
+  assert.equal(isScopedLiveKlaroChoiceVisit(dirty, scanId, config), true);
+  assert.equal(isScopedLiveKlaroChoiceVisit(ERGOVERITAS_KLARO_CANARY_ROOT + "clean.html", scanId, config), true);
+  for (const url of [dirty + "?retry=1", dirty.replace("www.", ""), ERGOVERITAS_KLARO_CANARY_ROOT + "reject.html"]) {
+    assert.equal(isScopedLiveKlaroChoiceVisit(url, scanId, config), false);
+  }
+  assert.equal(isScopedLiveKlaroChoiceVisit(dirty, "another-scan", config), false);
+  assert.equal(isScopedLiveKlaroChoiceVisit(dirty, scanId, { ...config, CERTSCORE_LOCAL_LIVE_KLARO_CHOICE_SCAN_ID: "" }), false);
+  assert.equal(isScopedLiveKlaroChoiceVisit(dirty, scanId, { ...config, CERTSCORE_PUBLIC_NETWORK_GUARD_DISABLED: "true" }), false);
+  assert.equal(isScopedLiveKlaroChoiceVisit(dirty, scanId, { ...config, AWS_LAMBDA_RUNTIME_API: "runtime" }), false);
 });
 
 test("runtime guard re-resolves and blocks simulated DNS rebinding", async () => {

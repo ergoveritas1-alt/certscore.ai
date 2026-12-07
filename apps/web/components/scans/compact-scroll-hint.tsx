@@ -10,7 +10,7 @@ export function CompactScrollHint({ atBottom, onClick, children }: { atBottom: b
 }
 
 /** Follow actual overflow, including tab changes, expanded rows and responsive wrapping. */
-export function TableScrollHint({ scrollRef, noun }: { scrollRef: RefObject<HTMLDivElement | null>; noun: "services" | "resources" }) {
+export function TableScrollHint({ scrollRef, noun }: { scrollRef: RefObject<HTMLDivElement | null>; noun: "services" | "resources" | "pages" }) {
   const [overflowing, setOverflowing] = useState(false);
   const [atBottom, setAtBottom] = useState(false);
   useLayoutEffect(() => {

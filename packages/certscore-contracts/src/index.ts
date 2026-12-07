@@ -1,4 +1,6 @@
 import {localVendorPostSchema} from "./local-vendor-post";
+import { crossPageRejectEvidenceSchema, fullSiteCrossPageRejectSchema } from "./cross-page-reject";
+export * from "./cross-page-reject";
 import { gpcMeasurementInventorySchema, type GpcMeasurementInventory } from "./choice-request-role";
 export * from "./choice-request-role";
 import { gpcCmpPairBlockerSchema } from "./gpc-cmp-pair-coverage";
@@ -3745,6 +3747,8 @@ const canonicalVisualAccessReviewSchema: z.ZodType<z.output<typeof visualAccessR
 const canonicalCollectionSurfaceInventorySchema: z.ZodType<z.output<typeof collectionSurfaceInventorySchema>, z.ZodTypeDef, z.input<typeof collectionSurfaceInventorySchema>> = collectionSurfaceInventorySchema;
 const canonicalFormDestinationTraceSchema: z.ZodType<z.output<typeof formDestinationTraceSchema>, z.ZodTypeDef, z.input<typeof formDestinationTraceSchema>> = formDestinationTraceSchema;
 const canonicalCollectionSurfaceSnapshotSchema: z.ZodType<z.output<typeof collectionSurfaceSnapshotSchema>, z.ZodTypeDef, z.input<typeof collectionSurfaceSnapshotSchema>> = collectionSurfaceSnapshotSchema;
+const canonicalCrossPageRejectEvidenceSchema: z.ZodType<z.output<typeof crossPageRejectEvidenceSchema>, z.ZodTypeDef, z.input<typeof crossPageRejectEvidenceSchema>> = crossPageRejectEvidenceSchema;
+const canonicalFullSiteCrossPageRejectSchema: z.ZodType<z.output<typeof fullSiteCrossPageRejectSchema>, z.ZodTypeDef, z.input<typeof fullSiteCrossPageRejectSchema>> = fullSiteCrossPageRejectSchema;
 const canonicalScanFields = {
   accessibilityAudit: canonicalAccessibilityAuditSchema.optional(),
   runtimeMetadataSnapshots: z.array(canonicalDomSnapshotSchema).max(1).optional(),
@@ -3767,6 +3771,8 @@ const canonicalScanFields = {
   postAcceptLaneOutcome: canonicalPostAcceptLaneSchema.optional(),
   postRefusalEvidence: canonicalPostRefusalPacketSchema.optional(),
   postRefusalLaneOutcome: canonicalPostRefusalLaneSchema.optional(),
+  crossPageRejectEvidence: canonicalCrossPageRejectEvidenceSchema.optional(),
+  fullSiteCrossPageReject: canonicalFullSiteCrossPageRejectSchema.optional(),
   gpcResponseAssessment: canonicalBundleGpcResponseAssessmentSchema.optional(),
   gpcActivityComparison: canonicalGpcActivityComparisonSchema.optional(),
   gpcCmpStateComparison: canonicalGpcCmpStateComparisonSchema.optional(),

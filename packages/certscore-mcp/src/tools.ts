@@ -1287,6 +1287,13 @@ export function scanSiteText(value: Record<string, any>, leadingLines: string[] 
 
 function reportSummaryTextLines(value: Record<string, any>) {
   const lines: string[] = [];
+  const crossPage = value.siteAssessment?.crossPageReject;
+  if (crossPage) {
+    const itemCount = crossPage.itemCount === null ? "item count unavailable" : `${crossPage.itemCount} items observed`;
+    lines.push(`After rejecting on another page · ${itemCount} · ${crossPage.verifiedClicks} verified clicks · ${crossPage.measuredPages} pages with measured item counts.`);
+  }
+  const withdrawal = value.siteAssessment?.withdrawalAfterAccept;
+  if (withdrawal) lines.push(`Withdrawal after Accept · ${withdrawal.itemCount ?? "count unavailable"} requests after confirmed withdrawal · ${withdrawal.measuredPages} pages measured.`);
   const forms = scanFormsSummarySchema.safeParse(value.formsSummary);
   if (forms.success) {
     const summary = forms.data;
@@ -1564,6 +1571,7 @@ export function scanBundleText(bundle: Record<string, any>, options: { toolProfi
     const coverageText = typeof site.pagesScanned === "number" ? `Pages scanned: ${site.pagesScanned}. ` : "";
     const scoredScope = typeof site.scoredPages === "number" ? ` across ${site.scoredPages} scored pages` : "";
     append(`${coverageText}Full-site scores${scoredScope} · GDPR/ePrivacy ${site.gdprEprivacyScore ?? "unavailable"} · CCPA/CPRA ${site.ccpaCpraScore ?? "unavailable"}.`);
+    for (const line of reportSummaryTextLines({ siteAssessment: site })) append(line);
     const coverage = site.choiceCoverage;
     if (site.rejectCoverage) append(siteRejectCoverageSummary(site.rejectCoverage));
     if (coverage) append(`Pages with verified clicks · Accept ${coverage.verifiedAcceptClicks}${site.rejectCoverage ? "" : ` · Reject ${coverage.verifiedRejectClicks}`}. GPC delivered on ${coverage.gpcDelivered} pages, with ${coverage.visibleGpcAcknowledgments} visible acknowledgments.`);

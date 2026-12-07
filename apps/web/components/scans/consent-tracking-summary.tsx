@@ -1,6 +1,10 @@
 "use client";
 
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { WithdrawalSummary } from "./withdrawal-evidence";
+import { LaterRejectReturnEvidence } from "./later-reject-return-evidence";
+import type { LocalKlaroRejectReturn, LocalRejectReturn } from "@certscore/contracts";
+import type { WithdrawalAssessment } from "@certscore/api-contracts";
 import { AdTechRequestDetails } from "./adtech-request-details";
 import type { ReportRequestDetail } from "@certscore/api-contracts";
 import { GpcRequestTable } from "./gpc-request-table";
@@ -11,27 +15,15 @@ import { EvidenceJumpLink } from "./evidence-jump-link";
 import { InfoTip } from "./info-tip";
 import { useReportInventoryNavigation } from "./report-inventory-navigation";
 import { VendorBrandLogo } from "./vendor-brand-chip";
+import { RejectJourneyDetails } from "./cross-page-reject-evidence";
+import { ClassificationSignal, ConsentEvidenceChips, ConsentObservationFacts, RejectPathSummary } from "./reject-path-summary";
 import type { ConsentTrackingTile } from "../../lib/scans/consent-tracking-overview";
+import { summarizeRejectJourneys, type RejectJourneyReport } from "../../lib/scans/cross-page-reject-summary";
 
 const format = (count: number) => count.toLocaleString("en-US");
 const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
-const compactMobile = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 0 });
 const statusLabel = { recorded: "Recorded", partial: "Partial", not_tested: "Not tested", unavailable: "NA" } as const;
 const tileDescription = "Flagged-item totals count distinct non-essential resources and resources needing review. Repeated requests to the same endpoint count once per known method. Cookies count when observed stored or sent. The GPC total adds the advertising and marketing request count to the analytics and session replay request count during the matched GPC window. Expand it to compare each category with baseline. NA means the count is unavailable.";
-
-function ClassificationSignal({ count, review = false }: { count: number; review?: boolean }) {
-  const label = review ? "review" : "non-essential";
-  return <span className="inline-flex items-center gap-1">
-    <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${review ? "bg-amber-500" : "bg-rose-500"}`} />
-    <span title={`${format(count)} ${label}`}>
-      {count >= 1000 ? <>
-        <span className="xl:hidden" aria-hidden="true">{compactMobile.format(count)}</span>
-        <span className="hidden xl:inline" aria-hidden="true">{compact.format(count)}</span>
-        <span className="sr-only">{format(count)}</span>
-      </> : count} {label}
-    </span>
-  </span>;
-}
 
 function showsPartialInventory(tile: ConsentTrackingTile) {
   return tile.id === "before" && tile.state === "partial" && tile.count === null;
@@ -105,36 +97,60 @@ export function GpcInventoryContributors() {
   </details>;
 }
 
-export function ConsentTrackingSummary({ tiles: initialTiles, requestDetails, crawl }: { tiles: ConsentTrackingTile[]; crawl?: boolean; requestDetails?: ReportRequestDetail[] }) {
+export function ConsentTrackingSummary({ tiles: initialTiles, requestDetails, crawl, rejectJourneys, withdrawal, laterRejectReturns, laterWithdrawalReturns, initialTile }: {
+  tiles: ConsentTrackingTile[]; crawl?: boolean; requestDetails?: ReportRequestDetail[]; rejectJourneys?: RejectJourneyReport; withdrawal?: WithdrawalAssessment; initialTile?: ConsentTrackingTile["id"];
+  laterRejectReturns?: LocalRejectReturn[];
+  laterWithdrawalReturns?: LocalKlaroRejectReturn[];
+}) {
   const { tile: inventoryTile, summaryTile } = useContext(GpcContext);
   const gpc = summaryTile ?? inventoryTile;
   const tiles = (gpc && !crawl ? initialTiles.map(tile => tile.id === "gpc" ? gpc : tile) : initialTiles)
     .filter(tile => crawl || tile.id !== "gpc" || tile.gpcSignal || tile.gpcWindow || tile.count !== null);
   const id = useId();
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(initialTile ?? null);
   const opener = useRef<HTMLButtonElement | null>(null);
   const navigation = useReportInventoryNavigation();
+  const journey = rejectJourneys ? summarizeRejectJourneys(rejectJourneys) : undefined;
   const canOpen = (tile: ConsentTrackingTile) => {
+    if ((tile.id === "reject" && (journey || laterRejectReturns?.length)) ||
+        (tile.id === "accept" && (withdrawal || laterWithdrawalReturns?.length))) return true;
     if (!crawl && tile.id === "gpc" && (tile.gpcSignal || tile.gpcWindow)) return true;
+    if (crawl && tile.id === "gpc" && tile.evidence === "gpc" &&
+      (tile.facts?.length || tile.state === "recorded" || tile.state === "partial")) return true;
     if (tile.count === 0) return false;
     return canExpandTile(tile, Boolean(navigation)) || Boolean(requestDetails?.some(row =>
       (tile.id === "before" && row.kind === "consent_mode") || (tile.id === "reject" && row.kind === "reject_ad")));
   };
   const active = tiles.find(tile => tile.id === selected && canOpen(tile));
+  const notes = active?.notes?.length ? <ul className="max-h-44 space-y-1 overflow-y-auto">{active.notes.map((note, index) => <li key={index} className="break-words">{note}</li>)}</ul> : null;
+  const splitReject = active?.id === "reject" && rejectJourneys;
   const verifiedGpc = !crawl && active?.id === "gpc" && (active.gpcSignal || active.gpcWindow);
   const phase = active?.evidence === "forms" || active?.evidence === "privacy" ? undefined : active?.evidence;
+  const metricBreakdown = active && active.id !== "reject" && active.metrics?.length
+    ? <div className="grid gap-x-4 gap-y-2 border-y border-slate-100 py-2 sm:grid-cols-3">
+      {active.metrics.map(metric => <div key={metric.label} className="min-w-0">
+        <h5 className="flex flex-wrap justify-between gap-x-2 font-semibold text-slate-800">{metric.label}<span className="font-medium tabular-nums">{metric.value == null ? "NA" : `${metric.lowerBound ? "≥" : ""}${format(metric.value)}`}</span></h5>
+        <ClassificationCounts counts={metric.counts} showUnavailable />
+      </div>)}
+    </div>
+    : null;
+  const overviewDescription = crawl ? "Counts cover the retained resources and measured visits in this report scope. NA means a verified count is unavailable." : tileDescription;
 
   return <section aria-labelledby={`${id}-title`} data-consent-tracking-summary className="rounded-xl border border-slate-200 bg-white"
     onKeyDown={event => { if (event.key === "Escape" && active) { setSelected(null); opener.current?.focus(); } }}>
     <div className="flex items-center justify-between gap-2 rounded-t-xl border-b border-slate-200 bg-slate-50/70 px-3 py-2 sm:px-4">
       <h3 id={`${id}-title`} className="text-xs font-semibold text-slate-700">Consent &amp; tracking behavior</h3>
-      <InfoTip align="end" placement="bottom" className="rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-600" text={crawl ? "Counts cover the retained resources and measured visits in this report scope. NA means a verified count is unavailable." : tileDescription} />
+      <InfoTip align="end" placement="bottom" className="rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-600"
+        text={journey ? `${overviewDescription} Cross-page items are optional items observed when returning after rejecting on another page.` : overviewDescription} />
     </div>
-    <div data-consent-tracking-grid className={`grid grid-cols-1 gap-px overflow-hidden bg-slate-200 min-[360px]:grid-cols-2 sm:grid-cols-3 ${active ? "" : "rounded-b-xl"}`}>
+    <div data-consent-tracking-grid className={`grid grid-cols-1 gap-px overflow-hidden bg-slate-200 ${tiles.length > 1 ? "min-[360px]:grid-cols-2 sm:grid-cols-3" : ""} ${active ? "" : "rounded-b-xl"}`}>
       {tiles.map(tile => {
         const open = active?.id === tile.id;
         const expandable = canOpen(tile);
         const gpcWindow = !crawl && tile.id === "gpc" ? tile.gpcWindow : undefined;
+        const rejectPair = tile.id === "reject" ? journey : undefined;
+        const acceptPair = tile.id === "accept" ? withdrawal : undefined;
+        const completedWithoutCount = rejectPair?.count === null && rejectPair.completedWithoutCount === 1 && !rejectPair.incomplete;
         const count = gpcWindow
           ? gpcWindow.activity.advertisingMarketing.gpcRequests + gpcWindow.activity.analyticsReplay.gpcRequests
           : tile.count;
@@ -150,7 +166,22 @@ export function ConsentTrackingSummary({ tiles: initialTiles, requestDetails, cr
             <span>{tile.label}</span>
             {expandable ? <DisclosureChevron className={`shrink-0 ${open ? "rotate-180 text-sky-700" : "text-slate-500"}`} /> : null}
           </span>
-          <span className="mt-1 flex min-h-7 items-baseline gap-1.5">
+          {rejectPair || acceptPair ? <span className="mt-1 grid grid-cols-2 divide-x divide-slate-200" data-reject-path-values={rejectPair ? true : undefined} data-accept-path-values={acceptPair ? true : undefined}>
+            {(acceptPair ? [
+              { count, lowerBound: false, observed: false, label: "Accept" },
+              { count: acceptPair.itemCount, lowerBound: false, observed: false, label: "Withdrawal" },
+            ] : [
+              { count, lowerBound: false, observed: false, label: "Same page" },
+              { count: rejectPair!.count, lowerBound: rejectPair!.lowerBound, observed: completedWithoutCount,
+                label: completedWithoutCount ? "Cross-page check" : "Cross-page" },
+            ]).map(path => <span key={path.label} className="min-w-0 first:pr-2 last:pl-2">
+              <span className="block whitespace-nowrap text-xl font-semibold leading-6 tracking-tight text-slate-950 tabular-nums"
+                title={path.observed ? "Observation completed. Tracking item count unavailable." : path.count === null ? "No verified count" : `${path.lowerBound ? "At least " : ""}${format(path.count)}`}>
+                {path.observed ? <span className="text-xs">Completed</span> : path.count === null ? "NA" : path.count >= 1000 ? compact.format(path.count) : format(path.count)}
+              </span>
+              <span className="block text-[10px] leading-3 text-slate-600">{path.label}</span>
+            </span>)}
+          </span> : <span className="mt-1 flex min-h-7 items-baseline gap-1.5">
             {partialBaseline ? <span className="text-sm font-medium leading-7 text-slate-700">Partial inventory</span>
               : count === null ? <abbr title="No verified count" className="text-base font-medium leading-7 text-slate-600 no-underline">NA</abbr> : (
               <span className="shrink-0 text-2xl font-semibold leading-7 tracking-tight text-slate-950 tabular-nums" title={format(count)}>
@@ -160,8 +191,9 @@ export function ConsentTrackingSummary({ tiles: initialTiles, requestDetails, cr
                 </> : format(count)}
               </span>
             )}
-          </span>
-          {!gpcWindow && <span className="mt-0.5 block min-h-4 text-[10px] leading-4 text-slate-600">
+          </span>}
+          {!gpcWindow && !rejectPair && !acceptPair && <span className="mt-0.5 block min-h-4 text-[10px] leading-4 text-slate-600">
+            {crawl && tile.id === "gpc" && count !== null ? <span className="block first-letter:uppercase">{tile.unit}</span> : null}
             {partialBaseline ? retainedNonEssential && `Non-essential · ${retainedNonEssential}` : counts ? <span className="flex flex-wrap items-center gap-x-1.5 whitespace-nowrap text-[9px] tabular-nums xl:gap-x-2 xl:text-[10px]">
               {counts.nonEssential > 0 ? <ClassificationSignal count={counts.nonEssential} /> : null}
               {counts.review !== undefined && counts.review > 0 ? <ClassificationSignal count={counts.review} review /> : null}
@@ -183,39 +215,48 @@ export function ConsentTrackingSummary({ tiles: initialTiles, requestDetails, cr
         {active.gpcWindow && <GpcRequestBars comparison={active.gpcWindow} />}
         <EvidenceJumpLink className="inline-block font-medium text-sky-800 hover:underline" targetId="gpc-evidence">View GPC evidence ↓</EvidenceJumpLink>
       </> : active ? <>
+        <div role={splitReject ? "region" : undefined} aria-labelledby={splitReject ? `${id}-reject-p1` : undefined} className="space-y-3">
         {active.gpcWindow ? <GpcRequestTable comparison={active.gpcWindow} visitItems={{
           baseline: tiles.find(tile => tile.id === "before")?.breakdown,
           gpc: active.count === null ? undefined : active.breakdown,
-        }} /> : <h4 className="text-sm font-semibold text-slate-900">{active.label}
+        }} /> : <h4 id={splitReject ? `${id}-reject-p1` : undefined} className="text-sm font-semibold text-slate-900">
+          {splitReject ? "Reject on the same page" : active.label}
           {active.id === "reject" && active.state === "recorded" ? null : <> <span className="ml-2 text-[11px] font-medium text-slate-600">{statusLabel[active.state]}</span></>}
         </h4>}
         {active.id === "before" || active.id === "reject" ? <AdTechRequestDetails rows={requestDetails?.filter(row => row.kind === (active.id === "before" ? "consent_mode" : "reject_ad"))} /> : null}
         {active.id === "gpc" && active.state === "partial" ? <p>The count covers the resources retained from the GPC visit. Capture coverage was limited.</p> : null}
-        {active.caption ? <p>{active.caption}</p> : null}
-        {active.notes?.length ? <ul className="max-h-44 space-y-1 overflow-y-auto">{active.notes.map((note, index) => <li key={index} className="break-words">{note}</li>)}</ul> : null}
-        {active.facts?.length ? <dl className="flex flex-wrap gap-x-5 gap-y-2">{active.facts.map(fact => <div key={fact.label}><dt className="font-medium text-slate-800">{fact.label}</dt><dd>{fact.value}</dd></div>)}</dl> : null}
-        {active.metrics?.length ? <div className="grid gap-x-4 gap-y-2 border-y border-slate-100 py-2 sm:grid-cols-3">{active.metrics.map(metric => <div key={metric.label} className="min-w-0">
-          <h5 className="flex flex-wrap justify-between gap-x-2 font-semibold text-slate-800">{metric.label}<span className="font-medium tabular-nums">{metric.value == null ? "NA" : `${metric.lowerBound ? "≥" : ""}${format(metric.value)}`}</span></h5>
-          <ClassificationCounts counts={metric.counts} showUnavailable />
-        </div>)}</div> : null}
-        {active.services?.length ? <div>
-          <h5 className="font-semibold text-slate-800">Identified services</h5>
-          <ul className="mt-1 flex max-h-36 flex-wrap gap-1.5 overflow-y-auto">
-            {active.services.map(service => <li key={service} className="flex max-w-full items-start gap-1.5 rounded-md bg-slate-100 px-2 py-0.5">
-              <VendorBrandLogo label={service} bundledOnly className="mt-0.5 !h-4 !w-4" />
-              <span className="min-w-0 break-words">{service}
-                {active.sharedServices?.includes(service) ? <span className="ml-1 text-slate-500">· also seen before</span> : null}
-              </span>
-            </li>)}
-          </ul>
-        </div> : null}
+        {!splitReject && active.caption ? <p>{active.caption}</p> : null}
+        {splitReject ? <RejectPathSummary caption={active.caption} count={active.count} breakdown={active.breakdown} facts={active.facts}
+          showUnavailable={!active.notes?.length}>
+            {notes}
+          </RejectPathSummary> : <>{notes}<ConsentObservationFacts facts={active.facts} /></>}
+        {active.id === "accept" && metricBreakdown ? <details>
+            <summary className="w-fit cursor-pointer rounded text-xs font-medium text-slate-700 hover:text-slate-950 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-700">Resource breakdowns</summary>
+            <div className="mt-2">{metricBreakdown}</div>
+          </details> : metricBreakdown}
+        <ConsentEvidenceChips label="Identified services" items={active.services?.map(service => ({
+          key: service,
+          label: service,
+          icon: <VendorBrandLogo label={service} bundledOnly className="mt-0.5 !h-4 !w-4" />,
+          detail: active.sharedServices?.includes(service) ? "also seen before" : undefined,
+        }))} />
         <div className="flex flex-wrap gap-x-4 gap-y-1">
           {active.evidence === "forms" ? <EvidenceJumpLink className="font-medium text-sky-800 hover:underline" targetId="report-forms">View forms and fields ↓</EvidenceJumpLink>
             : active.evidence === "privacy" ? <EvidenceJumpLink className="font-medium text-sky-800 hover:underline" targetId="california-privacy-evidence">View California privacy evidence ↓</EvidenceJumpLink>
-            : phase && phase !== "gpc" && navigation ? <button type="button" className="font-medium text-sky-800 hover:underline"
+            : phase && (phase !== "gpc" || crawl && active.facts?.length) && navigation ? <button type="button" className="font-medium text-sky-800 hover:underline"
               onClick={() => navigation.navigate(active.id === "services" ? "services" : "resources", active.id === "storage" ? "cookie" : "all", phase)}>View timeline and resources ↓</button> : null}
           {active.id === "gpc" && !crawl ? <EvidenceJumpLink className="font-medium text-sky-800 hover:underline" targetId="gpc-evidence">View GPC evidence, cookies and services ↓</EvidenceJumpLink> : null}
         </div>
+        </div>
+        {active.id === "accept" && withdrawal && <WithdrawalSummary report={withdrawal} />}
+        {active.id === "accept" && !!laterWithdrawalReturns?.length &&
+          <LaterRejectReturnEvidence receipts={laterWithdrawalReturns} afterWithdrawal />}
+        {splitReject && <>
+          <RejectJourneyDetails report={splitReject} headingId={`${id}-reject-p2`} />
+          {splitReject.results.length === 1 && navigation ? <button type="button" className="font-medium text-sky-800 hover:underline"
+            onClick={() => navigation.navigate("resources", "all", "reject-cross-page")}>View cross-page timeline and resources ↓</button> : null}
+        </>}
+        {active.id === "reject" && !!laterRejectReturns?.length && <LaterRejectReturnEvidence receipts={laterRejectReturns} />}
       </> : null}
     </div>
   </section>;

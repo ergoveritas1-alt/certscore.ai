@@ -27,6 +27,7 @@ import {
 import { CollapsibleSectionCard } from "./collapsible-section-card";
 import { CopyJsonButton } from "./copy-json-button";
 import { DataCollectionSurfacesSection } from "./data-collection-surfaces-section";
+import { CrossPageRejectEvidenceCard } from "../scans/cross-page-reject-evidence";
 import { ScanCompletedEvent } from "../analytics/data-layer-events";
 import { DiagnosticsPanel } from "./diagnostics-panel";
 import { EvidenceJsonBlock } from "./evidence-json-block";
@@ -8194,6 +8195,8 @@ export async function SharedScanDetailView({
 
           {isNoGoReport ? null : (
             <div className="space-y-5">
+              {getRecord(scanRecord.scan.scanConfigJson)?.fullSite === true && <CrossPageRejectEvidenceCard value={runtimeArtifacts?.crossPageRejectEvidence} scanId={scanRecord.scan.id}
+                auditedUrl={String(scanRecord.snapshot?.final_effective_url ?? "")} />}
               <RuntimeInventoryTable
                 presentationState={scanReportRenderProjection.runtimeInventoryPresentation}
                 projection={scanReportRenderProjection.runtimeInventory}
