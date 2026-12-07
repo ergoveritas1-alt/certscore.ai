@@ -5,7 +5,7 @@ import { z } from "zod";
 import {
   assessChoicePathExecution, canonicalEvidenceBundleSchema, postAcceptReportProjectionSchema, postRefusalReportProjectionSchema, type CanonicalEvidenceBundle,
   gpcActivityComparisonSchema, gpcResponseAssessmentSchema, localIndividualSelectionSchema, postAcceptEvidencePacketSchema,
-  postRefusalEvidencePacketSchema, projectPostAcceptEvidenceForReport,
+  postRefusalEvidencePacketSchema, projectPostAcceptEvidenceForReport, type LocalIndividualSelection,
 } from "@certscore/contracts";
 import { deriveMaterializedConsentControlAssessment } from "./consent-control-assessment-projector";
 import { reportConsentControlStates } from "../../lib/scans/site-consent-controls";
@@ -58,6 +58,7 @@ type FullSiteChoiceEvidence = ReturnType<typeof buildGpcResponseRuntimeProjectio
   ReturnType<typeof buildPostAcceptRuntimeProjection> &
   ReturnType<typeof buildPostRefusalRuntimeProjection> & {
     consentControlAssessment?: ReturnType<typeof deriveMaterializedConsentControlAssessment>;
+    individualSelection?: LocalIndividualSelection;
   };
 
 /** Called only after the attempt's original artifact bytes have been verified. */
