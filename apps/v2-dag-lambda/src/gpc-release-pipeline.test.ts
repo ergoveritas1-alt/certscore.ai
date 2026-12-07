@@ -199,6 +199,6 @@ test("GPC product policy fixture injection rejects public and production targets
   for (const [url, env] of [["https://example.test/", "local"], ["http://127.0.0.1/", "production"]] as const) {
     await assert.rejects(runLocalV2DagLambdaArtifactChain({ ...dispatch(randomUUID(), url), targetEnvironment: env }, {
       artifactRoot: "/must-not-be-created", localPolicyNanoAssistProvider: fixtureProvider,
-    }), /restricted to local loopback/);
+    }), /requires an authorized local simulator target/);
   }
 });
