@@ -740,7 +740,7 @@ function decisionCookie(request: Request, klaroFixture: boolean, nativeKlaroConf
 
 function pilotRequestGuard(page: Page, origin: string, allowedDocument: () => string, publicFixtureRoot: string | undefined,
   fixtureResourceOrigin: string | undefined, nativeKlaro: boolean, collectorOrigin?: string, captureIframeAnalytics?: boolean,
-  crossOriginFrameOrigin?: string, nestedIframe?: boolean, liveFixtureProof?: string) {
+  crossOriginFrameOrigin?: string, nestedIframe?: boolean, liveFixtureProof?: string, productionFixture = false) {
   const publicAssets = publicFixtureRoot === ERGOVERITAS_KLARO_CANARY_ROOT
     ? ["journey.js", "analytics.json", "klaro-0.7.21.js"] : ["journey.js", "analytics.json"];
   function ownsCrossOriginFrame(frame: ReturnType<Page["mainFrame"]>, frameUrl: string) {
@@ -804,7 +804,7 @@ function pilotRequestGuard(page: Page, origin: string, allowedDocument: () => st
         }
       } else if (!publicFixtureRoot || request.method() === "GET" && !request.redirectedFrom() &&
           (publicAssets.some(file => request.url() === publicFixtureRoot + file) ||
-           publicFixtureRoot === ERGOVERITAS_KLARO_CANARY_ROOT && localLiveKlaroEnabled() &&
+           publicFixtureRoot === ERGOVERITAS_KLARO_CANARY_ROOT && (productionFixture || localLiveKlaroEnabled()) &&
            (allowedDocument() === publicFixtureRoot + "dirty.html" &&
               LIVE_KLARO_DIRTY_ASSETS.some(file => request.url() === publicFixtureRoot + file) ||
             [publicFixtureRoot + "dirty.html", publicFixtureRoot + "clean.html"].includes(allowedDocument()) &&
@@ -907,7 +907,7 @@ export async function runCrossPageRejectPilot(
       async beforeRejectNavigation(context, page, boundary) {
         try {
           await context.route("**/*", pilotRequestGuard(page, origin, () => allowedDocument, publicFixtureRoot, fixtureResourceOrigin,
-            nativeKlaro, collectorOrigin, captureIframeAnalytics, fixtureCrossOriginFrameOrigin, captureNestedIframeAnalytics, liveFixtureProof));
+            nativeKlaro, collectorOrigin, captureIframeAnalytics, fixtureCrossOriginFrameOrigin, captureNestedIframeAnalytics, liveFixtureProof, !!productionPair));
           if (liveFixtureProof) await page.addInitScript(() => {
             Object.defineProperty(window, "__certscoreErgoNestedCanary", { value: true });
           });

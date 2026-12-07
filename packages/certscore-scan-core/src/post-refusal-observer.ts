@@ -850,7 +850,8 @@ export async function runPostRefusalObserver(
         headless: input.browserMode !== "headed",
       });
       if (input.crossPageRejectJourney) launch.args = [
-        ...(launch.args ?? []), "--disable-background-networking", "--no-proxy-server",
+        ...(launch.args ?? []), "--disable-background-networking",
+        ...(!productionCrossPage ? ["--no-proxy-server"] : []),
         ...(input.crossPageRejectJourney.isolateLoopbackIframe ? ["--site-per-process"] : []),
         ...(input.crossPageRejectJourney.isolateLoopbackIframe && input.interactionAuthorization.kind === "loopback"
           ? ["--host-resolver-rules=MAP localhost 127.0.0.1"] : []),

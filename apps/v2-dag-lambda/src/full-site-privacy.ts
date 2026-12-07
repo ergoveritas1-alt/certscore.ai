@@ -10,14 +10,14 @@ import { z } from "zod";
 import {
   buildPostActionObservationDispatchConfigs, CROSS_PAGE_REJECT_PILOT_BUDGET_MS, CROSS_PAGE_REJECT_PILOT_VERSION, crossPageRejectEvidenceForScan,
   ERGOVERITAS_CROSS_PAGE_REJECT_ROOT, ERGOVERITAS_HOMEPAGE_REJECT_PAGE, ERGOVERITAS_KLARO_CANARY_ROOT, KLARO_LOOPBACK_CANARY_PATH, KLARO_LOOPBACK_CONSENT_COOKIE, ergoVeritasCrossPageRejectRootFor, isErgoVeritasCrossPageRejectPair,
-  ergoVeritasProductionLaterReturns, localKlaroRejectReturnSchema, ergoVeritasProductionRejectTarget, ergoVeritasKlaroRejectTarget, isErgoVeritasKlaroCanaryPage, isKlaroLoopbackCanaryPage, klaroLoopbackRejectTarget,
+  ergoVeritasProductionLaterReturns, isErgoVeritasProductionScanId, localKlaroRejectReturnSchema, ergoVeritasProductionRejectTarget, ergoVeritasKlaroRejectTarget, isErgoVeritasKlaroCanaryPage, isKlaroLoopbackCanaryPage, klaroLoopbackRejectTarget,
   ERGOVERITAS_NESTED_REJECT_ORIGIN, isErgoVeritasKlaroChoiceCanaryPage,
   isLocalKlaroRejectReturnPage, type CanonicalEvidenceBundle, type FullSiteCrossPageReject, type LocalKlaroRejectReturn, type LocalRejectReturn,
 } from "@certscore/contracts";
 import {
   assertPublicNetworkUrl, buildCanonicalPostAcceptActionRecipes, buildCanonicalPostRefusalActionRecipes,
   buildGpcActivityComparison, buildGpcProductionAssessment, buildGpcResponseAssessment,
-  guardedPublicFetch, inventoryConfiguration, inventoryHash, localKlaroFixtureOrigin, localLiveKlaroEnabled, publicNetworkGuardEnabled, runPostAcceptObserver, runPostRefusalObserver, runScan,
+  guardedPublicFetch, inventoryConfiguration, inventoryHash, localKlaroFixtureOrigin, localLiveKlaroEnabled, proxyFetch, publicNetworkGuardEnabled, runPostAcceptObserver, runPostRefusalObserver, runScan,
   runLocalKlaroRejectReturn, type PostRefusalObserverInput, type PostAcceptActionRecipe, type PostAcceptObserverInput, type RunScanInput,
 } from "@certscore/scan-core";
 import { crawlDisplayUrl, crawlExclusion, getCrawlerProductToken, getCrawlerUserAgent, parseCrawlRobots, robotsAllows, type RobotsPolicy } from "@website-signal-risk-scanner/shared";
@@ -458,7 +458,10 @@ export async function runHomepageCrossPageRejectLane(
     // The homepage coordinator runs before full-site discovery has stored robots.txt.
     const response = await guardedPublicFetch(new URL("/robots.txt", auditedUrl), {
       headers: { "User-Agent": getCrawlerUserAgent() }, signal: AbortSignal.any([laneSignal, AbortSignal.timeout(4_000)]),
-    }, { maxRedirects: 0, returnRedirectResponse: true });
+    }, {
+      maxRedirects: 0, returnRedirectResponse: true,
+      fetchImpl: execution === "aws" && isErgoVeritasProductionScanId(input.parentScanId) ? proxyFetch : undefined,
+    });
     if (response.status === 404 || response.status === 410) {
       await response.body?.cancel();
       return true;

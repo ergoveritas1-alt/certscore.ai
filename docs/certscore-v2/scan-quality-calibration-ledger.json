@@ -3794,10 +3794,21 @@
       "state": "cooldown",
       "url": "https://www.ergoveritas.com/.well-known/certscore-canary/sentinels/multilingual-rtl.html",
       "note": "Owner-requested standard localhost full-site canary fb61d5ce-9338-460c-ae84-f373fb58c559; five exact public fixtures, simulated Lambda runtime."
+    },
+    "https://www.ergoveritas.com/": {
+      "consecutiveNoGoCount": 0,
+      "cooldownUntil": "2027-01-04T06:35:57.288Z",
+      "lastContactAt": "2026-12-07T06:35:57.288Z",
+      "lastContactSource": "calibration",
+      "lastNoGoReasons": [],
+      "lastOutcome": "completed",
+      "state": "cooldown",
+      "url": "https://www.ergoveritas.com/",
+      "note": "Owner-requested six-page production crawl. Both later-return paths completed once. Cross-page Reject produced no verified clicks."
     }
   },
   "ledgerVersion": "certscore.scan_quality_calibration_ledger.1",
-  "updatedAt": "2026-12-06T02:39:07.991Z",
+  "updatedAt": "2026-12-07T06:41:45.931Z",
   "contactOnlyUrls": [
     "https://10tv.com/",
     "https://aacsb.edu/",
@@ -4044,6 +4055,7 @@
     "https://www.ergoveritas.com/.well-known/certscore-canary/cross-page-reject-v1/clean.html",
     "https://www.ergoveritas.com/.well-known/certscore-canary/cross-page-reject-v1/reject.html",
     "https://www.ergoveritas.com/.well-known/certscore-canary/sentinels/runtime-transport.html",
-    "https://www.ergoveritas.com/.well-known/certscore-canary/sentinels/multilingual-rtl.html"
+    "https://www.ergoveritas.com/.well-known/certscore-canary/sentinels/multilingual-rtl.html",
+    "https://www.ergoveritas.com/"
   ]
 }
