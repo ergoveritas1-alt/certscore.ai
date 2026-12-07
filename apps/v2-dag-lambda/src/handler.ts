@@ -3932,6 +3932,18 @@ export async function runLocalV2DagLambdaShardedArtifactChain(
     });
     throw error;
   }
+  const homepageIndividualSelection = payload.resourceInventoryCrawl &&
+    payload.targetEnvironment === "local" && process.env.CERTSCORE_FULL_SITE_LOCAL_EXECUTION === "1" &&
+    payload.scanId === process.env.CERTSCORE_LOCAL_INDIVIDUAL_SELECTION_SCAN_ID &&
+    runtimeEvidenceBundle.resourceInventoryContext?.finalUrl === payload.targetUrl &&
+    getUsableRuntimeVisitSnapshot(runtimeEvidenceBundle, runtimeEvidenceBundle.domSnapshots)?.url === payload.targetUrl
+    ? import("./full-site-privacy.js").then(({ runHomepageIndividualSelection }) => runHomepageIndividualSelection(
+      payload.scanId, payload.targetUrl, options.signal ?? new AbortController().signal,
+    )).catch((error: unknown) => {
+      console.warn("[full-site] Individual selection unavailable", { reason: error instanceof Error ? error.name : "unknown" });
+      return undefined;
+    })
+    : undefined;
   const homepageCrossPageReject = payload.resourceInventoryCrawl &&
     (process.env.CERTSCORE_FULL_SITE_CROSS_PAGE_REJECT_SCAN_ID === payload.scanId ||
       payload.targetUrl === ERGOVERITAS_HOMEPAGE && !!process.env.AWS_LAMBDA_RUNTIME_API)
@@ -4548,6 +4560,8 @@ export async function runLocalV2DagLambdaShardedArtifactChain(
     {parentDispatchSha256:consentParentSha256, accept:discoveredAccept, reject:discoveredReject} : undefined;
   const fullSiteCrossPageReject = await homepageCrossPageReject;
   if (fullSiteCrossPageReject) bundle = { ...bundle, fullSiteCrossPageReject };
+  const individualSelection = await homepageIndividualSelection;
+  if (individualSelection) bundle = { ...bundle, individualSelection };
   const artifacts = await writeAndUploadLocalV2DagLambdaArtifacts({
     workerDiscoveredClicks,
     ...(consentActionStages ? { consentGateShadow: {

@@ -18,6 +18,17 @@ export async function claimLocalLaterReturn(
   path: LaterReturnPath,
   root = join(tmpdir(), `certscore-later-returns-${process.getuid?.() ?? "local"}`),
 ) {
+  return claimLocalSiteJourney(scanId, path, root);
+}
+
+export function claimLocalIndividualSelection(
+  scanId: string,
+  root = join(tmpdir(), `certscore-individual-selection-${process.getuid?.() ?? "local"}`),
+) {
+  return claimLocalSiteJourney(scanId, "individual-selection", root);
+}
+
+async function claimLocalSiteJourney(scanId: string, path: string, root: string) {
   const scanDirectory = join(root, z.string().uuid().parse(scanId));
   try {
     await mkdir(scanDirectory, { recursive: true, mode: 0o700 });
@@ -25,7 +36,7 @@ export async function claimLocalLaterReturn(
     return true;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
-      console.warn("[full-site] later-return slot unavailable", { path, reason: (error as NodeJS.ErrnoException).code ?? "unknown" });
+      console.warn("[full-site] local journey slot unavailable", { path, reason: (error as NodeJS.ErrnoException).code ?? "unknown" });
     }
     return false;
   }

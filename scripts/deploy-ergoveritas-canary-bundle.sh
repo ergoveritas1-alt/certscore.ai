@@ -14,6 +14,7 @@ klaro_only=false
 klaro_dirty_only=false
 klaro_withdrawal_only=false
 klaro_retained_withdrawal_only=false
+klaro_cmp_details_only=false
 for arg in "$@"; do
   case "${arg}" in
     --apply) apply=true ;;
@@ -23,11 +24,12 @@ for arg in "$@"; do
     --cross-page-reject-klaro-dirty-only) klaro_dirty_only=true ;;
     --klaro-dirty-withdrawal-only) klaro_dirty_only=true; klaro_withdrawal_only=true ;;
     --klaro-dirty-retained-withdrawal-only) klaro_dirty_only=true; klaro_retained_withdrawal_only=true ;;
-    *) echo "Usage: $0 [--apply] [--sentinels-only | --cross-page-reject-only | --cross-page-reject-klaro-only | --cross-page-reject-klaro-dirty-only | --klaro-dirty-withdrawal-only | --klaro-dirty-retained-withdrawal-only]" >&2; exit 1 ;;
+    --klaro-cmp-details-only) klaro_cmp_details_only=true ;;
+    *) echo "Usage: $0 [--apply] [--sentinels-only | --cross-page-reject-only | --cross-page-reject-klaro-only | --cross-page-reject-klaro-dirty-only | --klaro-dirty-withdrawal-only | --klaro-dirty-retained-withdrawal-only | --klaro-cmp-details-only]" >&2; exit 1 ;;
   esac
 done
 scope_count=0
-for scope in "${sentinels_only}" "${cross_page_reject_only}" "${klaro_only}" "${klaro_dirty_only}"; do
+for scope in "${sentinels_only}" "${cross_page_reject_only}" "${klaro_only}" "${klaro_dirty_only}" "${klaro_cmp_details_only}"; do
   if [[ "${scope}" == true ]]; then scope_count=$((scope_count + 1)); fi
 done
 if [[ "${scope_count}" -gt 1 ]]; then
@@ -44,8 +46,8 @@ if [[ "${cross_page_reject_only}" == true ]]; then
   done
 fi
 immutable_scope=false
-if [[ "${cross_page_reject_only}" == true || "${klaro_only}" == true || "${klaro_dirty_only}" == true ]]; then immutable_scope=true; fi
-if [[ "${klaro_only}" == true || "${klaro_dirty_only}" == true ]]; then
+if [[ "${cross_page_reject_only}" == true || "${klaro_only}" == true || "${klaro_dirty_only}" == true || "${klaro_cmp_details_only}" == true ]]; then immutable_scope=true; fi
+if [[ "${klaro_only}" == true || "${klaro_dirty_only}" == true || "${klaro_cmp_details_only}" == true ]]; then
   klaro_dir="cross-page-reject-klaro-v1"
   staging_root="$(mktemp -d)"
   trap 'rm -rf "${staging_root}"' EXIT
@@ -53,12 +55,15 @@ if [[ "${klaro_only}" == true || "${klaro_dirty_only}" == true ]]; then
   if [[ "${klaro_dirty_only}" == true ]]; then render_mode=--render-dirty-live; fi
   if [[ "${klaro_withdrawal_only}" == true ]]; then render_mode=--render-dirty-withdrawal-live; fi
   if [[ "${klaro_retained_withdrawal_only}" == true ]]; then render_mode=--render-dirty-retained-withdrawal-live; fi
+  if [[ "${klaro_cmp_details_only}" == true ]]; then render_mode=--render-cmp-details-live; fi
   node "${source_root}/${klaro_dir}/serve.mjs" "${render_mode}" "${staging_root}/${klaro_dir}"
   source_root="${staging_root}"
 fi
 
 selected_sources() {
-  if [[ "${klaro_retained_withdrawal_only}" == true ]]; then
+  if [[ "${klaro_cmp_details_only}" == true ]]; then
+    printf '%s\n' "${source_root}/${klaro_dir}/cmp-details-v1.js" "${source_root}/${klaro_dir}/cmp-details-policy-v1.html" "${source_root}/${klaro_dir}/cmp-details-v1.html"
+  elif [[ "${klaro_retained_withdrawal_only}" == true ]]; then
     printf '%s\n' "${source_root}/${klaro_dir}/dirty-retained-withdrawal-v1.js" "${source_root}/${klaro_dir}/dirty.html"
   elif [[ "${klaro_withdrawal_only}" == true ]]; then
     printf '%s\n' "${source_root}/${klaro_dir}/withdrawal-fixture-v1.js" "${source_root}/${klaro_dir}/dirty.html"
@@ -162,7 +167,7 @@ if [[ "${immutable_scope}" == true ]]; then
     relative="${source_path#${source_root}/}"
     source_hash="$(shasum -a 256 "${source_path}" | awk '{print $1}')"
     hosts=(www.ergoveritas.com)
-    if [[ "${klaro_dirty_only}" == true ]]; then hosts+=(ergoveritas.com); fi
+    if [[ "${klaro_dirty_only}" == true || "${klaro_cmp_details_only}" == true ]]; then hosts+=(ergoveritas.com); fi
     for hostname in "${hosts[@]}"; do
     url="https://${hostname}/.well-known/certscore-canary/${relative}"
     live_hash="$(curl --fail --max-time 20 --silent --show-error "${url}" | shasum -a 256 | awk '{print $1}')"

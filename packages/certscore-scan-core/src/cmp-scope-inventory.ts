@@ -23,7 +23,7 @@ export function cmpInventoryScopeSelector(definition: KnownCmpDefinition): strin
 export function readCmpScopeInventory(page: Page, definitions: KnownCmpDefinition[], captureOneTrustInventory = false, deferPublicPrivacyLinks = false) {
   const entries = definitions.map(d => ({ name: d.canonicalName, inventoryRoot: d.preferenceDialogBinding?.deferredRootSelector, bannerRoot: d.rejectLabelBoundNecessaryOnly?.bannerSelector, recipe: d.preferenceCategoryInventory, selector: d.preferenceScopeSelector ?? d.preferenceInspection?.entranceSelector ?? d.domSelectors!.join(","), path: d.configuredConsentCookiePath, domains: d.domains, configurationApi:d.passiveConfigurationApi }));
   const read = (nodes: Element[], entries: Array<{ name: string; inventoryRoot?: string; bannerRoot?: string; recipe?: KnownCmpDefinition["preferenceCategoryInventory"]; selector: string; path?: string; domains: readonly string[]; configurationApi?: string }>, readOneTrust?: () => ReturnType<typeof readOneTrustInventoryInDocument>, readControls?: typeof readPreferenceControlsInDocument, readLinks?: typeof readPrivacyLinkAccess, readInventory?: typeof readVisibleInventoryInDocument, deferPublicPrivacyLinks = false) => {
-    const empty = { documentReadyState: document.readyState, overflow: nodes.length > 1000, indices: [] as number[], configurationIndices:[] as number[], scopeStates: [] as Array<{ index: number; state: "visible" | "inactive" | "unverified" }>, revealed: false, runtimeIdentified: false, surface: undefined as { controls: ReturnType<typeof readPreferenceControlsInDocument>; links: ReturnType<typeof readPrivacyLinkAccess>; visibleInventory?: ReturnType<typeof readVisibleInventoryInDocument> } | undefined, oneTrustInventory: undefined as ReturnType<typeof readOneTrustInventoryInDocument>, configuredConsentCookies: [] as Array<{ version: "cmp_configured_cookie_identity.v1"; configurationPath: string; name: string }> };
+    const empty = { documentReadyState: document.readyState, overflow: nodes.length > 1000, indices: [] as number[], configurationIndices:[] as number[], scopeStates: [] as Array<{ index: number; state: "visible" | "inactive" | "unverified" }>, revealed: false, runtimeIdentified: false, surface: undefined as { controls: ReturnType<typeof readPreferenceControlsInDocument>; links: ReturnType<typeof readPrivacyLinkAccess>; visibleInventory?: ReturnType<typeof readVisibleInventoryInDocument> } | undefined, oneTrustInventory: undefined as ReturnType<typeof readOneTrustInventoryInDocument>, klaroCategories: [] as string[], configuredConsentCookies: [] as Array<{ version: "cmp_configured_cookie_identity.v1"; configurationPath: string; name: string }> };
     if (empty.overflow) return empty;
     const matched = entries.flatMap((entry, index) => nodes.some(node => node.ownerDocument === document && node.matches(entry.selector)) ? [index] : []);
     const deadline = performance.now() + 50;
@@ -61,6 +61,7 @@ export function readCmpScopeInventory(page: Page, definitions: KnownCmpDefinitio
     const runtimeIdentified = entries.some(entry => entry.domains.some(domain =>
       scripts.some(host => host === domain || host.endsWith(`.${domain}`))));
     const path = indices.length === 1 ? entries[indices[0]!]!.path : undefined;
+    const selectedEntry = indices.length === 1 ? entries[indices[0]!] : undefined;
     let value: unknown = window;
     if (path && path.split(".").length <= 4) for (const key of path.split(".")) {
       if (!value || (typeof value !== "object" && typeof value !== "function")) { value = undefined; break; }
@@ -92,21 +93,34 @@ export function readCmpScopeInventory(page: Page, definitions: KnownCmpDefinitio
     const selectedNodes = indices.length === 1 ? nodes.filter(node => node.matches(entries[indices[0]!]!.selector)) : [];
     // Reuse the existing bounded readers in this single browser task. Multiple
     // roots remain ambiguous; hidden preference panels cannot prove visibility.
-    const selectedEntry = indices.length === 1 ? entries[indices[0]!] : undefined;
     const roots = selectedEntry?.inventoryRoot ? selectedNodes.filter(node => node.matches(selectedEntry.inventoryRoot!)) : [];
     const banners = selectedEntry?.bannerRoot ? selectedNodes.filter(node => node.matches(selectedEntry.bannerRoot!)) : [];
     const root = roots.length === 1 ? roots[0] : roots.length > 1 ? undefined
       : banners.length === 1 ? banners[0] : banners.length > 1 ? undefined
       : selectedNodes.length === 1 ? selectedNodes[0] : undefined;
-    const surface = root && entries[indices[0]!]!.name === "OneTrust" && readControls && readLinks ? {
+    const surface = root && (selectedEntry?.name === "OneTrust" || selectedEntry?.name === "Klaro" && states.get(root) === "visible") && readControls && readLinks ? {
       controls: readControls([...root.querySelectorAll('input[type="checkbox"], [role="switch"], [role="checkbox"]')], entries[indices[0]!]!.recipe),
-      links: deferPublicPrivacyLinks ? [] : readLinks([...root.querySelectorAll('a[href]')], {}),
+      links: deferPublicPrivacyLinks && selectedEntry?.name === "OneTrust" ? [] : readLinks([...root.querySelectorAll('a[href]')], {}),
       visibleInventory: readInventory?.([...root.querySelectorAll('table, [role="table"], dl')]),
     } : undefined;
     const oneTrustInventory = selected.length === 1 && entries[selected[0]!]!.name === "OneTrust" && configurationIndices.includes(selected[0]!)
       ? readOneTrust?.() : undefined;
+    const klaro = selectedEntry?.name === "Klaro" ? Object.getOwnPropertyDescriptor(window, "klaroConfig")?.value : undefined;
+    const storageMethod = klaro && typeof klaro === "object" ? Object.getOwnPropertyDescriptor(klaro, "storageMethod") : undefined;
+    const writesCookies = !storageMethod || storageMethod.value === "cookie";
+    const categories = new Set<string>();
+    const services = klaro && typeof klaro === "object" ? Object.getOwnPropertyDescriptor(klaro, "services")?.value : undefined;
+    if (surface && Array.isArray(services)) for (let i = 0; i < Math.min(services.length, 32) && performance.now() < deadline; i++) {
+      const service = Object.getOwnPropertyDescriptor(services, i)?.value;
+      const purposes = service && typeof service === "object" ? Object.getOwnPropertyDescriptor(service, "purposes")?.value : undefined;
+      if (Array.isArray(purposes)) for (let j = 0; j < Math.min(purposes.length, 4); j++) {
+        const purpose = Object.getOwnPropertyDescriptor(purposes, j)?.value;
+        if (typeof purpose === "string" && /^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(purpose)) categories.add(purpose);
+      }
+    }
     return { ...empty, surface, oneTrustInventory, indices, configurationIndices, scopeStates, runtimeIdentified, revealed: (window as unknown as { __certscoreBorlabsPassiveReveal?: boolean }).__certscoreBorlabsPassiveReveal === true,
-      configuredConsentCookies: path && typeof value === "string" && /^[A-Za-z0-9_-]{1,160}$/.test(value)
+      klaroCategories: [...categories].slice(0, 64),
+      configuredConsentCookies: path && writesCookies && typeof value === "string" && /^[A-Za-z0-9_-]{1,160}$/.test(value)
         ? [{ version: "cmp_configured_cookie_identity.v1" as const, configurationPath: path, name: value }] : [],
     };
   };

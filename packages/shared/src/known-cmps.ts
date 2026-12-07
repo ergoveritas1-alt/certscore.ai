@@ -1352,6 +1352,8 @@ export const KNOWN_CMP_REGISTRY: KnownCmpDefinition[] = [
     // Passive identity only; no action recipe or consent decision decoder.
     canonicalName: "Klaro", aliases: [], domains: [],
     domSelectors: [".klaro"],
+    preferenceScopeSelector: ".klaro .cookie-notice, .klaro .cookie-modal, .klaro .cm-modal",
+    configuredConsentCookiePath: "klaroConfig.storageName",
     domMarkerPatterns: [/(?:^|[\s>+~])(?:[a-z][\w-]*)?(?:\.klaro)(?=$|[\s>+~.#\[:])/],
     evidenceTreatment: "cmp_infrastructure", role: "consent management platform",
     interactionDocumentationUrls: ["https://github.com/kiprotect/klaro", "https://klaro.org/docs/integration/annotated-configuration"],

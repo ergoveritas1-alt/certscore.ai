@@ -175,7 +175,32 @@ const laterRejectReturnObject = z.discriminatedUnion("status", [
 export type LaterRejectReturnPage = z.infer<typeof laterRejectReturnObject>;
 const laterRejectReturnSchema: z.ZodType<LaterRejectReturnPage> = laterRejectReturnObject;
 
+const individualSelectionPage = {
+  version: z.literal("local_individual_selection.v1"),
+  pageId: z.string().uuid(),
+  url: z.string().url(),
+};
+export const individualSelectionAssessmentSchema = z.discriminatedUnion("status", [
+  z.object({ ...individualSelectionPage, status: z.literal("unavailable"), reason: z.string() }).strict(),
+  z.object({
+    ...individualSelectionPage,
+    status: z.literal("completed"),
+    saved: z.object({ analytics: z.literal(true), advertising: z.literal(false) }).strict(),
+    observationMs: z.number().int().positive(),
+    analyticsRequestCount: count,
+    unexpectedAdvertisingRequestCount: count,
+    requests: z.array(z.object({
+      resource: z.string(),
+      purpose: z.enum(["analytics", "advertising"]),
+      httpStatus: z.number().int().min(100).max(599),
+      afterVerificationMs: count,
+    }).strict()).max(24),
+  }).strict(),
+]);
+export type IndividualSelectionAssessment = z.infer<typeof individualSelectionAssessmentSchema>;
+
 export const siteAssessmentSchema = z.object({
+  individualSelection: individualSelectionAssessmentSchema.optional(),
   scope: z.literal("full_site"),
   gdprEprivacyScore: score,
   ccpaCpraScore: score,

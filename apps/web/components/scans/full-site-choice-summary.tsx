@@ -58,9 +58,9 @@ export function FullSiteChoiceSummary({ focus, inventory, coverage, activity, re
   return <div className="space-y-2">
     <ConsentTrackingSummary crawl rejectJourneys={rejectJourneys} withdrawal={withdrawal} laterRejectReturns={laterRejectReturns}
       laterWithdrawalReturns={laterWithdrawalReturns} tiles={[baseline, ...actions,
-    ...(ca ? [optOut ?? tile("opt-out", "After Opt-out"), gpc] : [
+    ...(ca ? [gpc, formTile, optOut ?? tile("opt-out", "After Opt-out")] : [
       { ...tile("services", "Services pre-consent", inventory?.identifiedServices), services: inventory?.identifiedServiceNames },
-      { ...tile("storage", "Cookies & storage", inventory?.distinctStorage), breakdown: counts?.storage }]), formTile]} />
+      { ...tile("storage", "Cookies & storage", inventory?.distinctStorage), breakdown: counts?.storage }, formTile])]} />
     {coverage && <p className="text-xs text-slate-600">
       Verified clicks across the crawl · Accept {coverage.verifiedAcceptClicks}{!rejectCoverage && ` · Reject ${coverage.verifiedRejectClicks}`}
     </p>}

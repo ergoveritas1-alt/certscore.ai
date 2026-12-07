@@ -1,5 +1,5 @@
 import { isLocalLaterReturnReport, loadLocalLaterReturnReport } from "../../../../../../server/scans/local-later-return-report";
-import { loadFullSiteRejectAssessment } from "../../../../../../server/scans/full-site-reject-evidence";
+import { loadFullSiteConsentEvidence } from "../../../../../../server/scans/full-site-consent-evidence";
 import { projectSiteAssessment } from "../../../../../../lib/api-v2/site-assessment";
 import { loadScanSiteAssessment } from "../../../../../../server/scans/site-assessment";
 import { buildFullEvidencePackage } from "../../../../../../lib/api-v2/full-evidence-package";
@@ -95,7 +95,7 @@ export async function GET(request: Request, context: { params: Promise<{ scanId:
         if (fullSite && ["waiting_homepage", "running"].includes(fullSite.summary.state.status)) {
           return reply(buildApiV2Error({ code: "invalid_url", message: "Full-site capture is still in progress. Wait for the full-site report to finish before starting its export." }), 409);
         }
-        const siteAssessment = fullSite ? projectSiteAssessment({ ...fullSite, crossPageReject: await loadFullSiteRejectAssessment(record, fullSite.pageChoices) }) : baseReport.resultDisposition !== "no_go" ? await loadScanSiteAssessment(record) : undefined;
+        const siteAssessment = fullSite ? projectSiteAssessment({ ...fullSite, ...await loadFullSiteConsentEvidence(record, fullSite.pageChoices) }) : baseReport.resultDisposition !== "no_go" ? await loadScanSiteAssessment(record) : undefined;
         const historicalPrivacyNotice = process.env.NODE_ENV === "development" && (!section || section === "policy") && baseReport.resultDisposition !== "no_go"
           ? await (await import("../../../../../../server/scans/local-historical-notice-report")).localHistoricalNoticeEvidence(scanId, request.headers.get("host"))
           : undefined;

@@ -373,7 +373,9 @@ export const cmpBasicEvidenceSchema = z.object({
   limitations: z.array(z.string().min(1).max(120)).max(8),
 }).strict().superRefine((packet,ctx)=>{
   const progress=packet.captureProgress;
-  if(packet.configuredCategories && (packet.provider!=="OneTrust" || progress?.declarationsAtMs===undefined))ctx.addIssue({code:"custom",message:"Configured categories require the bound OneTrust inventory checkpoint"});
+  if (packet.configuredCategories && (!["OneTrust", "Klaro"].includes(packet.provider) || progress?.declarationsAtMs === undefined)) {
+    ctx.addIssue({ code: "custom", message: "Configured categories require a supported provider and a bound declarations checkpoint" });
+  }
   if(packet.visibleInventory && progress?.controlsAtMs===undefined)ctx.addIssue({code:"custom",message:"Visible tables require the bound control checkpoint"});
   const documentBound = packet.documentUrl === packet.targetUrl || packet.documentBindingPolicy === "passive_final_document.v1" && /^https?:$/.test(new URL(packet.documentUrl).protocol);
   if (progress && (progress.documentToken!==packet.documentToken || !documentBound ||

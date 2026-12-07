@@ -169,7 +169,7 @@ export function buildConsentTrackingOverview(report: OverviewInput, focus: Repor
     ] : undefined,
     services: optOut ? [...new Set(optOut.requests.map(request => request.vendor))] : undefined,
   };
-  return [before, ...actions, optOutTile, buildGpcTile(report), formTile];
+  return [before, ...actions, buildGpcTile(report), formTile, optOutTile];
 }
 
 export function buildGpcTile(report: Pick<OverviewInput, "scan" | "gpcResponse" | "gpcLaneStatus" | "runtimeEvidenceGraph" | "gpcResourceInventory">): ConsentTrackingTile {

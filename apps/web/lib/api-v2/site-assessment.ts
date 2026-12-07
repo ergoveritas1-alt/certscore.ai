@@ -4,6 +4,7 @@ import { laterRejectChoiceLabel } from "../scans/later-reject-return-labels";
 
 type CrawlAssessmentSource = {
   crossPageReject?: SiteAssessment["crossPageReject"];
+  individualSelection?: SiteAssessment["individualSelection"];
   summary: { counts: { completed: number; partial: number } };
   score: Pick<FullSiteScore, "value" | "californiaSiteScore" | "scoredPages" | "limitedPages" | "choiceCoverage" | "rejectCoverage" |
     "pageScores" | "withdrawalAfterAccept" | "laterRejectReturns" | "laterWithdrawalReturns"> | null;
@@ -14,7 +15,7 @@ export function projectLaterReturn(page: NonNullable<FullSiteScore["laterRejectR
   return { ...page, requestCount: page.requests.length, savedChoiceLabel: page.localStorageChoice || page.cookieExpiry ? "Reject" : laterRejectChoiceLabel(page.deliveredCookieChoice) };
 }
 
-export function projectSiteAssessment({ summary, score, crossPageReject }: CrawlAssessmentSource): SiteAssessment {
+export function projectSiteAssessment({ summary, score, crossPageReject, individualSelection }: CrawlAssessmentSource): SiteAssessment {
   const reject = score?.rejectCoverage;
   return {
     scope: "full_site",
@@ -24,6 +25,7 @@ export function projectSiteAssessment({ summary, score, crossPageReject }: Crawl
     scoredPages: score?.scoredPages ?? null,
     limitedPages: score?.limitedPages ?? null,
     ...(reject ? { rejectCoverage: {
+    ...(individualSelection ? { individualSelection } : {}),
       pagesScanned: reject.pagesScanned, clickCompletedPages: reject.clickCompletedPages,
       cmpConfirmedPages: reject.cmpConfirmedPages, activityMeasuredPages: reject.activityMeasuredPages,
     } } : {}),

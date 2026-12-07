@@ -24,7 +24,8 @@ import { crawlDisplayUrl, crawlExclusion, getCrawlerProductToken, getCrawlerUser
 import { buildLocalV2DagLambdaLaneRun } from "./handler";
 import { isLocalKlaroFixtureHomepage, isLocalErgoVeritasHomepage, isLocalErgoVeritasHomepageReject, isScopedLocalOneTrustRejectReturn, isScopedLiveKlaroChoiceVisit, isScopedProductionKlaroReturn, type ProductionKlaroReturnScope } from "@certscore/scan-core/public-network-guard";
 import { localOneTrustRejectCookie, runLocalOneTrustRejectReturn } from "@certscore/scan-core/local-onetrust-reject-return";
-import { claimLocalLaterReturn, isSelectedLocalLaterReturn } from "./local-full-site-later-return";
+import { runLocalKlaroIndividualSelection } from "@certscore/scan-core/local-klaro-individual-selection";
+import { claimLocalIndividualSelection, claimLocalLaterReturn, isSelectedLocalLaterReturn } from "./local-full-site-later-return";
 import { claimProductionLaterReturn, loadProductionErgoVeritasGrant } from "./ergoveritas-production-journeys";
 import { createOpenAiScreenshotSafetyClassifier } from "./screenshot-safety";
 
@@ -487,6 +488,12 @@ export async function runHomepageCrossPageRejectLane(
     const policy = parseCrawlRobots(Buffer.concat(chunks).toString("utf8"), getCrawlerProductToken());
     return !policy.crawlDelaySeconds && robotsAllows(auditedUrl, policy) && robotsAllows(rejectUrl, policy);
   }, signal, execution);
+}
+
+export async function runHomepageIndividualSelection(scanId: string, url: string, signal: AbortSignal) {
+  if (!isLocalKlaroFixtureHomepage(url) || scanId !== process.env.CERTSCORE_LOCAL_INDIVIDUAL_SELECTION_SCAN_ID ||
+      signal.aborted || !await claimLocalIndividualSelection(scanId)) return;
+  return runLocalKlaroIndividualSelection(url, signal);
 }
 
 export async function runPageWithPrivacy(grant: Grant, outDir: string, signal: AbortSignal, local: boolean, captureDeadline = Infinity) {

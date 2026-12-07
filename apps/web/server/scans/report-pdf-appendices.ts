@@ -262,7 +262,7 @@ export function appendixEvidenceLines(report: CanonicalReportExport, layout: Lay
     ]), [180, 242, 90]));
   }
 
-  a.push(...pdfChoicePathEvidence(report, layout), ...pdfWithdrawalEvidence(report, layout),
+  a.push(...pdfChoicePathEvidence(report, layout), ...pdfIndividualSelection(report, layout), ...pdfWithdrawalEvidence(report, layout),
     ...pdfLaterReturnEvidence(report.siteAssessment?.laterWithdrawalReturns, layout, true),
     ...pdfCrossPageRejectEvidence(report, layout), ...pdfLaterReturnEvidence(report.siteAssessment?.laterRejectReturns, layout, false));
 
@@ -346,6 +346,23 @@ export function pdfWithdrawalEvidence(report: CanonicalReportExport, layout: Lay
     ...pdfEvidenceTable("withdrawal-pages", ["Audited page", "Choice and observation", "Requests after Accept", "Requests after confirmed withdrawal"], rows, [192, 150, 78, 92]),
     ...pdfEvidenceTable("withdrawal-accept-requests", ["Page", "Initial Accept request", "HTTP status", "First seen after Accept click", "Count"], acceptRequests, [75, 218, 62, 88, 69]),
     ...pdfEvidenceTable("withdrawal-requests", ["Page", "Phase", "Service and resource", "HTTP status", "Time from withdrawal start"], requests, [72, 104, 192, 63, 81]),
+  ];
+}
+
+function pdfIndividualSelection(report: CanonicalReportExport, layout: Layout): PdfLine[] {
+  const selection = report.siteAssessment?.individualSelection;
+  if (!selection) return [];
+  const heading = layout.heading("Individual selection");
+  if (selection.status === "unavailable") return [heading, ...layout.text("Starting page. Individual selection could not be verified.")];
+  const { analyticsRequestCount, unexpectedAdvertisingRequestCount } = selection;
+  return [
+    heading,
+    ...layout.text("Starting page. Verified saved choice. Analytics on, Advertising off."),
+    ...layout.text(`${analyticsRequestCount} successful analytics ${analyticsRequestCount === 1 ? "request" : "requests"} and ${unexpectedAdvertisingRequestCount} unexpected advertising ${unexpectedAdvertisingRequestCount === 1 ? "request" : "requests"} in ${formatReportSeconds(selection.observationMs)}.`),
+    ...pdfEvidenceTable("individual-selection-requests", ["Resource", "Purpose", "HTTP status", "After verification"],
+      selection.requests.map(request => [
+        request.resource, label(request.purpose), String(request.httpStatus), `${request.afterVerificationMs} ms`,
+      ]), [240, 100, 70, 102]),
   ];
 }
 

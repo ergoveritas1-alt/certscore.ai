@@ -1,4 +1,4 @@
-import { loadFullSiteRejectAssessment } from "./full-site-reject-evidence";
+import { loadFullSiteConsentEvidence } from "./full-site-consent-evidence";
 import { summarizeSiteIntegrityLinks } from "../../lib/scans/site-integrity-report";
 import { projectSiteExecutiveRuntimeCards } from "../../lib/scans/executive-runtime-cards";
 import { buildNetworkInventoryOverview } from "../../lib/scans/network-inventory-overview";
@@ -664,14 +664,14 @@ async function buildFullSiteReport(
 export type FullSiteReportResponse = Omit<NonNullable<Awaited<ReturnType<typeof buildFullSiteReport>>>,
   "additionalPageNoticeCoverage"> & Pick<FullSiteReportOverview, "additionalPageNoticeCoverage">;
 
-export async function loadFullSiteExport(scanId: string, record: Parameters<typeof loadFullSiteRejectAssessment>[0]) {
+export async function loadFullSiteExport(scanId: string, record: Parameters<typeof loadFullSiteConsentEvidence>[0]) {
   const report = await loadFullSiteReport(scanId, new URLSearchParams({ kind: "all" }), true);
   if (!report) return undefined;
-  const crossPageReject = await loadFullSiteRejectAssessment(record, report.pageChoices);
+  const consentEvidence = await loadFullSiteConsentEvidence(record, report.pageChoices);
   return {
     scope: report.score?.choiceCoverage ? "Full homepage audit plus resource inventory, GPC, Accept and Reject on eligible additional pages" : "Full homepage audit plus additional-page resource inventories",
     scoreScope: "Full-site score",
-    ...(crossPageReject ? { crossPageReject } : {}),
+    ...consentEvidence,
     score: report.score,
     ...(report.additionalPageNoticeCoverage ? { additionalPageNoticeCoverage: report.additionalPageNoticeCoverage } : {}),
     condition: report.score?.choiceCoverage ? "Fresh baseline and independent choice visits." : "Fresh visit, no consent action.",

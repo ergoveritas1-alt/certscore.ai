@@ -134,6 +134,7 @@ export function ConsentTrackingSummary({ tiles: initialTiles, requestDetails, cr
       </div>)}
     </div>
     : null;
+  const countClass = "shrink-0 text-2xl font-semibold leading-7 tracking-tight text-slate-950 tabular-nums";
   const overviewDescription = crawl ? "Counts cover the retained resources and measured visits in this report scope. NA means a verified count is unavailable." : tileDescription;
 
   return <section aria-labelledby={`${id}-title`} data-consent-tracking-summary className="rounded-xl border border-slate-200 bg-white"
@@ -183,8 +184,8 @@ export function ConsentTrackingSummary({ tiles: initialTiles, requestDetails, cr
             </span>)}
           </span> : <span className="mt-1 flex min-h-7 items-baseline gap-1.5">
             {partialBaseline ? <span className="text-sm font-medium leading-7 text-slate-700">Partial inventory</span>
-              : count === null ? <abbr title="No verified count" className="text-base font-medium leading-7 text-slate-600 no-underline">NA</abbr> : (
-              <span className="shrink-0 text-2xl font-semibold leading-7 tracking-tight text-slate-950 tabular-nums" title={format(count)}>
+              : count === null ? <abbr title="No verified count" className={`no-underline ${tile.id === "opt-out" ? countClass : "text-base font-medium leading-7 text-slate-600"}`}>NA</abbr> : (
+              <span className={countClass} title={format(count)}>
                 {count >= 100000 ? <>
                   <span className="xl:hidden" aria-hidden="true">{compact.format(count)}</span>
                   <span className="sr-only xl:not-sr-only">{format(count)}</span>

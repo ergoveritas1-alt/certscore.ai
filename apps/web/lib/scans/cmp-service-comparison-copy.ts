@@ -8,8 +8,8 @@ export const cmpServiceSourceLabel: Record<Declaration["source"], string> = {
   cmp_api_inventory: "Loaded CMP configuration",
   labelled_control: "Labelled control",
   cmp_named_disclosure: "CMP disclosure",
-  cmp_visible_inventory: "Visible CMP provider field",
-  cmp_loaded_inventory: "Loaded CMP provider field",
+  cmp_visible_inventory: "Visible CMP disclosure",
+  cmp_loaded_inventory: "Loaded CMP disclosure",
 };
 
 function declarationText(entry: Declaration) {

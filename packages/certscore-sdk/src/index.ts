@@ -52,6 +52,7 @@ export type {
   PostRefusalObservation,
   PostureScores,
   SiteAssessment,
+  IndividualSelectionAssessment,
   LaterRejectReturnPage,
   CrossPageRejectAssessment,
   WithdrawalAssessment,

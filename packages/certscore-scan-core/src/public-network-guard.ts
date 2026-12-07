@@ -88,7 +88,7 @@ export function isScopedLocalOneTrustRejectReturn(url: string, scanId?: string, 
     isLocalOneTrustRejectReturnPage(url) && new URL(url).origin === localOneTrustFixtureOrigin(env);
 }
 
-const fixtureAssets = ["journey.js", "klaro-0.7.21.js", "analytics.json"];
+const fixtureAssets = ["journey.js", "klaro-0.7.21.js", "analytics.json", "privacy-policy.html"];
 export const LIVE_KLARO_DIRTY_ASSETS = ["dirty-fixture.js", "dirty-fixture-v2.js", "dirty-replay.json", "withdrawal-fixture-v1.js",
   "dirty-retained-withdrawal-v1.js"] as const;
 const fixtureCrawlerFiles = ["/robots.txt", "/sitemap.xml"];

@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { claimLocalLaterReturn, isSelectedLocalLaterReturn } from "./local-full-site-later-return";
+import { claimLocalIndividualSelection, claimLocalLaterReturn, isSelectedLocalLaterReturn } from "./local-full-site-later-return";
 
 test("each opt-in binds one exact page for its path and scan", () => {
   const scanId = randomUUID();
@@ -34,4 +34,15 @@ test("concurrent page attempts and retries share one slot per path", async t => 
   assert.equal(await claimLocalLaterReturn(scanId, "withdrawal", root), true);
   assert.equal(await claimLocalLaterReturn(scanId, "withdrawal", root), false);
   assert.equal(await claimLocalLaterReturn(randomUUID(), "reject", root), true);
+});
+
+test("Individual selection claims one independent slot per site scan", async t => {
+  const root = await mkdtemp(join(tmpdir(), "certscore-individual-selection-test-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const scanId = randomUUID();
+  const outcomes = await Promise.all(Array.from({ length: 6 }, () => claimLocalIndividualSelection(scanId, root)));
+  assert.equal(outcomes.filter(Boolean).length, 1);
+  assert.equal(await claimLocalIndividualSelection(scanId, root), false);
+  assert.equal(await claimLocalIndividualSelection(randomUUID(), root), true);
+  assert.equal(await claimLocalLaterReturn(scanId, "reject", root), true);
 });

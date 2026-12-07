@@ -171,6 +171,7 @@ export async function projectCrawlPageView(evidence: Record<string, unknown>, vi
     ...(withdrawal ? { withdrawal, withdrawalInventory: projectWithdrawalInventory(withdrawal) } : {}),
     ...(projection.laterRejectReturn ? { laterRejectReturn: projection.laterRejectReturn } : {}),
     ...(projection.laterWithdrawalReturn ? { laterWithdrawalReturn: projection.laterWithdrawalReturn } : {}),
+    ...(choice?.individualSelection ? { individualSelection: choice.individualSelection } : {}),
     formRows: formObservations, formsLimited:forms?.coverage.status !== "complete", afterAcceptLimited:afterAccept.limited,
     ...(fullSiteCrossPageReject ? { fullSiteCrossPageReject: presentRejectJourney(fullSiteCrossPageReject),
       crossPageRejectInventory: projectCrossPageRejectInventory(fullSiteCrossPageReject),

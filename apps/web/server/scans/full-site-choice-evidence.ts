@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import {
   assessChoicePathExecution, canonicalEvidenceBundleSchema, postAcceptReportProjectionSchema, postRefusalReportProjectionSchema, type CanonicalEvidenceBundle,
-  gpcActivityComparisonSchema, gpcResponseAssessmentSchema, postAcceptEvidencePacketSchema,
+  gpcActivityComparisonSchema, gpcResponseAssessmentSchema, localIndividualSelectionSchema, postAcceptEvidencePacketSchema,
   postRefusalEvidencePacketSchema, projectPostAcceptEvidenceForReport,
 } from "@certscore/contracts";
 import { deriveMaterializedConsentControlAssessment } from "./consent-control-assessment-projector";
@@ -23,7 +23,7 @@ const pageSchema = z.object({
   version: z.literal("crawl_page_privacy.v1"), parentScanId: z.string(), pageId: z.string(),
   attemptId: z.string(), region: z.string(), configurationHash: z.string(), requestedUrl: z.string().url(),
   finalUrl: z.string().url(), baseline: z.unknown(), gpc: z.unknown(), accept: z.unknown(), reject: z.unknown(),
-  assessment: z.unknown(), activity: z.unknown(),
+  assessment: z.unknown(), activity: z.unknown(), individualSelection: z.unknown(),
 });
 
 type ChoiceVisit = Pick<CrawlObservation, "parentScanId" | "pageJobId" | "attemptId" | "configurationHash" | "requestedUrl" | "finalUrl">;
@@ -92,8 +92,10 @@ export function projectFullSiteChoiceEvidence(value: unknown, visit: ChoiceVisit
     reject.scanId === visit.attemptId + ":reject_observation" ? projectScoredPostRefusalEvidence({
       packet: reject, packetSha256: digest(page.reject),
     }) : null;
+  const individualSelection = localIndividualSelectionSchema.safeParse(page.individualSelection).data;
   return {
     ...(consentControlAssessment ? { consentControlAssessment } : {}),
+    ...(individualSelection && individualSelection.url === page.finalUrl ? { individualSelection } : {}),
     ...buildGpcResponseRuntimeProjection({
       scanId: visit.attemptId, gpcResponseAssessment: boundGpc,
       gpcActivityComparison: activity?.sourceHashes.baseline === digest(page.baseline) ? activity : undefined

@@ -1,5 +1,8 @@
 const service = "fixture-analytics";
-const storageName = "certscore_klaro_fixture";
+const liveCmpDetails = location.protocol === "https:" &&
+  ["www.ergoveritas.com", "ergoveritas.com"].includes(location.hostname) &&
+  location.pathname === "/.well-known/certscore-canary/cross-page-reject-klaro-v1/cmp-details-v1.html";
+const storageName = liveCmpDetails ? "certscore_klaro_cmp_details" : "certscore_klaro_fixture";
 const useLocalStorage = location.hostname === "127.0.0.1" && document.body.dataset.fixtureLocalStorage === "true";
 
 const cookieExpiryFixture = location.hostname === "127.0.0.1" && document.body.dataset.fixtureCookieExpiry === "true";
@@ -7,6 +10,11 @@ const retainedCookieWithdrawalStorage = location.hostname === "127.0.0.1" && doc
   document.body.dataset.fixtureRetainedCookieWithdrawalStorage === "true";
 const liveStorageReturn = location.protocol === "https:" && document.body.dataset.fixturePage === "dirty" &&
   document.body.dataset.fixtureLiveStorageReturn === "true";
+const advertising = "fixture-advertising";
+const journeyScriptUrl = document.currentScript?.src;
+const selection = location.hostname === "127.0.0.1" && document.body.dataset.fixtureIndividualSelection;
+const cmpDetails = (liveCmpDetails || location.hostname === "127.0.0.1") && document.getElementById("fixture-cmp-details");
+const fixtureCookieAttributes = `Path=${liveCmpDetails ? location.pathname : "/"}; Max-Age=86400; SameSite=Lax${liveCmpDetails ? "; Secure" : ""}`;
 let acceptedInThisDocument = false;
 
 window.klaroConfig = {
@@ -16,6 +24,8 @@ window.klaroConfig = {
   storageMethod: useLocalStorage ? "localStorage" : "cookie",
   storageName,
   ...(cookieExpiryFixture ? { cookieExpiresAfterDays: (document.body.dataset.fixturePage === "clean" ? 12 : 300) / 86_400 } : {}),
+  ...(cmpDetails ? { cookieExpiresAfterDays: 30, privacyPolicy: cmpDetails.dataset.policy,
+    ...(liveCmpDetails ? { cookiePath: location.pathname } : {}) } : {}),
   acceptAll: true,
   hideDeclineAll: false,
   default: false,
@@ -29,10 +39,13 @@ window.klaroConfig = {
         description: "Choose whether to allow simulated analytics on this test site.",
         learnMore: "Cookie settings"
       },
-      purposes: { analytics: "Analytics" }
+      purposes: { analytics: "Analytics", ...(selection ? { advertising: "Advertising" } : {}) }
     }
   },
-  services: [{ name: service, title: "Simulated analytics", purposes: ["analytics"] }],
+  services: [
+    { name: service, title: "Simulated analytics", purposes: ["analytics"] },
+    ...(selection ? [{ name: advertising, title: "Simulated advertising", purposes: ["advertising"] }] : []),
+  ],
   ...(retainedCookieWithdrawalStorage || liveStorageReturn ? { callback: (allowed, configuredService) => {
     if (configuredService.name !== service) return;
     if (allowed) {
@@ -49,6 +62,18 @@ document.addEventListener("DOMContentLoaded", () => {
   const klaroRoot = document.getElementById("klaro");
   const settings = document.getElementById("cookie-settings");
   const readback = document.querySelector("[data-certscore-fixture-decision]");
+  if (cmpDetails) {
+    document.cookie = "ergo_fixture_locale=en; " + fixtureCookieAttributes;
+    document.cookie = "ergo_fixture_probe=synthetic; " + fixtureCookieAttributes;
+    const showDetails = () => {
+      const notice = klaroRoot.querySelector(".cookie-notice");
+      if (notice && !notice.querySelector("[data-fixture-cmp-disclosure]")) {
+        notice.prepend(cmpDetails.content.cloneNode(true));
+      }
+    };
+    new MutationObserver(showDetails).observe(klaroRoot, { childList: true, subtree: true });
+    showDetails();
+  }
   const manager = window.klaro.getManager(window.klaroConfig);
   if (location.hostname === "127.0.0.1" && document.body.dataset.fixtureRejectOverride === "true") {
     manager.updateConsent(service, true);
@@ -109,13 +134,17 @@ document.addEventListener("DOMContentLoaded", () => {
   function sync() {
     const cookie = document.cookie.split(/;\s*/).find(entry => entry.startsWith(storageName + "="));
     const raw = useLocalStorage ? localStorage.getItem(storageName) : cookie?.slice(storageName.length + 1);
-    const savedChoice = raw ? JSON.parse(decodeURIComponent(raw))?.[service] : undefined;
+    const saved = raw ? JSON.parse(decodeURIComponent(raw)) : undefined;
+    const savedChoice = saved?.[service];
     const consent = manager.getConsent(service);
     const decision = typeof savedChoice !== "boolean" ? "undecided"
       : consent === savedChoice ? consent ? "accepted" : "denied" : "unknown";
     if (decision !== previousDecision) {
+      if (cmpDetails && decision === "accepted") {
+        document.cookie = "ergo_fixture_visit=synthetic; " + fixtureCookieAttributes;
+      }
       readback.dataset.certscoreFixtureDecision = decision;
-      if (!useLocalStorage) {
+      if (!useLocalStorage && !liveCmpDetails) {
         if (decision === "denied") localStorage.setItem("certscore_fixture_consent", "rejected");
         else localStorage.removeItem("certscore_fixture_consent");
       }
@@ -144,6 +173,15 @@ document.addEventListener("DOMContentLoaded", () => {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ fixture: true, events: [{ type: "view", id: "synthetic-checkout" }] })
         }).catch(() => {});
+      }
+      if (selection && decision === "accepted" && saved?.[advertising] === false && manager.getConsent(advertising) === false) {
+        const endpoints = ["selection-analytics-pageview.json", "selection-analytics-engagement.json"];
+        if (selection === "observe-advertising") endpoints.push("selection-advertising-impression.json");
+        setTimeout(() => {
+          for (const endpoint of endpoints) {
+            void fetch(new URL(endpoint, journeyScriptUrl), { cache: "no-store", redirect: "error" }).then(response => response.json()).catch(() => {});
+          }
+        }, 400);
       }
       previousDecision = decision;
     }

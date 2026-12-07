@@ -56,7 +56,45 @@ function renderDirtyLive() {
     <nav aria-label="Canary pages">`);
 }
 
-if (process.argv[2] === "--render-dirty-retained-withdrawal-live") {
+const renderCmpDisclosure = (policyPath, storageName) => `<template id="fixture-cmp-details" data-policy="${policyPath}">
+  <section data-fixture-cmp-disclosure aria-label="Cookie disclosures">
+    <a href="${policyPath}">Privacy policy</a>
+    <table style="font-size:.85rem;text-align:left">
+      <caption>Cookie disclosures</caption>
+      <thead><tr><th>Cookie name</th><th>Provider</th><th>Purpose</th><th>Duration</th></tr></thead>
+      <tbody>
+        <tr><td>ergo_fixture_locale</td><td>ErgoVeritas locale</td><td>Remembers the fixture language</td><td>1 day</td></tr>
+        <tr><td>${storageName}</td><td>Klaro</td><td>Stores the selected services</td><td>30 days</td></tr>
+        <tr><td>ergo_fixture_visit</td><td>Simulated analytics</td><td>Records a synthetic visit</td><td>1 day</td></tr>
+      </tbody>
+    </table>
+  </section>
+</template>`;
+const renderCmpPolicy = (serviceDetail) => `<!doctype html><html lang="en"><head><meta charset="utf-8">
+  <meta name="robots" content="noindex,nofollow"><title>ErgoVeritas fixture privacy policy</title></head>
+  <body><main><h1>Privacy policy</h1>
+  <p>This synthetic fixture stores language and diagnostic cookies for one day and saves cookie choices for 30 days.
+  ${serviceDetail}</p></main></body></html>`;
+
+if (process.argv[2] === "--render-cmp-details-live") {
+  const destination = process.argv[3];
+  if (!destination) throw new Error("Provide a static output directory");
+  await mkdir(destination, { recursive: true });
+  const policyPath = base + "cmp-details-policy-v1.html";
+  const html = renderPage("homepage")
+    .replaceAll("ErgoVeritas homepage", "ErgoVeritas CMP Details starter")
+    .replace("Local homepage fixture linking to the five consent test pages.", "Synthetic starting page for the ErgoVeritas consent test.")
+    .replace('<meta name="viewport"', '<meta name="robots" content="noindex,nofollow"><meta name="viewport"')
+    .replace('src="journey.js"', 'src="cmp-details-v1.js"')
+    .replace("</body>", renderCmpDisclosure(policyPath, "certscore_klaro_cmp_details") + "</body>");
+  await Promise.all([
+    writeFile(join(destination, "cmp-details-v1.html"), html, { flag: "wx" }),
+    writeFile(join(destination, "cmp-details-v1.js"), assets["journey.js"][1], { flag: "wx" }),
+    writeFile(join(destination, "cmp-details-policy-v1.html"),
+      renderCmpPolicy("Accept stores a synthetic visit cookie for one day. This fixture does not send data to analytics services."),
+      { flag: "wx" }),
+  ]);
+} else if (process.argv[2] === "--render-dirty-retained-withdrawal-live") {
   const destination = process.argv[3];
   if (!destination) throw new Error("Provide a static output directory");
   await mkdir(destination, { recursive: true });
@@ -94,13 +132,17 @@ if (process.argv[2] === "--render-dirty-retained-withdrawal-live") {
   const resources = Object.entries(assets).map(([name, [, content]]) => [name, content]);
   await Promise.all([...html, ...resources].map(([name, content]) =>
     writeFile(join(destination, name), content, { flag: "wx" })));
-} else serve(Number(process.argv[2] ?? 3417), process.argv.includes("--stress"), process.argv.includes("--dirty-live"), process.argv.includes("--reject-override"), process.argv.includes("--withdrawal"), process.argv.includes("--local-storage"), process.argv.includes("--cookie-expiry"),
+} else await serve(Number(process.argv[2] ?? 3417), process.argv.includes("--stress"), process.argv.includes("--dirty-live"), process.argv.includes("--reject-override"), process.argv.includes("--withdrawal"), process.argv.includes("--local-storage"), process.argv.includes("--cookie-expiry"),
   process.argv.find(arg => arg.startsWith("--cross-origin-collector="))?.split("=")[1],
   process.argv.includes("--iframe-analytics"), process.argv.includes("--worker-analytics"), process.argv.includes("--cross-origin-iframe"),
   process.argv.includes("--mixed-return-analytics"), process.argv.includes("--return-storage-evidence"),
-  process.argv.includes("--retained-cookie-withdrawal-storage"), process.argv.includes("--mixed-nested-iframe"));
+  process.argv.includes("--retained-cookie-withdrawal-storage"), process.argv.includes("--mixed-nested-iframe"), process.argv.includes("--individual-selection"), process.argv.includes("--selection-quiet"));
 
-function serve(port, stress, dirtyLive, rejectOverride, withdrawal, localStorage, cookieExpiry, collectorPort, iframeAnalytics, workerAnalytics, crossOriginIframe, mixedReturnAnalytics, returnStorageEvidence, retainedCookieWithdrawalStorage, nestedIframe) {
+async function serve(port, stress, dirtyLive, rejectOverride, withdrawal, localStorage, cookieExpiry, collectorPort, iframeAnalytics, workerAnalytics, crossOriginIframe, mixedReturnAnalytics, returnStorageEvidence, retainedCookieWithdrawalStorage, nestedIframe, individualSelection, selectionQuiet) {
+const cmpDetails = process.argv.includes("--cmp-details");
+const homepageNavigation = cmpDetails && process.argv.includes("--homepage-mirror")
+  ? await readFile(new URL("../../../../ergoveritas-navigation/homepage.html", import.meta.url), "utf8") : null;
+const policyPath = base + "privacy-policy.html";
 const origin = `http://127.0.0.1:${port}`;
 const frameHost = `localhost:${port}`;
 const frameOrigin = crossOriginIframe || nestedIframe ? `http://${frameHost}` : undefined;
@@ -146,6 +188,7 @@ if (collectorOrigin) {
     }
   }).listen(collectorNumber, "127.0.0.1");
 }
+const includeDirtySignals = dirtyLive || individualSelection;
 const configureStorage = html => localStorage ? html.replace("<body ", '<body data-fixture-local-storage="true" ')
   : cookieExpiry ? html.replace("<body ", '<body data-fixture-cookie-expiry="true" ') : html;
 createServer((request, response) => {
@@ -199,8 +242,16 @@ createServer((request, response) => {
     return send(404, "text/plain", "Unknown fixture");
   }
   if (url.pathname === "/robots.txt") return send(200, "text/plain", "User-agent: *\nAllow: /\n");
-  if ((withdrawal || rejectOverride || localStorage || cookieExpiry || collectorOrigin) && url.pathname === "/") {
-    const html = renderPage("homepage").replace(/\b(src|href)="([^"/]+)"/g, (_, attribute, file) => `${attribute}="${base}${file}"`);
+  if (cmpDetails && url.pathname === policyPath) {
+    return send(200, "text/html; charset=utf-8", renderCmpPolicy("The optional services use simulated analytics and advertising requests."));
+  }
+  if ((withdrawal || rejectOverride || localStorage || cookieExpiry || collectorOrigin || individualSelection || cmpDetails) && url.pathname === "/") {
+    let html = renderPage("homepage").replace(/\b(src|href)="([^"/]+)"/g, (_, attribute, file) => `${attribute}="${base}${file}"`);
+    if (individualSelection) {
+      html = html.replace("<body ", `<body data-fixture-individual-selection="${selectionQuiet ? "quiet" : "observe-advertising"}" `);
+    }
+    if (cmpDetails) html = html.replace("</body>", renderCmpDisclosure(policyPath, "certscore_klaro_fixture") + "</body>");
+    if (homepageNavigation) html = html.replace("</main>", homepageNavigation + "</main>");
     return send(200, "text/html; charset=utf-8", configureStorage(html));
   }
   const worker = /^\/fixture-resources\/(analytics|earlier-analytics|quiet-analytics)-worker\.js$/.exec(url.pathname);
@@ -226,7 +277,11 @@ createServer((request, response) => {
       }`);
   }
   const file = url.pathname.startsWith(base) ? url.pathname.slice(base.length) : "";
-  if (withdrawal && file === "journey.js") {
+  if (individualSelection && ["selection-analytics-pageview.json", "selection-analytics-engagement.json",
+    "selection-advertising-impression.json"].includes(file)) {
+    return send(200, "application/json", JSON.stringify({ fixture: true }));
+  }
+  if ((withdrawal || individualSelection) && file === "journey.js") {
     return send(200, assets[file][0], assets[file][1] + `
       document.addEventListener("DOMContentLoaded", () => {
         if (document.body.dataset.fixturePage !== "dirty") return;
@@ -244,11 +299,16 @@ createServer((request, response) => {
       });
     `);
   }
-  if (dirtyLive && Object.hasOwn(dirtyAssets, file)) return send(200, ...dirtyAssets[file]);
+  if (individualSelection && file === dirtyScript) {
+    const [type, script] = dirtyAssets[file];
+    // This fixture is served over loopback HTTP. Keep Secure on the HTTPS canary.
+    return send(200, type, script.toString().replace("; Secure; SameSite=Lax", "; SameSite=Lax"));
+  }
+  if (includeDirtySignals && Object.hasOwn(dirtyAssets, file)) return send(200, ...dirtyAssets[file]);
   if (Object.hasOwn(assets, file)) return send(200, ...assets[file]);
   const page = file.endsWith(".html") ? file.slice(0, -5) : "";
   if (page === "homepage" || !Object.hasOwn(pages, page)) return send(404, "text/plain", "Unknown fixture");
-  if (dirtyLive && page === "dirty") {
+  if (includeDirtySignals && page === "dirty") {
     const html = renderDirtyLive();
     const values = (request.headers.cookie ?? "").split(/;\s*/).filter(entry => entry.startsWith("certscore_klaro_fixture="));
     let refused = false;

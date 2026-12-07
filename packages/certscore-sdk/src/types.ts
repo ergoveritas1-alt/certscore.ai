@@ -446,7 +446,29 @@ export type LaterRejectReturnPage = {
   reason: "exact_target_unavailable" | "reject_not_verified" | "saved_choice_unavailable" | "return_timeout" | "return_capture_incomplete";
 });
 
+export type IndividualSelectionAssessment = {
+  version: "local_individual_selection.v1";
+  pageId: string;
+  url: string;
+} & ({
+  status: "completed";
+  saved: { analytics: true; advertising: false };
+  observationMs: number;
+  analyticsRequestCount: number;
+  unexpectedAdvertisingRequestCount: number;
+  requests: Array<{
+    resource: string;
+    purpose: "analytics" | "advertising";
+    httpStatus: number;
+    afterVerificationMs: number;
+  }>;
+} | {
+  status: "unavailable";
+  reason: string;
+});
+
 export interface SiteAssessment {
+  individualSelection?: IndividualSelectionAssessment;
   scope: "full_site";
   gdprEprivacyScore: number | null;
   ccpaCpraScore: number | null;

@@ -1,3 +1,4 @@
+import { localIndividualSelectionSchema } from "./individual-selection";
 import {localVendorPostSchema} from "./local-vendor-post";
 import { crossPageRejectEvidenceSchema, fullSiteCrossPageRejectSchema } from "./cross-page-reject";
 export * from "./cross-page-reject";
@@ -3774,6 +3775,7 @@ const canonicalScanFields = {
   postRefusalLaneOutcome: canonicalPostRefusalLaneSchema.optional(),
   crossPageRejectEvidence: canonicalCrossPageRejectEvidenceSchema.optional(),
   fullSiteCrossPageReject: canonicalFullSiteCrossPageRejectSchema.optional(),
+  individualSelection: localIndividualSelectionSchema.optional(),
   gpcResponseAssessment: canonicalBundleGpcResponseAssessmentSchema.optional(),
   gpcActivityComparison: canonicalGpcActivityComparisonSchema.optional(),
   gpcCmpStateComparison: canonicalGpcCmpStateComparisonSchema.optional(),
@@ -4152,3 +4154,5 @@ export * from "./gpc-cmp-pair-coverage";
 export * from "./control-accessibility-assessment";
 
 export * from "./osano-consent-receipt";
+
+export * from "./individual-selection.js";
