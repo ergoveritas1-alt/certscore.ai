@@ -54,8 +54,14 @@ export function crawlPageConsentControls(baseline: CanonicalEvidenceBundle | und
   return states;
 }
 
+type FullSiteChoiceEvidence = ReturnType<typeof buildGpcResponseRuntimeProjection> &
+  ReturnType<typeof buildPostAcceptRuntimeProjection> &
+  ReturnType<typeof buildPostRefusalRuntimeProjection> & {
+    consentControlAssessment?: ReturnType<typeof deriveMaterializedConsentControlAssessment>;
+  };
+
 /** Called only after the attempt's original artifact bytes have been verified. */
-export function projectFullSiteChoiceEvidence(value: unknown, visit: ChoiceVisit, region: string) {
+export function projectFullSiteChoiceEvidence(value: unknown, visit: ChoiceVisit, region: string): FullSiteChoiceEvidence | null {
   const page = pageSchema.safeParse(readFullSiteChoiceEvidence(value)).data;
   if (!page || page.parentScanId !== visit.parentScanId || page.pageId !== visit.pageJobId ||
     page.attemptId !== visit.attemptId || page.region !== region || page.configurationHash !== visit.configurationHash ||
