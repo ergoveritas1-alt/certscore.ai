@@ -19,10 +19,10 @@ async function loadIndividualSelection(record: ReportScan, pages: ScopePages): P
   if (!page) return;
   const capture = await loadFullSiteGraphContext(record.scan.id, page.id);
   if (capture?.status !== "completed" || !capture.evidence || typeof capture.evidence !== "object") return;
-  const { individualSelection } = projectFullSiteChoiceEvidence(
+  const choice = projectFullSiteChoiceEvidence(
     (capture.evidence as Record<string, unknown>).pagePrivacy, capture.observation, capture.region,
-  ) ?? {};
-  if (individualSelection?.url === page.url) return presentIndividualSelection(individualSelection, page.id);
+  );
+  if (choice?.individualSelection?.url === page.url) return presentIndividualSelection(choice.individualSelection, page.id);
 }
 
 function presentIndividualSelection(individualSelection: LocalIndividualSelection, pageId: string): IndividualSelectionAssessment {
