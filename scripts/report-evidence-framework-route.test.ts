@@ -15,7 +15,7 @@ test("actual evidence route preserves framework in pages/downloads and rejects c
     export: "export function buildCanonicalReportExport(){throw Error('Unexpected tracking export');}",
     workpaper: "export function buildTrackingWorkpaper(){throw Error('Unexpected workpaper');} export function renderTrackingWorkpaperCsv(){throw Error('Unexpected CSV');}",
     ticket: "export function issueReportDownloadTicket(){throw Error('Unexpected ticket');} export function verifyReportDownloadTicket(){return null;}",
-    reject: "export async function loadFullSiteRejectAssessment(){throw Error('Unexpected cross-page Reject read');}",
+    consent: "export async function loadFullSiteConsentEvidence(){throw Error('Unexpected full-site consent read');}",
     rejectScoring: "export function startingPageCrossPageRejectCaliforniaVisits(){return [];}",
     later: "export function isLocalLaterReturnReport(){return false;} export async function loadLocalLaterReturnReport(){throw Error('Unexpected local later-return read');}",
     fullsite: "export async function loadFullSiteReport(){throw Error('Unexpected full-site read');} export async function loadFullSiteReportPreview(){throw Error('Unexpected full-site preview read');}",
@@ -27,7 +27,7 @@ test("actual evidence route preserves framework in pages/downloads and rejects c
     details: "export function buildDetailedEvidenceExport(){return {};}",
     model: "import {state} from 'test-state'; export async function buildVerifiedTimelineReportModel(){return state.model;}",
   };
-  const suffixes: Record<string, string> = { "/full-evidence-package": "package", "/detailed-evidence-report": "details", "/report-export": "export", "/tracking-workpaper": "workpaper", "/report-download-ticket": "ticket", "/full-site-report": "fullsite", "/full-site-reject-evidence": "reject", "/cross-page-reject-california": "rejectScoring", "/local-later-return-report": "later", "/report-evidence-access": "access", "/scan-resource": "resource", "/integrations/api-keys": "keys", "/api-v2-read-throttle": "throttle", "/scan-report-projection": "projection", "/verified-timeline-report-model": "model" };
+  const suffixes: Record<string, string> = { "/full-evidence-package": "package", "/detailed-evidence-report": "details", "/report-export": "export", "/tracking-workpaper": "workpaper", "/report-download-ticket": "ticket", "/full-site-report": "fullsite", "/full-site-consent-evidence": "consent", "/cross-page-reject-california": "rejectScoring", "/local-later-return-report": "later", "/report-evidence-access": "access", "/scan-resource": "resource", "/integrations/api-keys": "keys", "/api-v2-read-throttle": "throttle", "/scan-report-projection": "projection", "/verified-timeline-report-model": "model" };
   const output = await build({ tsconfig: process.env.TSX_TSCONFIG_PATH ?? "apps/web/tsconfig.test.json", stdin: { contents: `export {GET} from './apps/web/app/api/v2/scans/[scanId]/report-evidence/route.ts'; export {state} from 'test-state';`, resolveDir: process.cwd() }, bundle: true, write: false, format: "esm", platform: "node", plugins: [{ name: "owned-route", setup(api) {
     api.onResolve({ filter: /.*/ }, args => {
       const key = args.path === "test-state" ? "state" : Object.entries(suffixes).find(([suffix]) => args.path.endsWith(suffix))?.[1];
