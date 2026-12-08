@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; img-src 'self' data: https://ergoveritas.com; base-uri 'none'; form-action 'none'">
+  <title>A Clean | ErgoVeritas synthetic canary</title>
+  <script defer src="journey.js"></script>
+  <script defer src="klaro-0.7.21.js"></script>
+  <style>
+    body { max-width: 48rem; padding: 2rem; margin: auto; font: 1rem/1.6 system-ui, sans-serif; }
+    nav { display: flex; flex-wrap: wrap; gap: 1rem; margin-top: 2rem; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body data-fixture-settings-endpoints="true" data-fixture-page="clean" data-fixture-stress="false">
+  <header><p>ErgoVeritas · Synthetic canary</p></header>
+  <main><p><strong>Read-only canary.</strong> Uses synthetic browser activity. Forms are examples with submissions disabled.</p>
+    <h1>A Clean</h1>
+    <p>Simulated analytics starts before a choice and stops when Klaro reports Reject.</p>
+    <p>These pages use Klaro for cookie preferences and a same-origin endpoint for simulated analytics.</p>
+    <p data-certscore-fixture-decision="unknown" hidden></p>
+    <nav aria-label="Canary pages"><a href="starter.html">Starting page</a>
+      <a href="dirty.html">A Dirty</a>
+      <a href="clean.html">A Clean</a>
+
+    </nav>
+    <p><button type="button" id="cookie-settings" hidden>Cookie settings</button></p>
+      <section aria-labelledby="local-form-title">
+        <h2 id="local-form-title">Synthetic contact form</h2>
+        <p>Sample fields for the audit. This page cannot submit a request.</p>
+        <form name="synthetic-contact-clean" method="post" aria-label="Synthetic contact form, clean control">
+          <p id="local-required-legend">Fields marked * are required.</p>
+          <p><label for="local-email">Email address *</label>
+            <input id="local-email" name="email" type="email" required aria-describedby="local-required-legend"></p>
+          <p><label for="local-note">Demo request (optional)</label>
+            <textarea id="local-note" name="note" maxlength="120" aria-describedby="local-note-help"></textarea>
+            <small id="local-note-help">Briefly describe the pretend request in up to 120 characters. Use only dummy text.</small></p>
+          <fieldset><legend>Optional updates</legend>
+            <label><input type="checkbox" name="product-updates" value="yes"> Product demo emails</label>
+            <label><input type="checkbox" name="event-updates" value="yes"> Synthetic event emails</label>
+          </fieldset>
+          <p>The ErgoVeritas fixture uses these test inputs to demonstrate contact handling.
+            <a href="/.well-known/certscore-canary/cross-page-reject-klaro-audit-v1/local-form-privacy.html">Synthetic contact privacy notice</a></p>
+          <button type="button" disabled>Submission disabled</button>
+        </form>
+      </section><details id="fixture-page-guide">
+          <summary>About this test page</summary>
+          <p>Read this guide to learn how to compare the ErgoVeritas consent test pages.</p>
+        </details><figure><img src="https://ergoveritas.com/.well-known/certscore-canary/cross-page-reject-klaro-audit-v1/availability.svg" width="100" height="24" alt="Available" referrerpolicy="no-referrer"><figcaption>Ergo Status supplies this availability badge. It uses no browser storage.</figcaption></figure></main>
+  <div id="certscore-fixture-consent-banner" data-certscore-fixture-control-inventory="complete" hidden>
+    <div id="klaro"></div>
+  </div>
+<footer aria-label="Site information">
+      <a href="/.well-known/certscore-canary/cross-page-reject-klaro-audit-v1/privacy-policy.html">Site privacy policy</a>
+      </footer></body>
+</html>

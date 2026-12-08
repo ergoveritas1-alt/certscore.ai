@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; img-src 'self' data: https://ergoveritas.com; base-uri 'none'; form-action 'none'">
+  <title>Page B | ErgoVeritas synthetic canary</title>
+  <script defer src="journey.js"></script>
+  <script defer src="klaro-0.7.21.js"></script>
+  <style>
+    body { max-width: 48rem; padding: 2rem; margin: auto; font: 1rem/1.6 system-ui, sans-serif; }
+    nav { display: flex; flex-wrap: wrap; gap: 1rem; margin-top: 2rem; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body data-fixture-shared-reject-roster="true" data-fixture-page="reject" data-fixture-stress="false">
+  <header><p>ErgoVeritas · Synthetic canary</p></header>
+  <main><p><strong>Read-only canary.</strong> Uses synthetic browser activity. Forms are examples with submissions disabled.</p>
+    <h1>Page B</h1>
+    <p>Use the same Klaro Reject control here to test the return visit to page A.</p>
+    <p>These pages use Klaro for cookie preferences and a same-origin endpoint for simulated analytics.</p>
+    <p data-certscore-fixture-decision="unknown" hidden></p>
+    <nav aria-label="Canary pages"><a href="starter.html">Starting page</a>
+      <a href="dirty.html">A Dirty</a>
+      <a href="clean.html">A Clean</a>
+
+    </nav>
+    <p><button type="button" id="cookie-settings" hidden>Cookie settings</button></p>
+  </main>
+  <div id="certscore-fixture-consent-banner" data-certscore-fixture-control-inventory="complete" hidden>
+    <div id="klaro"></div>
+  </div>
+<footer aria-label="Site information">
+      <a href="/.well-known/certscore-canary/cross-page-reject-klaro-audit-v1/privacy-policy.html">Site privacy policy</a>
+      </footer></body>
+</html>

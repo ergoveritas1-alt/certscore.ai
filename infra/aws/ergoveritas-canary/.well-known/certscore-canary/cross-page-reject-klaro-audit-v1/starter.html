@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; img-src 'self' data: https://ergoveritas.com; base-uri 'none'; form-action 'none'">
+  <title>ErgoVeritas homepage | ErgoVeritas synthetic canary</title>
+  <script defer src="/.well-known/certscore-canary/cross-page-reject-klaro-audit-v1/journey.js"></script>
+  <script defer src="/.well-known/certscore-canary/cross-page-reject-klaro-audit-v1/klaro-0.7.21.js"></script>
+  <style>
+    body { max-width: 48rem; padding: 2rem; margin: auto; font: 1rem/1.6 system-ui, sans-serif; }
+    nav { display: flex; flex-wrap: wrap; gap: 1rem; margin-top: 2rem; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body data-fixture-starter-cmp-evidence="true" data-fixture-cmp-cookie-lifetime-months="5" data-fixture-completeness="true" data-fixture-starter-cmp-granularity="true" data-fixture-individual-selection="observe-advertising" data-fixture-page="homepage" data-fixture-stress="false">
+  <header><p>ErgoVeritas · Synthetic canary</p></header>
+  <main><p><strong>Read-only canary.</strong> Uses synthetic browser activity. Forms are examples with submissions disabled.</p>
+    <h1>ErgoVeritas homepage</h1>
+    <p>Starting page for the three-page consent canary.</p>
+    <p>These pages use Klaro for cookie preferences and a same-origin endpoint for simulated analytics.</p>
+    <p data-certscore-fixture-decision="unknown" hidden></p>
+    <nav aria-label="Canary pages">
+      <a href="/.well-known/certscore-canary/cross-page-reject-klaro-audit-v1/dirty.html">A Dirty</a>
+      <a href="/.well-known/certscore-canary/cross-page-reject-klaro-audit-v1/clean.html">A Clean</a>
+
+
+    </nav>
+    <p><button type="button" id="cookie-settings" hidden>Cookie settings</button></p>
+  <details id="fixture-page-guide">
+          <summary>About this test page</summary>
+          <p>Read this guide to learn how to compare the ErgoVeritas consent test pages.</p>
+        </details></main>
+  <div id="certscore-fixture-consent-banner" data-certscore-fixture-control-inventory="complete" hidden>
+    <div id="klaro"></div>
+  </div>
+<template id="fixture-cmp-details" data-policy="/.well-known/certscore-canary/cross-page-reject-klaro-audit-v1/privacy-policy.html">
+  <section data-fixture-cmp-disclosure aria-label="Cookie disclosures">
+    <a href="/.well-known/certscore-canary/cross-page-reject-klaro-audit-v1/privacy-policy.html">Privacy policy</a>
+    <div style="max-height:min(32vh,15rem);overflow:auto">
+    <table style="font-size:.85rem;text-align:left">
+      <caption>Cookie disclosures</caption>
+      <thead><tr><th>Cookie name</th><th>Provider</th><th>Purpose</th><th>Duration</th></tr></thead>
+      <tbody>
+        <tr><td>ergo_fixture_locale</td><td>ErgoVeritas locale</td><td>Remembers the fixture language</td><td>1 day</td></tr>
+        <tr><td>certscore_klaro_fixture</td><td>Klaro</td><td>Stores the selected services</td><td>5 months</td></tr>
+        <tr><td>ergo_fixture_visit</td><td>Simulated analytics</td><td>Records a synthetic visit</td><td>1 day</td></tr>
+        <tr><td>ergo_fixture_probe</td><td>ErgoVeritas diagnostics</td><td>Checks that the local fixture loaded</td><td>1 day</td></tr>
+      </tbody>
+    </table>
+    <table>
+      <caption>Service disclosures</caption>
+      <thead><tr><th>Service</th><th>Provider</th><th>Purpose</th><th>Storage period</th><th>Synthetic endpoint</th></tr></thead>
+      <tbody>
+        <tr><td>Pageview analytics</td><td>ErgoVeritas</td><td>Counts synthetic page visits</td><td>1 day for the visit cookie</td><td>analytics.json, selection-analytics-pageview.json</td></tr>
+        <tr><td>Performance analytics</td><td>ErgoVeritas</td><td>Measures synthetic page engagement</td><td>No browser storage (request only)</td><td>selection-analytics-engagement.json</td></tr>
+        <tr><td>Simulated advertising</td><td>ErgoVeritas</td><td>Counts synthetic ad impressions</td><td>No browser storage (request only)</td><td>selection-advertising-impression.json</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+</template><footer aria-label="Site information">
+      <a href="/.well-known/certscore-canary/cross-page-reject-klaro-audit-v1/privacy-policy.html">Site privacy policy</a> · <a href="https://www.linkedin.com/" rel="noreferrer">LinkedIn</a>
+      </footer></body>
+</html>
