@@ -72,3 +72,30 @@ test("a registration anchor binds the exact value, storage type, and fresh write
   assert.equal(matchingStateWriteTime(writes, "consent", "denied", 15, "cookie"), undefined);
   assert.equal(matchingStateWriteTime(writes, "consent", "granted", 10, "cookie"), 12);
 });
+
+test("Klaro confirmation requires a fresh write for the exact configured cookie scope and value", async () => {
+  const documentUrl = "https://example.test/shop/product";
+  const cookieName = "shop_preferences";
+  const cookiePath = "/shop/";
+  const timeOrigin = 10;
+  const configuration = {cookieName, cookiePath, timeOrigin, services: [{name: "optional", required: false}]};
+  const value = encodeURIComponent(JSON.stringify({optional: true}));
+  const write: ActionStateWrite = {
+    name: cookieName, documentUrl, storageType: "cookie", value, observedAtEpochMs: 21, sequence: 2,
+  };
+  const cookie = {name: cookieName, value, domain: "example.test", path: cookiePath, httpOnly: false};
+  const read = (cookieAssignment: string | undefined, currentTimeOrigin = timeOrigin) => verifiedCanonicalStateWrite({
+    actionAt: 20,
+    context: {cookies: async () => [cookie]} as unknown as BrowserContext,
+    scope: {url: () => documentUrl, evaluate: async (source: unknown) => typeof source === "string"
+      ? {...configuration, timeOrigin: currentTimeOrigin} : [{...write, cookieAssignment}]} as unknown as Page,
+    klaroBaseline: {...configuration, documentUrl},
+  });
+
+  const assignment = `${cookieName}=${value}; Path=${cookiePath}; Secure`;
+  assert.equal((await read(assignment))?.decision, "granted");
+  assert.equal(await read(undefined), undefined);
+  assert.equal(await read(assignment.replace(cookiePath, "/")), undefined);
+  assert.equal(await read(assignment.replace(value, "%7B%22optional%22%3Afalse%7D")), undefined);
+  assert.equal(await read(assignment, timeOrigin + 1), undefined);
+});

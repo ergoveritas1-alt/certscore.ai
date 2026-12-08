@@ -1,16 +1,17 @@
-import type { Locator, Page } from "playwright";
+import type { Frame, Locator, Page } from "playwright";
 import { randomUUID } from "node:crypto";
 import { armKlaroLocalRejectSave } from "./klaro-local-reject-state.js";
 
 export type KlaroConfiguration = { services: { name: string; required: boolean }[]; timeOrigin: number };
-export type KlaroBaseline = KlaroConfiguration & {
+type KlaroCookieConfiguration = KlaroConfiguration & { cookieName?: string; cookiePath?: string };
+export type KlaroBaseline = KlaroCookieConfiguration & {
   documentUrl: string;
   priorValue?: string;
   localStorage?: { nonce: string; key: string };
 };
 
 /** Read only the supported cookie configuration and its complete service list. */
-export function readKlaroConfiguration(): KlaroConfiguration | undefined {
+export function readKlaroConfiguration(allowScopedCookie = false): KlaroCookieConfiguration | undefined {
   const own = (value: unknown, key: string | number): unknown => {
     if (!value || typeof value !== "object") return undefined;
     const field = Object.getOwnPropertyDescriptor(value, key);
@@ -18,11 +19,20 @@ export function readKlaroConfiguration(): KlaroConfiguration | undefined {
   };
   const config = own(window, "klaroConfig");
   const storageMethod = own(config, "storageMethod");
+  const storageName = own(config, "storageName");
+  const configuredCookieName = own(config, "cookieName");
+  const configuredPath = own(config, "cookiePath");
   if (window.top !== window || !own(window, "klaro") ||
       (storageMethod !== undefined && storageMethod !== "cookie") ||
-      [own(config, "storageName"), own(config, "cookieName")].some(name => name !== undefined && name !== "klaro") ||
-      own(config, "cookieDomain") !== undefined || own(config, "cookiePath") !== undefined ||
-      own(config, "apps") !== undefined) return undefined;
+      own(config, "cookieDomain") !== undefined || own(config, "apps") !== undefined) return undefined;
+  const cookieName = storageName === undefined ? "klaro" : storageName;
+  if (typeof cookieName !== "string" || !/^[a-zA-Z0-9_-]{1,64}$/.test(cookieName) ||
+      (configuredCookieName !== undefined && configuredCookieName !== cookieName)) return undefined;
+  const cookiePath = configuredPath === undefined ? "/" : configuredPath;
+  if (typeof cookiePath !== "string" || cookiePath.length > 256 || !/^\/[a-zA-Z0-9._~/\-]*$/.test(cookiePath)) return undefined;
+  if (!allowScopedCookie && (cookieName !== "klaro" || configuredPath !== undefined)) return undefined;
+  if (cookiePath !== "/" && location.pathname !== cookiePath &&
+      !location.pathname.startsWith(cookiePath.endsWith("/") ? cookiePath : cookiePath + "/")) return undefined;
 
   const services = own(config, "services");
   if (!Array.isArray(services) || !services.length || services.length > 16) return undefined;
@@ -36,13 +46,19 @@ export function readKlaroConfiguration(): KlaroConfiguration | undefined {
     rows.push({ name, required: required === true });
   }
   if (new Set(rows.map(row => row.name)).size !== rows.length || rows.every(row => row.required)) return undefined;
-  return { services: rows, timeOrigin: performance.timeOrigin };
+  return {
+    services: rows, timeOrigin: performance.timeOrigin,
+    ...(cookieName !== "klaro" && { cookieName }),
+    ...(cookiePath !== "/" && { cookiePath }),
+  };
 }
 
-export function captureKlaroConfiguration(page: Page): Promise<KlaroConfiguration | undefined> {
+export function captureKlaroConfiguration(page: Page | Frame): Promise<KlaroConfiguration | undefined>;
+export function captureKlaroConfiguration(page: Page | Frame, allowScopedCookie: true): Promise<KlaroCookieConfiguration | undefined>;
+export function captureKlaroConfiguration(page: Page | Frame, allowScopedCookie = false): Promise<KlaroCookieConfiguration | undefined> {
   // tsx may emit a name-preservation helper inside the serialized reader.
   // Keep the helper lexical to this read instead of modifying the page.
-  return page.evaluate(`(() => { const __name = value => value; return (${readKlaroConfiguration.toString()})(); })()`);
+  return page.evaluate(`(() => { const __name = value => value; return (${readKlaroConfiguration.toString()})(${allowScopedCookie}); })()`);
 }
 
 export async function captureKlaroBaseline(control: Locator, action: "accept" | "reject"): Promise<KlaroBaseline | undefined> {
@@ -50,11 +66,16 @@ export async function captureKlaroBaseline(control: Locator, action: "accept" | 
     const selector = intent === "reject" ? ".cn-decline" : ".cm-btn-success";
     if (!element.isConnected || !element.matches("button" + selector) ||
         !element.closest(".klaro #klaro-cookie-notice .cn-buttons") || window.top !== window) return undefined;
-    const cookies = document.cookie.split(/;\s*/).filter(entry => entry.startsWith("klaro="));
-    if (cookies.length > 1) return undefined;
     const config = Object.getOwnPropertyDescriptor(window, "klaroConfig")?.value;
     const localCandidate = intent === "reject" && (!config || Object.getOwnPropertyDescriptor(config, "storageMethod")?.value === "localStorage");
-    return { documentUrl: location.href, timeOrigin: performance.timeOrigin, priorValue: cookies[0]?.slice(6), localCandidate };
+    const storageName = localCandidate || !config ? undefined : Object.getOwnPropertyDescriptor(config, "storageName")?.value;
+    const cookieName = storageName === undefined ? "klaro" : storageName;
+    if (typeof cookieName !== "string" || !/^[a-zA-Z0-9_-]{1,64}$/.test(cookieName)) return undefined;
+    const prefix = cookieName + "=";
+    const cookies = document.cookie.split(/;\s*/).filter(entry => entry.startsWith(prefix));
+    if (cookies.length > 1) return undefined;
+    return { documentUrl: location.href, timeOrigin: performance.timeOrigin,
+      priorValue: cookies[0]?.slice(prefix.length), localCandidate, cookieName };
   }, action, { timeout: 60 }).catch(() => undefined);
   if (!bound) return undefined;
   if (bound.localCandidate) {
@@ -62,8 +83,10 @@ export async function captureKlaroBaseline(control: Locator, action: "accept" | 
     return local?.timeOrigin === bound.timeOrigin && local.documentUrl === bound.documentUrl ? local : undefined;
   }
   // Playwright serializes this self-contained reader into the same document.
-  const configuration = await captureKlaroConfiguration(control.page()).catch(() => undefined);
-  return configuration && configuration.timeOrigin === bound.timeOrigin ? { ...configuration, ...bound } : undefined;
+  const configuration = await captureKlaroConfiguration(control.page(), true).catch(() => undefined);
+  if (!configuration || configuration.timeOrigin !== bound.timeOrigin ||
+      (configuration.cookieName ?? "klaro") !== bound.cookieName) return undefined;
+  return { ...configuration, documentUrl: bound.documentUrl, priorValue: bound.priorValue };
 }
 
 export function decodeKlaroServiceDecision(value: string, configuration: Pick<KlaroConfiguration, "services">) {
