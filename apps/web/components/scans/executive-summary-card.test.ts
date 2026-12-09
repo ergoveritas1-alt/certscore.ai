@@ -124,7 +124,7 @@ test("compact Reject-path card renders canonical outcome, bounded evidence, and 
   assert.match(html, /Activity observed after Reject/);
   assert.match(html, /Example Analytics/);
   assert.match(html, /120ms after Reject/);
-  assert.match(html, /8s maximum/);
+  assert.match(html, /8 s maximum/);
   assert.match(html, /CMP registry resolver/);
   assert.doesNotMatch(html, /score effect|included in score|deduct/i);
   assert.match(html, /data-reject-path-state="issue_observed"/);
@@ -1170,8 +1170,8 @@ test("ExecutiveSummaryCard hides review lenses when viewer access disallows them
   assert.match(html, /Ad vendor/);
   assert.match(html, /Analytics/);
   assert.match(html, /Session replay/);
-  assert.match(html, /first observed at 1.2s/);
-  assert.match(html, /End @ 12s/);
+  assert.match(html, /first observed at 1\.2 s/);
+  assert.match(html, /End @ 12 s/);
   assert.doesNotMatch(html, /Captured/);
   assert.doesNotMatch(html, /Runtime/);
   assert.doesNotMatch(html, /Review lenses/);
@@ -2909,7 +2909,7 @@ test("ExecutiveSummaryCard renders structured pre-consent JSON evidence", () => 
   assert.match(html, /GDPR \/ ePrivacy/);
   assert.match(html, /View applicability notes/);
   assert.match(html, /regulatory review context for the scanned report finding/);
-  assert.match(html, /Google Tag Manager and HubSpot appeared before recorded consent; first classified signal at 1500ms after page load\. Tracking before a clear user choice can undermine consent expectations\./);
+  assert.match(html, /Google Tag Manager and HubSpot appeared before recorded consent; first classified signal at 1\.5 s after page load\. Tracking before a clear user choice can undermine consent expectations\./);
   assert.match(html, /Confirm whether these services are intentionally allowed before consent or should be gated by consent controls\./);
   assert.match(html, /Learn more/);
   assert.doesNotMatch(html, /Evidence basis/);

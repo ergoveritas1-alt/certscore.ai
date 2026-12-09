@@ -1,13 +1,18 @@
 import { setTimeout as delay } from "node:timers/promises";
 import type { BrowserContext, Frame, Page, Request, Response } from "playwright";
-import { isKlaroLoopbackCanaryPage } from "@certscore/contracts";
-import { requireWithinActionBoundary } from "./action-operation-boundary.js";
-import { isScopedLiveKlaroChoiceVisit, isScopedProductionKlaroReturn, type ProductionKlaroReturnScope, localKlaroFixtureOrigin } from "./public-network-guard.js";
+import { individualSelectionResources, isKlaroLoopbackCanaryPage, KLARO_LOOPBACK_CANARY_PATH, localDirtyCookieNames,
+  localDirtyCookieServiceIds, type PostAcceptWithdrawal } from "@certscore/contracts";
+import { readWithinActionBoundary, requireWithinActionBoundary } from "./action-operation-boundary.js";
+import { isLocalKlaroFixtureHomepage, isScopedLiveKlaroChoiceVisit, localKlaroFixtureOrigin } from "./public-network-guard.js";
+import localVendorReplay from "./local-klaro-vendor-replay.json";
 
 const observationMs = 8_000;
 const readinessMs = 8_000;
 const lateActivityMs = 1_000;
 const maxExtensionMs = 2_000;
+// The opt-in dirty fixture restores Analytics five seconds after Save.
+const dirtyReversalCheckpointMs = 5_250;
+const dirtyReversalReadBudgetMs = 100;
 const maxRequests = 24;
 const fixtureSequenceHeader = "x-certscore-fixture-withdrawal-sequence";
 const endpoints = new Set(["analytics.json", "replay.json", "dirty-replay.json"]);
@@ -21,6 +26,11 @@ type FixtureWindow = Window & {
 };
 
 type SavedState = Awaited<ReturnType<BrowserContext["storageState"]>>;
+type AnalyticsSettingsEntry = { documentUrl: string; endpointUrl: string; serviceId: "fixture-analytics"; label: string; description: string };
+type DirtySettingsInventory = {
+  documentUrl: string;
+  entries: { serviceId: string; label: string; description: string }[];
+};
 
 export function unavailableLocalKlaroWithdrawal(url: string, reason: string) {
   return {
@@ -31,44 +41,52 @@ export function unavailableLocalKlaroWithdrawal(url: string, reason: string) {
 }
 
 export async function observeLocalKlaroWithdrawal(page: Page, url: string, signal?: AbortSignal,
-  onSavedState?: (state: SavedState) => void, liveCanaryScanId?: string, production?: ProductionKlaroReturnScope) {
-  if (!isScopedLiveKlaroChoiceVisit(url, liveCanaryScanId) &&
-      !(production?.path === "withdrawal" && isScopedProductionKlaroReturn(url, production)) &&
-      (!isKlaroLoopbackCanaryPage(url) || new URL(url).origin !== localKlaroFixtureOrigin())) {
+  onSavedState?: (state: SavedState) => void, liveCanaryScanId?: string, onStarterReady?: () => void) {
+  const fixtureOrigin = localKlaroFixtureOrigin();
+  const starterFixture = onStarterReady !== undefined && url.startsWith("https:") && isLocalKlaroFixtureHomepage(url);
+  if (!starterFixture && !isScopedLiveKlaroChoiceVisit(url, liveCanaryScanId) &&
+      (!isKlaroLoopbackCanaryPage(url) || new URL(url).origin !== fixtureOrigin)) {
     throw new Error("Withdrawal requires an admitted exact Klaro fixture");
   }
+  const dirtyFixture = fixtureOrigin !== undefined && url === fixtureOrigin + KLARO_LOOPBACK_CANARY_PATH + "dirty.html";
   const startedAtMs = Date.now();
   const actionDeadline = startedAtMs + readinessMs;
   const navigation = new AbortController();
   const captureSignal = signal ? AbortSignal.any([signal, navigation.signal]) : navigation.signal;
   const actions = page.locator("#klaro");
-  const read = () => page.evaluate(() => {
+  const resourceUrls = new Map((starterFixture ? Object.keys(individualSelectionResources) : [...endpoints]).map(resource =>
+    [new URL(starterFixture ? KLARO_LOOPBACK_CANARY_PATH + resource : resource, url).href, resource]));
+  const replayEndpoint = dirtyFixture && fixtureOrigin.startsWith("https:") ? localVendorReplay["fullstory-after-withdrawal"] : undefined;
+  if (replayEndpoint) resourceUrls.set(replayEndpoint, replayEndpoint);
+  const read = () => page.evaluate(starter => {
     type KlaroFixture = FixtureWindow & {
       klaro: { getManager(config: unknown): { getConsent(service: string): unknown } };
       klaroConfig: { storageName?: string };
     };
     const fixture = window as unknown as KlaroFixture;
-    const service = "fixture-analytics";
+    const services = starter ? ["fixture-analytics", "fixture-performance"] : ["fixture-analytics"];
     const cookieName = "certscore_klaro_fixture";
     const cookies = document.cookie.split(/;\s*/).filter(entry => entry.startsWith(cookieName + "="));
     const cookie = cookies.length === 1 ? cookies[0] : undefined;
-    const saved: unknown = cookie ? JSON.parse(decodeURIComponent(cookie.slice(cookieName.length + 1)))?.[service] : null;
-    const manager: unknown = fixture.klaroConfig?.storageName === cookieName
-      ? fixture.klaro?.getManager(fixture.klaroConfig)?.getConsent(service) : null;
+    const saved = cookie ? JSON.parse(decodeURIComponent(cookie.slice(cookieName.length + 1))) : null;
+    const manager = fixture.klaroConfig?.storageName === cookieName ? fixture.klaro?.getManager(fixture.klaroConfig) : null;
+    const combinedChoice = (choices: unknown[]) => choices.every(choice => choice === true) ? true
+      : choices.every(choice => choice === false) ? false : null;
     return {
       url: location.href, documentOrigin: performance.timeOrigin, atMs: performance.timeOrigin + performance.now(),
+      dirtyWithdrawalFailure: document.body?.dataset.fixtureDirtyWithdrawalFailure === "true",
       saveAtMs: fixture.__certscoreFixtureWithdrawalSaveAt,
       starts: fixture.__certscoreFixtureWithdrawalStarts ?? [],
       analyticsStorageOperations: fixture.__certscoreReadPostAcceptWrites?.().filter(write =>
         write.storageType === "local_storage" && write.name === "optional-analytics")
         .map(write => ({ atMs: write.observedAtEpochMs, operation: write.deletion ? "remove" : "set" })),
-      cookie: typeof saved === "boolean" ? saved : null,
-      manager: typeof manager === "boolean" ? manager : null,
+      cookie: combinedChoice(services.map(service => saved?.[service])),
+      manager: combinedChoice(services.map(service => manager?.getConsent(service))),
       analyticsKeyPresent: localStorage.getItem("optional-analytics") !== null,
     };
-  });
+  }, starterFixture);
   type Snapshot = Awaited<ReturnType<typeof read>>;
-  type RequestRow = { resource: string; method: string; observedAtMs: number; responseAtMs?: number; httpStatus?: number; finishedAtMs?: number };
+  type RequestRow = { resource: string; method: string; observedAtMs: number; responseAtMs?: number; httpStatus?: number; finishedAtMs?: number; replayed?: boolean };
   const requests = new Map<Request, RequestRow>();
   let truncated = false;
   const onNavigation = (frame: Frame) => {
@@ -77,8 +95,8 @@ export async function observeLocalKlaroWithdrawal(page: Page, url: string, signa
   const onRequest = (request: Request) => {
     try {
       if (request.frame() !== page.mainFrame() || page.url() !== url) return;
-      const resource = new URL(request.url()).pathname.split("/").at(-1);
-      if (!resource || !endpoints.has(resource) || request.url() !== new URL(resource, url).href) return;
+      const resource = resourceUrls.get(request.url());
+      if (!resource || request.redirectedFrom()) return;
       if (requests.size >= maxRequests) {
         truncated = true;
         return;
@@ -91,6 +109,9 @@ export async function observeLocalKlaroWithdrawal(page: Page, url: string, signa
     if (row) {
       row.httpStatus = response.status();
       row.responseAtMs = Date.now();
+      if (row.resource === replayEndpoint) {
+        row.replayed = response.status() === 204 && response.headers()["x-certscore-fixture"] === "synthetic-vendor-replay";
+      }
     }
   };
   const onDone = (request: Request) => {
@@ -105,6 +126,7 @@ export async function observeLocalKlaroWithdrawal(page: Page, url: string, signa
 
   let before: Snapshot | undefined, confirmed: Snapshot | undefined, end: Snapshot | undefined;
   let latest: Snapshot | undefined, saveAtMs: number | undefined, endedAtMs: number | undefined;
+  let settingsInspection: { analyticsSettingsEntry: AnalyticsSettingsEntry; dirtySettingsInventory?: DirtySettingsInventory } | undefined;
   let extensionReason: "late_activity" | "awaiting_response" | undefined;
   let status: "completed" | "incomplete" | "unavailable" = "unavailable";
   let reason: string | undefined = "accept_readback_missing";
@@ -114,6 +136,7 @@ export async function observeLocalKlaroWithdrawal(page: Page, url: string, signa
     before = await action(read);
     if (before.url === url && before.cookie === true && before.manager === true) {
       reason = "preferences_unavailable";
+      onStarterReady?.();
       await action(() => page.locator("#cookie-settings").and(page.getByRole("button", { name: "Cookie settings", exact: true }))
         .click({ timeout: timeout() }));
       const analytics = actions.getByRole("checkbox", { name: "Analytics", exact: true });
@@ -122,17 +145,20 @@ export async function observeLocalKlaroWithdrawal(page: Page, url: string, signa
       if (await action(() => analytics.isChecked({ timeout: timeout() }))) throw new Error("Analytics choice did not change");
 
       reason = "withdrawal_unverified";
-      const save = actions.getByRole("button", { name: "Save", exact: true });
-      await action(() => save.evaluate((button, { allowed, max, sequenceHeader }) => {
+      const save = actions.getByRole("button", { name: starterFixture ? "Save choices" : "Save", exact: true });
+      settingsInspection = await action(() => save.evaluate((button, { allowed, starter, max, sequenceHeader, replay, readSettingsEndpoint, dirtyCookieBindings }) => {
         const fixture = window as FixtureWindow;
         const starts: FixtureStart[] = [];
         fixture.__certscoreFixtureWithdrawalStarts = starts;
         const originalFetch = window.fetch;
         window.fetch = function (input, init) {
-          if (typeof input === "string" && allowed.includes(input) && starts.length < max &&
+          const resource = allowed.find(([href, name]) => starter
+            ? href === (input instanceof URL ? input.href : input) : input === name)?.[1];
+          if (resource && starts.length < max &&
               fixture.__certscoreFixtureWithdrawalSaveAt !== undefined) {
-            starts.push({ resource: input, method: init?.method ?? "GET", atMs: performance.timeOrigin + performance.now(),
+            starts.push({ resource, method: init?.method ?? "GET", atMs: performance.timeOrigin + performance.now(),
               decision: document.querySelector<HTMLElement>("[data-certscore-fixture-decision]")?.dataset.certscoreFixtureDecision });
+            if (resource === replay) return originalFetch.call(this, input, init);
             // Only the controlled same-origin fixture fetch carries this correlation ID.
             const headers = new Headers(init?.headers);
             headers.set(sequenceHeader, String(starts.length));
@@ -146,7 +172,39 @@ export async function observeLocalKlaroWithdrawal(page: Page, url: string, signa
           window.removeEventListener("click", onSave, true);
         };
         window.addEventListener("click", onSave, true);
-      }, { allowed: [...endpoints], max: maxRequests, sequenceHeader: fixtureSequenceHeader }, { timeout: timeout() }));
+        if (!readSettingsEndpoint || document.body.dataset.fixtureSettingsEndpoints !== "true") return;
+        const settings = button.closest(".cookie-modal");
+        const id = "service-item-fixture-analytics";
+        const control = settings?.querySelector<HTMLInputElement>(`input[type="checkbox"]#${id}`);
+        const title = settings?.querySelector(`label[for="${id}"] #${id}-title`);
+        const description = settings?.querySelector(`#${id}-description .cm-list-description`)?.textContent?.trim();
+        if (!control || control.disabled || title?.textContent?.trim() !== "Simulated analytics" ||
+            control.getAttribute("aria-describedby") !== `${id}-description` || description !== "Request endpoint analytics.json") return;
+        const documentUrl = location.href;
+        const analyticsSettingsEntry = { documentUrl, endpointUrl: new URL("analytics.json", documentUrl).href,
+          serviceId: "fixture-analytics" as const, label: "Simulated analytics", description };
+        if (!settings || !dirtyCookieBindings.length) return { analyticsSettingsEntry };
+        const { klaroConfig } = window as Window & { klaroConfig?: { services?: { name: string }[] } };
+        const expected = new Map([[analyticsSettingsEntry.serviceId as string, description], ...dirtyCookieBindings]);
+        const configured = klaroConfig?.services;
+        const inputs = settings.querySelectorAll<HTMLInputElement>('input[type="checkbox"][id^="service-item-"]');
+        if (!Array.isArray(configured) || configured.length !== expected.size || inputs.length !== expected.size ||
+            new Set(configured.map(service => service.name)).size !== expected.size ||
+            !configured.every(service => expected.has(service.name))) return { analyticsSettingsEntry };
+        const entries = [...inputs].flatMap(input => {
+          const serviceId = input.id.slice("service-item-".length);
+          if (!expected.has(serviceId) || input.disabled || input.getAttribute("aria-describedby") !== `${input.id}-description`) return [];
+          const label = settings.querySelector(`label[for="${input.id}"] #${input.id}-title`)?.textContent?.trim();
+          const detail = settings.querySelector(`#${input.id}-description .cm-list-description`)?.textContent?.trim();
+          return label && detail && detail === expected.get(serviceId) ? [{ serviceId, label, description: detail }] : [];
+        });
+        if (entries.length !== expected.size || new Set(entries.map(entry => entry.serviceId)).size !== expected.size) return { analyticsSettingsEntry };
+        return { analyticsSettingsEntry, dirtySettingsInventory: { documentUrl, entries } };
+      }, { allowed: [...resourceUrls], starter: starterFixture, max: maxRequests, sequenceHeader: fixtureSequenceHeader, replay: replayEndpoint,
+        readSettingsEndpoint: fixtureOrigin?.startsWith("https:") === true,
+        dirtyCookieBindings: dirtyFixture ? localDirtyCookieServiceIds.map((id, index) =>
+          [id, `Cookie control ${localDirtyCookieNames[index]}`] as const) : [],
+      }, { timeout: timeout() }));
       await action(() => save.click({ timeout: timeout() }));
       status = "incomplete";
       while (Date.now() < actionDeadline && !captureSignal.aborted) {
@@ -168,32 +226,45 @@ export async function observeLocalKlaroWithdrawal(page: Page, url: string, signa
       reason = "observation_interrupted";
       const confirmationTime = confirmed.atMs;
       const baseEnd = confirmationTime + observationMs;
-      await delay(Math.max(0, Math.ceil(baseEnd - Date.now())), undefined, { signal: captureSignal });
-      endedAtMs = baseEnd;
-      const baseSnapshot = await requireWithinActionBoundary(read, baseEnd + 250, captureSignal);
-      if (baseSnapshot.analyticsStorageOperations?.some(write => write.atMs >= baseEnd - lateActivityMs && write.atMs <= baseEnd)) {
-        extensionReason = "late_activity";
-      }
-      for (const [request, row] of requests) {
-        const timestamp = request.timing().startTime;
-        const initiation = timestamp > 0 ? timestamp : row.observedAtMs;
-        if (truncated || initiation < confirmationTime || initiation > baseEnd) continue;
-        const response = row.responseAtMs ?? Infinity;
-        if (initiation >= baseEnd - lateActivityMs || response >= baseEnd - lateActivityMs && response <= baseEnd) {
-          extensionReason = "late_activity";
-          break;
+      if (dirtyFixture && confirmed.dirtyWithdrawalFailure) {
+        const checkpoint = confirmationTime + dirtyReversalCheckpointMs;
+        await delay(Math.max(0, Math.ceil(checkpoint - Date.now())), undefined, { signal: captureSignal });
+        const snapshot = await readWithinActionBoundary<Snapshot | undefined>(read, undefined,
+          checkpoint + dirtyReversalReadBudgetMs, captureSignal).catch(() => undefined);
+        if (snapshot?.url === url && snapshot.documentOrigin === confirmed.documentOrigin &&
+            snapshot.saveAtMs === confirmed.saveAtMs && snapshot.cookie === true && snapshot.manager === true) {
+          end = snapshot;
+          endedAtMs = snapshot.atMs;
         }
-        if (response > baseEnd && (row.finishedAtMs ?? Infinity) > baseEnd) extensionReason ??= "awaiting_response";
       }
-      const cutoff = baseEnd + (extensionReason ? maxExtensionMs : 0);
-      if (extensionReason) {
-        await delay(Math.max(0, Math.ceil(cutoff - Date.now())), undefined, { signal: captureSignal });
-        endedAtMs = cutoff;
-        end = await requireWithinActionBoundary(read, cutoff + 250, captureSignal);
-      } else end = baseSnapshot;
+      if (!end) {
+        await delay(Math.max(0, Math.ceil(baseEnd - Date.now())), undefined, { signal: captureSignal });
+        endedAtMs = baseEnd;
+        const baseSnapshot = await requireWithinActionBoundary(read, baseEnd + 250, captureSignal);
+        if (baseSnapshot.analyticsStorageOperations?.some(write => write.atMs >= baseEnd - lateActivityMs && write.atMs <= baseEnd)) {
+          extensionReason = "late_activity";
+        }
+        for (const [request, row] of requests) {
+          const timestamp = request.timing().startTime;
+          const initiation = timestamp > 0 ? timestamp : row.observedAtMs;
+          if (truncated || initiation < confirmationTime || initiation > baseEnd) continue;
+          const response = row.responseAtMs ?? Infinity;
+          if (initiation >= baseEnd - lateActivityMs || response >= baseEnd - lateActivityMs && response <= baseEnd) {
+            extensionReason = "late_activity";
+            break;
+          }
+          if (response > baseEnd && (row.finishedAtMs ?? Infinity) > baseEnd) extensionReason ??= "awaiting_response";
+        }
+        if (extensionReason && !starterFixture) {
+          const cutoff = baseEnd + maxExtensionMs;
+          await delay(Math.max(0, Math.ceil(cutoff - Date.now())), undefined, { signal: captureSignal });
+          endedAtMs = cutoff;
+          end = await requireWithinActionBoundary(read, cutoff + 250, captureSignal);
+        } else end = baseSnapshot;
+      }
       if (end.url !== url || end.documentOrigin !== before?.documentOrigin) reason = "document_changed";
       else if (end.manager !== false || end.cookie !== false) reason = "withdrawal_changed";
-      else if (truncated) reason = "capture_truncated";
+      else if (truncated || (starterFixture && extensionReason)) reason = "capture_truncated";
       else {
         status = "completed";
         reason = undefined;
@@ -217,10 +288,15 @@ export async function observeLocalKlaroWithdrawal(page: Page, url: string, signa
 
   const stoppedAt = Date.now();
   const starts = end?.starts ?? latest?.starts ?? [];
+  const replayStarts = replayEndpoint ? starts.filter(entry => entry.resource === replayEndpoint) : [];
+  const replayRequests = replayEndpoint ? [...requests.values()].filter(row => row.resource === replayEndpoint) : [];
   const retained = [...requests].flatMap(([request, row]) => {
     const start = request.timing().startTime;
     const browserStart = start > 0 ? start : row.observedAtMs;
-    const candidate = starts[Number(request.headers()[fixtureSequenceHeader]) - 1];
+    // The exact synthetic cross-origin request has no correlation header.
+    const replay = row.resource === replayEndpoint;
+    if (replay && (!row.replayed || replayStarts.length !== 1 || replayRequests.length !== 1)) return [];
+    const candidate = replay ? replayStarts[0] : starts[Number(request.headers()[fixtureSequenceHeader]) - 1];
     const instrumented = candidate?.resource === row.resource && candidate.method === row.method ? candidate : undefined;
     const initiation = instrumented?.atMs ?? browserStart;
     if (saveAtMs === undefined || initiation < saveAtMs || initiation > (endedAtMs ?? stoppedAt)) return [];
@@ -236,9 +312,13 @@ export async function observeLocalKlaroWithdrawal(page: Page, url: string, signa
   return {
     version: "local_klaro_withdrawal.v1" as const, status, reason, url, startedAtMs, saveAtMs,
     confirmedAtMs: confirmed?.atMs, endedAtMs: endedAtMs ?? stoppedAt,
-    extended: extensionReason !== undefined, extensionReason, captureScope: "same_origin_fixture_fetches_and_analytics_storage" as const,
+    extended: !starterFixture && extensionReason !== undefined, extensionReason,
+    captureScope: retained.some(row => row.resource === replayEndpoint)
+      ? "fixture_fetches_with_replayed_fullstory_and_analytics_storage" as const
+      : "same_origin_fixture_fetches_and_analytics_storage" as const,
     observedMs: confirmed && Math.max(0, (endedAtMs ?? stoppedAt) - confirmed.atMs),
     before: before && { cookie: before.cookie, manager: before.manager, analyticsKeyPresent: before.analyticsKeyPresent },
+    ...(confirmed && settingsInspection?.analyticsSettingsEntry.documentUrl === url && settingsInspection),
     readback: confirmed && { cookie: confirmed.cookie, manager: confirmed.manager },
     end: end && { cookie: end.cookie, manager: end.manager, analyticsKeyPresent: end.analyticsKeyPresent },
     storageOperations: (end ?? latest)?.analyticsStorageOperations?.filter(write =>
@@ -249,3 +329,36 @@ export async function observeLocalKlaroWithdrawal(page: Page, url: string, signa
 
 export type LocalKlaroWithdrawal = Awaited<ReturnType<typeof observeLocalKlaroWithdrawal>> |
   ReturnType<typeof unavailableLocalKlaroWithdrawal>;
+
+export async function observeStarterKlaroWithdrawal(page: Page, url: string, signal: AbortSignal,
+  onReady: () => void): Promise<PostAcceptWithdrawal> {
+  const result = await observeLocalKlaroWithdrawal(page, url, signal, undefined, undefined, onReady);
+  const time = (value?: number) => value === undefined ? undefined : Math.floor(value);
+  const reason: PostAcceptWithdrawal["reason"] = result.status === "completed" ? undefined
+    : result.extensionReason ? "capture_truncated"
+    : result.reason === "observation_interrupted" ? "lane_deadline"
+    : result.reason === "preferences_unavailable" || result.reason === "withdrawal_unverified" ||
+        result.reason === "withdrawal_changed" || result.reason === "document_changed" ||
+        result.reason === "capture_truncated" || result.reason === "lane_deadline"
+      ? result.reason : "accept_readback_missing";
+  const readback = result.before?.cookie === true && result.before.manager === true &&
+    result.readback?.cookie === false && result.readback.manager === false;
+  const terminal = result.end && { cookie: result.end.cookie, manager: result.end.manager };
+  const requests = result.requests.flatMap(request => {
+    if (request.phase !== "confirmed_withdrawal" || request.startedAtMs === undefined ||
+        !Object.hasOwn(individualSelectionResources, request.resource)) return [];
+    return [{ resource: new URL(KLARO_LOOPBACK_CANARY_PATH + request.resource, url).href,
+      purpose: individualSelectionResources[request.resource as keyof typeof individualSelectionResources],
+      method: request.method, startedAtMs: Math.floor(request.startedAtMs),
+      httpStatus: request.httpStatus, awaitingResponseAtEnd: request.awaitingResponseAtEnd }];
+  });
+  return { version: "certscore.post_accept_withdrawal.v1", cmp: "klaro", status: result.status, reason,
+    startedAtMs: time(result.startedAtMs), savedAtMs: time(result.saveAtMs), confirmedAtMs: time(result.confirmedAtMs),
+    endedAtMs: time(result.endedAtMs), windowMs: result.observedMs === 8_000 ? 8_000 : undefined,
+    terminalDecision: terminal?.cookie === false && terminal.manager === false ? "denied"
+      : terminal?.cookie === true && terminal.manager === true ? "granted" : undefined,
+    fixtureAnalyticsReadback: readback ? { accepted: { cookie: true, manager: true },
+      saved: { cookie: false, manager: false }, terminal } : undefined,
+    requests,
+  };
+}

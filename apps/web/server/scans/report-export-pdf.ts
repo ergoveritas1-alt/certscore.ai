@@ -1,9 +1,7 @@
-import { siteRejectActivityLabel, siteRejectChoiceLabel, siteRejectClickLabel, siteRejectCoverageSummary } from "@certscore/api-contracts";
 import { describeRuntimeCookieDuration } from "../../lib/scans/runtime-cookie-evidence";
-import { FORM_REQUIREMENT_LABELS, formFieldRequirement, formNoticeAssociation, formNoticePlacement, formRequirementDetails, formRequiredInstruction, formUploadDetails } from "../../lib/scans/form-review-details";
+import { formNoticePlacement, formRequiredIndicator, formRequiredInstruction, formUploadDetails } from "../../lib/scans/form-review-details";
 import { formatReportSeconds, formatScanDurationSeconds, formatRetainedReportTiming } from "../../lib/scans/report-time";
 import { reportBrandDisplayName } from "../../lib/scans/report-brand-display-name";
-import { formDestinationCopy } from "../../lib/scans/form-destination-copy";
 import {documentGpcDetails,readDocumentGpc} from './report-document-choice-details';
 import { describeGpcCmpStateComparison, describeGpcGuidance, readBoundGpcCmpStateComparison } from "@certscore/contracts";
 import { reportExecutiveSummary } from "./report-executive-summary";
@@ -13,8 +11,8 @@ import { pdfNarrativeFindings, scopeCanonicalReportPdf } from "./report-pdf-evid
 import { reportSectionInFocus } from "../../lib/scans/report-framework-scope";
 import { reportStatusLabel } from "../../lib/scans/report-status-presentation";
 import { assertPublicReportPdfContent, publicReportPdfBaseUrl } from "./report-pdf-public-safety";
-import { pdfTestedUrl, pdfScanOrigination, pdfPublicWords, pdfConfidenceLabel, pdfReviewGroups, pdfOtherReviewGroups, pdfReportCounts, pdfInventoryRows, pdfRelatedCookieServices, reportFormInventory } from "./report-pdf-reader";
-import { reportFormPhaseLabel } from "../../lib/scans/collection-surface-table-row";
+import { pdfTestedUrl, pdfRegionLabel, pdfPublicWords, pdfConfidenceLabel, pdfReviewGroups, pdfOtherReviewGroups, pdfReportCounts, pdfInventoryRows, pdfRelatedCookieServices, reportFormInventory } from "./report-pdf-reader";
+import { reportFormPhaseLabel } from "../../lib/scans/report-form-inventory";
 import { reportFormScopeNote } from "./report-form-inventory";
 import { pdfConsentVisualFocus, type PdfVisualFocus } from "./report-pdf-visual";
 import { createHash } from "node:crypto";
@@ -28,7 +26,7 @@ import { normalizeReportHeaderTheme, REPORT_HEADER_PALETTES, type ReportHeaderTh
 import { fitPdfText, pdfTextWidth, wrapPdfText } from "./report-pdf-fonts";
 import { gpcReaderSummary } from "../../lib/scans/gpc-reader-summary";
 import {hasNoQualifiedGpcActivity} from "../../lib/scans/gpc-response-projection";
-import { policyDateSummary, sanitizeEvidenceRequestUrl } from "@certscore/contracts";
+import { policyDateSummary } from "@certscore/contracts";
 import { describeGpcObservedFacts } from "../../lib/scans/gpc-observed-facts";
 import { accessibilitySelectorHint, describeGpcActivityComparison,californiaCoverageFamilyLabel } from "@certscore/contracts";
 import { projectConsentControlReport, consentControlReportLabels } from "../../lib/scans/consent-control-report";
@@ -235,8 +233,6 @@ function formatConfidence(value: unknown) {
   return pdfConfidenceLabel(value);
 }
 
-export type PdfTableCellLink = { column: number; href: string; offset: number };
-
 export type PdfLine = {
   text: string;
   size?: number;
@@ -266,7 +262,6 @@ export type PdfLine = {
   tableId?: string;
   cells?: string[][];
   sourceCells?: string[];
-  cellLink?: PdfTableCellLink & { firstLine: number; endLine: number };
   tableRowContinuation?: boolean;
   columnWidths?: number[];
   chart?: { title: string; bars: Array<{ label: string; value: number }> };
@@ -416,16 +411,10 @@ function reportLines(report: CanonicalReportExport, image: PdfImage | null, appU
       ...wrappedLines(f.score?.choiceCoverage ? f.scope : `${f.scope}. Additional pages: Not assessed for consent, CMP, policy, GDPR transparency or transport.`),
       ...(f.score?.choiceCoverage ? pdfEvidenceTable("site-choice-coverage", ["Consent and tracking across the crawl", "Pages"], [
         ["Verified Accept click", String(f.score.choiceCoverage.verifiedAcceptClicks)],
-        ...(!f.score.rejectCoverage ? [["Verified Reject click", String(f.score.choiceCoverage.verifiedRejectClicks)]] : []),
+        ["Verified Reject click", String(f.score.choiceCoverage.verifiedRejectClicks)],
         ["GPC delivered", String(f.score.choiceCoverage.gpcDelivered)],
         ["Visible GPC acknowledgment", String(f.score.choiceCoverage.visibleGpcAcknowledgments)],
       ]) : []),
-      ...(f.score?.rejectCoverage ? [
-        ...wrappedLines(siteRejectCoverageSummary(f.score.rejectCoverage)),
-        ...pdfEvidenceTable("site-reject-observations", ["Page", "Reject click", "Saved choice", "Post-click activity"],
-          f.score.rejectCoverage.pages.map(page => [page.url, siteRejectClickLabel(page.clickCompleted),
-            siteRejectChoiceLabel(page), siteRejectActivityLabel(page.activity)]), [212, 80, 102, 118]),
-      ] : []),
       ...(report.reviewFocus === "gdpr_eprivacy" ? wrappedLines(`${f.scoreScope} (overall, GDPR/ePrivacy-weighted): ${f.score?.value ?? "Unavailable"}/100. ${f.score?.scope ?? "Scored evidence unavailable."}`) : []),
       ...(pageScores ? pdfEvidenceTable("site-page-scores", ["Report scope", posture === "ca" ? "California score" : "GDPR/ePrivacy score"], [
         ["Full site", formattedScore(posture === "ca" ? report.siteAssessment?.ccpaCpraScore : report.siteAssessment?.gdprEprivacyScore)],
@@ -614,7 +603,7 @@ function reportLines(report: CanonicalReportExport, image: PdfImage | null, appU
   formInventory.rows.forEach((row, formIndex) => {
     const form = row.form;
     lines.push({
-      text: `Form ${formIndex + 1}${form.title ? ` · ${form.title}` : ""} - ${reportFormPhaseLabel(row, Boolean(report.fullSite))}`,
+      text: `${formIndex + 1}. ${form.title ?? titleCase(form.surfaceType)} - ${reportFormPhaseLabel(row, Boolean(report.fullSite))}`,
       size: 11,
       bold: true,
       gapAfter: 1,
@@ -623,15 +612,12 @@ function reportLines(report: CanonicalReportExport, image: PdfImage | null, appU
       kind: "itemHeading",
     });
     lines.push(...wrappedLines(
-      `Page: ${form.pageUrl} | Structure: ${titleCase(form.structure)} | Surface type: ${titleCase(form.surfaceType)}${row.destinationEvidence ? "" : ` | Method: ${titleCase(form.method)}`}`,
+      `Page: ${form.pageUrl} | Structure: ${titleCase(form.structure)} | Surface type: ${titleCase(form.surfaceType)} | Method: ${titleCase(form.method)}`,
       { indent: 10, size: 9 },
     ));
     if (row.captureLimited) lines.push(...wrappedLines("Bounded form capture; missing forms and fields remain unknown.", { size: 9 }));
-    if (row.destinationEvidence) {
-      for (const line of formDestinationCopy(row.destinationEvidence)) lines.push(...wrappedLines(line, { indent: 10, size: 9 }));
-    }
     lines.push(...wrappedLines(
-      `${row.destinationEvidence ? "" : `Action: ${titleCase(form.actionRelationship)}${form.actionHostname ? ` (${form.actionHostname})` : ""} | `}Fields retained: ${form.retainedFieldCount} of ${form.candidateFieldCount} | Truncated: ${yesNo(form.fieldsTruncated)} | Confidence: ${formatConfidence(form.confidence)} | Basis: ${titleCase(form.directVsInferred)}`,
+      `Action: ${titleCase(form.actionRelationship)}${form.actionHostname ? ` (${form.actionHostname})` : ""} | Fields retained: ${form.retainedFieldCount} of ${form.candidateFieldCount} | Truncated: ${yesNo(form.fieldsTruncated)} | Confidence: ${formatConfidence(form.confidence)} | Basis: ${titleCase(form.directVsInferred)}`,
       { indent: 10, size: 9, gapAfter: 2 },
     ));
     lines.push(...wrappedLines(`Form snapshot: ${row.snapshot.status}. Image bytes are separate from this document.`, {indent:10,size:9}));
@@ -645,28 +631,15 @@ function reportLines(report: CanonicalReportExport, image: PdfImage | null, appU
     const instruction = formRequiredInstruction(form);
     if (instruction) lines.push(...wrappedLines(instruction, { indent: 10, size: 9 }));
     for (const excerpt of form.privacyDisclosure?.excerpts ?? []) {
-      lines.push(...wrappedLines(`Privacy disclosure: ${excerpt.text} ${formNoticeAssociation(excerpt)}. ${formNoticePlacement(excerpt)}`, { indent: 10, size: 9 }));
-      for (const link of excerpt.links) {
-        const url = sanitizeEvidenceRequestUrl(link.url, { query: "omit" });
-        if (url) lines.push(...wrappedLines(`Captured privacy link: ${url}`, { indent: 10, size: 9 }));
-      }
-    }
-    if (row.noticeDisclosure) {
-      lines.push(...wrappedLines(`${row.noticeDisclosure.label}. ${row.noticeDisclosure.reason}`, { indent: 10, size: 9 }));
-      for (const { passage, artifactId, sourceUrl } of row.noticeDisclosure.sources) {
-        if (passage.activityTopic !== "purpose") continue;
-        lines.push(...wrappedLines(`Purpose in the verified governing notice: ${passage.text}`, { indent: 10, size: 9 }));
-        lines.push(...wrappedLines(`${sourceUrl} · ${artifactId} · UTF-16 offsets ${passage.start}–${passage.end} (end exclusive)`, { indent: 10, size: 8 }));
-      }
+      lines.push(...wrappedLines(`Privacy disclosure: ${excerpt.text} ${formNoticePlacement(excerpt)}`, { indent: 10, size: 9 }));
     }
     form.fields.forEach((field, fieldIndex) => {
       const state = field.disabled ? "disabled" : field.readOnly ? "read-only" : "available";
-      const requirement = row.fieldRequirements?.[field.fieldRef] ?? formFieldRequirement(field, form.requiredLegend);
-      const indicator = formRequirementDetails(requirement);
+      const indicator = formRequiredIndicator(field);
       const details = [...(indicator ? [indicator] : []), ...formUploadDetails(field)];
       const flowGroup = details.length ? `form-${formIndex}-field-${fieldIndex}` : undefined;
       lines.push(...wrappedLines(
-        `Field ${fieldIndex + 1}: ${field.label ?? "Label not retained"}; element ${titleCase(field.elementType)}; input type ${titleCase(field.inputType)}; category ${titleCase(field.semanticCategory)}; requirement ${FORM_REQUIREMENT_LABELS[requirement.status]};${field.checkedState ? ` selection ${field.checkedState};` : ""} state ${state}; disabled ${yesNo(field.disabled)}; read-only ${yesNo(field.readOnly)}; autocomplete ${field.autocompleteToken ?? "not retained"}; confidence ${formatConfidence(field.confidence)}; basis ${titleCase(field.directVsInferred)}.`,
+        `Field ${fieldIndex + 1}: ${field.label ?? "Label not retained"}; element ${titleCase(field.elementType)}; input type ${titleCase(field.inputType)}; category ${titleCase(field.semanticCategory)}; required ${yesNo(field.required)};${field.checkedState ? ` selection ${field.checkedState};` : ""} state ${state}; disabled ${yesNo(field.disabled)}; read-only ${yesNo(field.readOnly)}; autocomplete ${field.autocompleteToken ?? "not retained"}; confidence ${formatConfidence(field.confidence)}; basis ${titleCase(field.directVsInferred)}.`,
         { indent: 18, size: 8, gapAfter: 1, flowGroup },
       ));
       for (const detail of details) {
@@ -798,21 +771,8 @@ function reportLines(report: CanonicalReportExport, image: PdfImage | null, appU
     ...wrappedLines(`Scan ID: ${report.scan.id}`, { size: 8 }),
     ...wrappedLines(workpaper ? "Open technical workpaper (JSON)" : "Download the technical workpaper (JSON) alongside this PDF from the scan report.", { size: 9, href: workpaper, gapAfter: 6 }),
   ];
-  const allLines = [...frontmatter, ...appendixLines, ...methodology].map(line => {
-    const link = line.cellLink;
-    const cells = line.cells?.map((cell, column) => cell.map((text, index) =>
-      link && column === link.column && index >= link.firstLine && index < link.endLine ? text : pdfPublicWords(text)));
-    const sourceCells = line.sourceCells?.map(pdfPublicWords);
-    const linkedCell = link && line.sourceCells?.[link.column];
-    if (link && linkedCell !== undefined && sourceCells) {
-      const before = pdfPublicWords(linkedCell.slice(0, link.offset));
-      const after = pdfPublicWords(linkedCell.slice(link.offset + link.href.length));
-      sourceCells[link.column] = before + link.href + after;
-      return { ...line, text: pdfPublicWords(line.text), cells, sourceCells, cellLink: { ...link, offset: before.length } };
-    }
-    return { ...line, text: pdfPublicWords(line.text), cells, sourceCells };
-  });
-  assertPublicReportPdfContent(allLines.flatMap(line => [line.text, line.href ?? "", line.cellLink?.href ?? "", ...(line.cells?.flat() ?? []), ...(line.sourceCells ?? [])]));
+  const allLines = [...frontmatter, ...appendixLines, ...methodology].map(line => ({ ...line, text: pdfPublicWords(line.text), cells: line.cells?.map(cell => cell.map(pdfPublicWords)), sourceCells: line.sourceCells?.map(pdfPublicWords) }));
+  assertPublicReportPdfContent(allLines.flatMap(line => [line.text, line.href ?? "", ...(line.cells?.flat() ?? []), ...(line.sourceCells ?? [])]));
   if (!wrapText) return allLines;
   return allLines.flatMap((line, paragraphIndex) => {
     // Tables have a five-point bottom border offset. Give following prose a
@@ -1088,7 +1048,7 @@ function executivePage(report: CanonicalReportExport, hasLogo: boolean, headerTh
   text("of 100", cx - 13, cy - 18, 8, false, palette.muted, 40);
   text("SCORE", 408, 775, 8, true, palette.muted, 85);
   lines(model.rating, 408, 757, 85, 10, 2, true, palette.foreground);
-  lines(pdfScanOrigination(report), 408, 722, 154, 8.5, 2, false, palette.muted);
+  lines(`Scan origination: ${pdfRegionLabel(report.scan.scanFrom)}`, 408, 722, 154, 8.5, 2, false, palette.muted);
   commands.push(`0.13 0.16 0.20 RG 1 w 50 716 m 562 716 l S`);
   const metricTop = 701, metricHeight = 64, tileWidth = 122, tileGap = 8;
   model.metrics.forEach((metric, index) => {
@@ -1149,7 +1109,7 @@ function executivePage(report: CanonicalReportExport, hasLogo: boolean, headerTh
   return { commands, links };
 }
 
-function evidenceGraphicCommands(line: PdfLine, y: number, addLink: (href: string, bounds: number[]) => void) {
+function evidenceGraphicCommands(line: PdfLine, y: number) {
   const commands: string[] = [];
   const ink = "0.059 0.114 0.216";
   const muted = "0.278 0.333 0.412";
@@ -1161,19 +1121,7 @@ function evidenceGraphicCommands(line: PdfLine, y: number, addLink: (href: strin
     commands.push(`0.82 0.87 0.91 RG 0.5 w 50 ${y - height + 5} 512 ${height} re S`);
     let x = 50;
     line.cells.forEach((cell, index) => {
-      cell.forEach((value, row) => {
-        const baseline = y - 8 - row * 11;
-        const link = line.cellLink;
-        if (link && index === link.column && row >= link.firstLine && row < link.endLine) {
-          const left = x + 8;
-          const right = left + pdfTextWidth(ascii(value), 8);
-          text(value, left, baseline, 8, false, "0.04 0.35 0.62");
-          commands.push(`0.04 0.35 0.62 RG 0.5 w ${left} ${baseline - 1} m ${right} ${baseline - 1} l S`);
-          addLink(new URL(link.href).href, [left, baseline - 2, right, baseline + 8]);
-        } else {
-          text(value, x + 8, baseline, 8, line.kind === "tableHeader");
-        }
-      });
+      cell.forEach((value, row) => text(value, x + 8, y - 8 - row * 11, 8, line.kind === "tableHeader"));
       x += line.columnWidths?.[index] ?? 512 / line.cells!.length;
       if (index < line.cells!.length - 1) commands.push(`0.82 0.87 0.91 RG ${x} ${y + 5} m ${x} ${y - height + 5} l S`);
     });
@@ -1319,14 +1267,11 @@ function renderReportPdf(
     if (executive) commands.push(...executive.commands);
     const annotations: number[] = (executive?.links ?? []).map(link =>
       add(`<< /Type /Annot /Subtype /Link /Rect [${link.rect.join(" ")}] /Border [0 0 0] /Dest (${link.topic}) >>`));
-    const addUriLink = (href: string, bounds: number[]) => {
-      annotations.push(add(`<< /Type /Annot /Subtype /Link /Rect [${bounds.join(" ")}] /Border [0 0 0] /A << /S /URI /URI (${pdfString(href)}) >> >>`));
-    };
     for (const line of pageLines) {
       y -= line.gapBefore ?? 0;
       if (line.destination) destinations.set(line.destination, { pageIndex, y });
       if (line.internalDestination) annotations.push(add(`<< /Type /Annot /Subtype /Link /Rect [50 ${y - 3} 562 ${y + 10}] /Border [0 0 0] /Dest (${line.internalDestination}) >>`));
-      if (line.href && /^https?:\/\//i.test(line.href)) addUriLink(ascii(line.href), [50, y - 3, 562, y + 10]);
+      if (line.href && /^https?:\/\//i.test(line.href)) annotations.push(add(`<< /Type /Annot /Subtype /Link /Rect [50 ${y - 3} 562 ${y + 10}] /Border [0 0 0] /A << /S /URI /URI (${pdfString(ascii(line.href))}) >> >>`));
       if (line.kind === "chapterNavigation") {
         ["Overview", "Plan", "Evidence", "Workpaper"].forEach((label, index) => {
           const x = 50 + index * 128;
@@ -1359,7 +1304,7 @@ function renderReportPdf(
         continue;
       }
       if (line.cells || line.chart || line.overview) {
-        commands.push(...evidenceGraphicCommands(line, y, addUriLink));
+        commands.push(...evidenceGraphicCommands(line, y));
         y -= line.reservedHeight ?? 0;
         continue;
       }

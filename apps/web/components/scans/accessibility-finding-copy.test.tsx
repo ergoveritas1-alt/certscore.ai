@@ -42,11 +42,13 @@ test("editorial rendering preserves original rule payloads and separate review s
   const html = renderToStaticMarkup(<AccessibilityEvidence audit={audit} observation={observation} />);
   const decode = (s: string) => s.replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
   const payloads = [...html.matchAll(/<pre[^>]*>([\s\S]*?)<\/pre>/g)].map(match => decode(match[1]!)).filter(value => value.startsWith('{')).map(value => JSON.parse(value).accessibilityRule);
-  assert.deepEqual(payloads, [...observation.violations, ...observation.reviewItems]);
+  const byRule = (rules: typeof observation.violations) => Object.fromEntries(rules.map(rule => [rule.ruleId, rule]));
+  assert.equal(payloads.length, observation.violations.length + observation.reviewItems.length);
+  assert.deepEqual(byRule(payloads), byRule([...observation.violations, ...observation.reviewItems]));
   assert.deepEqual(observation, before);
   assert.match(html, /Issues found/);
-  assert.match(html, /Checks needing manual review/);
-  assert.match(html, />Review</);
+  assert.match(html, /Manual checks/);
+  assert.match(html, />Manual check</);
   assert.match(html, /Hidden content and keyboard focus/);
   assert.match(html, /Check whether keyboard focus enters hidden content/);
   assert.match(html, /Keyboard focus should not enter content hidden from assistive technology/);
@@ -56,5 +58,5 @@ test("zero detected accessibility issues still names checks requiring review", (
   const audit = projectAccessibilityAuditSummary(accessibilityProjectionFixture(accessibilityAuditFixture()))!;
   const html = renderToStaticMarkup(<AccessibilityEvidence audit={{ ...audit, failedRuleCount: 0, affectedNodeCount: 0, reviewRuleCount: 2 }} />);
   assert.match(html, /0 issues · 2 to review/);
-  assert.match(html, />Review</);
+  assert.match(html, />Manual check</);
 });

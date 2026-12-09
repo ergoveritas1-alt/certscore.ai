@@ -54,10 +54,11 @@ test('web, copied tables and both documents display seconds from millisecond inp
   const before = structuredClone({ scan, report });
   const web = buildTimelineReportModel(scan);
   assert.ok('timeline' in web);
-  assert.equal(web.scan.duration, '34.567 s');
-  assert.equal(web.timeline[0]?.at, '0 s');
+  assert.equal(web.scan.duration, '34.6 s');
+  assert.equal(web.timeline.find(event => event.label === 'Scan start')?.at, '0 s');
   const request = report.appendix.evidenceDossier.cmp.audit.rows.find(row => row.id === 'implementation')
-    ?.supportingEvidence?.inventory?.choiceActivity?.[0]?.requests[0];
+    ?.supportingEvidence?.inventory?.choiceActivity?.find(visit => visit.action === 'reject')
+    ?.requests.find(row => row.msAfterClick === 750);
   assert.ok(request);
   assert.equal(request.msAfterClick, 750);
   assert.equal(buildCmpTableCopyPayload(['After Reject'], [[`+${formatReportSeconds(request.msAfterClick)}`]]), 'After Reject\n+0.75 s');
@@ -76,8 +77,11 @@ test('historical timing copy preserves URL and clock context', () => {
 });
 
 test('actual files preserve typed form fields, independent flags, snapshot status and bounded phase counts',async()=>{
- const {report}=documentFixture('gdpr_eprivacy'),first=report.appendix.dataCollectionSurfaces.reportInventory!.rows[0]!.form.fields[0]!;
- first.label='Distinct field';first.inputType='email';first.semanticCategory='email';first.required=true;first.disabled=true;first.readOnly=true;first.confidence=0.75;
+ const { report } = documentFixture('gdpr_eprivacy');
+ const form = report.appendix.dataCollectionSurfaces.reportInventory!.rows.find(row => row.form.formRef === 'collection_form_0')?.form;
+ const field = form?.fields.find(candidate => candidate.fieldRef === 'form_0_field_0');
+ assert.ok(field);
+ field.label='Distinct field';field.inputType='email';field.semanticCategory='email';field.required=true;field.disabled=true;field.readOnly=true;field.confidence=0.75;
  for(const content of Object.values(await outputs(report))){for(const value of ['Inventory summary: 2 recorded forms; 9 recorded fields','Initial page: 0; after Accept: 2','After-Accept capture was limited','Distinct field; element Input; input type Email; category Email; required Yes','disabled Yes; read-only Yes','confidence Moderate confidence','Method: Post','Action: Third Party (forms.example.test)','Form snapshot: available','Form snapshot reference: https://certscore.ai/api/scans/'+report.scan.id+'/form-snapshot?'])present(content,value);}
 });
 

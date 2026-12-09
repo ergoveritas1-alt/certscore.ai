@@ -41,6 +41,7 @@ test("prepared first view preserves report facts, skips supporting reads, surviv
           "server-only": "",
           "@website-signal-risk-scanner/db": `export async function loadFullSiteCrawl(){return globalThis.reportPreviewFixture.crawl;}
             export async function loadFullSitePages(){globalThis.reportPreviewFixture.reads++;await new Promise(r=>setTimeout(r,5));return globalThis.reportPreviewFixture.pages;}
+            export async function readFullSiteArtifact(){throw new Error("Preview must use saved compact evidence");}
             export async function query(){return {rows:[]};}`,
           "./full-site-score": `export async function loadFullSiteScore(c,p,options){if(globalThis.reportPreviewFixture.incomplete)options?.onIncompleteEvidence?.();return globalThis.reportPreviewFixture.score;} export async function loadAdditionalAcceptFormRows(){ return {rows:globalThis.reportPreviewFixture.acceptForms,incomplete:false}; }`,
           "./full-site-reviewed-policies": `export async function loadFullSiteReviewedPolicies(){globalThis.reportPreviewFixture.policies++;return [];}`,

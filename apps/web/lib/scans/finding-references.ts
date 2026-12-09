@@ -21,7 +21,7 @@ const gdprExplanations: Readonly<Record<string, string>> = {
   "5–6": "Set out personal-data processing principles and the lawful bases that can justify processing.",
   "6": "Sets out the lawful bases for processing personal data, including when consent is used as the basis.",
   "6–7": "Article 6 sets out lawful bases for processing personal data. Article 7 sets conditions for consent when consent is the basis.",
-  "7(3)": "When processing relies on consent, people must be able to withdraw it as easily as they gave it.",
+  "7(3)": "People can withdraw consent at any time. Withdrawing must be as easy as giving consent.",
   "7": "This article sets conditions for demonstrating, requesting and withdrawing consent.",
   "9": "Generally prohibits processing specified categories of sensitive personal data unless a listed exception applies.",
   "12": "Sets requirements for clear, accessible privacy information and for communicating with people about their rights.",
@@ -47,19 +47,27 @@ const gdprExplanations: Readonly<Record<string, string>> = {
 
 const californiaStatutes: Readonly<Record<string, readonly [number, string]>> = {
   "1798.100": [3, "Sets duties for businesses that collect personal information, including disclosures at or before collection."],
+  "1798.100(a)": [3, "Requires a covered business to provide the applicable information about personal-data categories and purposes at or before collection."],
+  "1798.100(c)": [3, "Requires collection, use, retention and sharing of personal information to be reasonably necessary and proportionate to the applicable purposes."],
+  "1798.100(e)": [4, "Requires a covered business to maintain reasonable security appropriate to the personal information it collects."],
   "1798.120": [8, "Gives consumers the right to direct a covered business to stop selling or sharing their personal information."],
+  "1798.121": [9, "Gives consumers a right to limit specified uses and disclosures of sensitive personal information, subject to the section’s conditions and exceptions."],
   "1798.130": [11, "Sets disclosure and request-handling requirements for specified California privacy rights."],
+  "1798.130(a)(5)": [14, "Requires covered businesses to publish specified disclosures and update that information at least once every 12 months."],
   "1798.135": [15, "Sets requirements for offering sale and sharing opt-outs and describes when a qualifying preference signal may be used in place of specified links."],
 };
 
 const californiaRegulations: Readonly<Record<string, readonly [number, string]>> = {
+  "7004": [17, "Sets design requirements for how consumers submit CCPA requests or give consent."],
   "7011": [21, "Specifies what a covered business’s privacy policy must explain and how the policy must be made available."],
+  "7011(e)(4)": [24, "Requires the privacy policy to show the date it was last updated."],
   "7012": [24, "Specifies the contents, timing and presentation of a notice at collection."],
   "7013": [27, "Specifies the notice and link for exercising the right to opt out of sale or sharing."],
   "7015": [32, "Sets requirements for using a single alternative link for applicable opt-out and sensitive-information limitation rights."],
   "7020": [34, "Specifies methods for submitting requests to delete, correct or know personal information."],
   "7025": [44, "Specifies how a covered business must process a qualifying opt-out preference signal, such as Global Privacy Control, for sale or sharing."],
   "7026": [50, "Sets requirements for submitting, processing and applying requests to opt out of sale or sharing."],
+  "7027": [53, "Sets requirements for submitting and processing requests to limit the use or disclosure of sensitive personal information."],
   "7063": [67, "Sets rules for how authorized agents may submit specified privacy requests on a consumer’s behalf."],
 };
 
@@ -79,20 +87,25 @@ export function regulatoryFindingReferences(rule: string): FindingReference[] {
         kind: "Regulation", publisher: "EUR-Lex", explanation,
         url: `${GDPR}#art_${/^\d+/.exec(articles)![0]}` }];
     });
-    const statute = /^CCPA §(1798\.\d+)$/.exec(part);
-    const provision = statute && californiaStatutes[statute[1]!];
-    if (provision) return [{ label: part, kind: "Statute", publisher: "California Privacy Protection Agency", url: `${CCPA}#page=${provision[0]}`, explanation: provision[1] }];
+    const statutes = /^(CCPA|California Civil Code) §§?(.+)$/.exec(part);
+    if (statutes && statutes[2]!.startsWith("1798.")) return statutes[2]!.split(", ").flatMap(section => {
+      const provision = Object.hasOwn(californiaStatutes, section) ? californiaStatutes[section] : undefined;
+      return provision ? [{ label: `${statutes[1]} §${section}`, kind: "Statute", publisher: "California Privacy Protection Agency",
+        url: `${CCPA}#page=${provision[0]}`, explanation: provision[1] }] : [];
+    });
 
-    const sections = /^(?:CCPA )?regulations §§?([\d, –]+)$/.exec(part)?.[1];
+    const sections = /^(?:CCPA )?regulations? §§?(.+)$/.exec(part)?.[1];
     if (!sections) return [];
     // Expand a range only across reviewed sections, in numerical order.
-    return sections.split(", ").flatMap(section => {
-      const [first, last = first] = section.split("–");
-      return Object.entries(californiaRegulations).flatMap(([number, [page, explanation]]) =>
-        Number(number) >= Number(first) && Number(number) <= Number(last) ? [{
-          label: `11 CCR §${number}`, kind: "Regulation", publisher: "California Privacy Protection Agency",
-          url: `${CALIFORNIA_REGULATIONS}#page=${page}`, explanation,
-        }] : []);
+    return sections.split(", ").flatMap<FindingReference>(section => {
+      const range = /^(\d+)–(\d+)$/.exec(section);
+      const selected = range ? Object.keys(californiaRegulations).filter(number =>
+        Number(number) >= Number(range[1]) && Number(number) <= Number(range[2])) : [section];
+      return selected.flatMap(number => {
+        const provision = Object.hasOwn(californiaRegulations, number) ? californiaRegulations[number] : undefined;
+        return provision ? [{ label: `11 CCR §${number}`, kind: "Regulation", publisher: "California Privacy Protection Agency",
+          url: `${CALIFORNIA_REGULATIONS}#page=${provision[0]}`, explanation: provision[1] }] : [];
+      });
     });
   });
 }

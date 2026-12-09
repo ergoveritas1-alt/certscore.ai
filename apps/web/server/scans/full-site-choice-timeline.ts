@@ -6,6 +6,7 @@ import { formatReportSeconds } from "../../lib/scans/report-time";
 import { projectVerifiedActionTimeline } from "../../lib/scans/action-timeline-projection";
 import { projectVerifiedActionResourceInventory } from "../../lib/scans/action-resource-inventory";
 import { choiceInventoryCounts } from "../../lib/scans/choice-inventory-counts";
+import { buildNetworkInventoryOverview } from "../../lib/scans/network-inventory-overview";
 import type { ActionResourceInventory } from "../../lib/scans/action-resource-inventory";
 import { buildGpcResponseReportProjection, projectGpcTimeline } from "../../components/scans/report-lab/gpc-report-projection";
 import type { UnifiedFindingDisplayPacket } from "../../lib/scans/unified-findings";
@@ -47,9 +48,10 @@ export function sitePageTimeline(pageId: string, url: string, runtime: Record<st
 
 const count = z.number().int().nonnegative();
 const breakdownSchema = z.object({ nonEssential: count, review: count });
-// These counts describe the classified resource tiles. Full-site Reject
-// request-window coverage is projected independently from the retained capture.
-const activity = z.object({ flaggedItems: count, breakdown: breakdownSchema.optional(), measuredPages: count, partialPages: count });
+const activity = z.object({
+  flaggedItems: count, breakdown: breakdownSchema.optional(), measuredPages: count, partialPages: count,
+  services: z.string().array().optional(),
+});
 export const siteChoiceActivitySchema = z.object({accept: activity, reject: activity, gpc: z.object({ classifiedRequests: count, breakdown: breakdownSchema.optional(), measuredPages: count, partialPages: count })});
 export function addSiteChoiceActivity(totals: z.infer<typeof activity>, inventory: ActionResourceInventory | null) {
   if (!inventory) return;
@@ -59,6 +61,8 @@ export function addSiteChoiceActivity(totals: z.infer<typeof activity>, inventor
   breakdown.nonEssential += flags.breakdown.nonEssential;
   breakdown.review += flags.breakdown.review;
   totals.breakdown = breakdown;
+  const overview = inventory.inventory.requestMetric?.overview ?? buildNetworkInventoryOverview(inventory.inventory.services);
+  totals.services = [...new Set([...(totals.services ?? []), ...(overview.identifiedServiceNames ?? [])])].sort((a, b) => a.localeCompare(b));
   totals.flaggedItems += flags.count;
   totals.measuredPages++;
   if (flags.state === "partial") totals.partialPages++;

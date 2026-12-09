@@ -52,6 +52,18 @@ test("tag downloads, failed collection and earlier redirect chains do not trigge
   }
 });
 
+test("the starter continuation requires a successful exact canary request in the Accept window", () => {
+  const first = new URL("selection-analytics-pageview.json", fixtureUrl).href;
+  const second = new URL("selection-analytics-engagement.json", fixtureUrl).href;
+  const endpoints = [first, second];
+  const unknown = { sanitizedUrl: second, nonEssential: false, purpose: undefined };
+  assert.equal(acceptWithdrawalEligibility(acceptEvidence(unknown), [], endpoints), "eligible");
+  for (const evidence of [acceptEvidence({ ...unknown, httpStatus: 404 }),
+    acceptEvidence({ ...unknown, sanitizedUrl: second + "?unreviewed" }), acceptEvidence(unknown, 70)]) {
+    assert.equal(acceptWithdrawalEligibility(evidence, [], endpoints), "no_qualifying_accept_activity");
+  }
+});
+
 test("an incomplete capture does not turn unknown tracking into a quiet result", () => {
   const evidence = acceptEvidence({ resourceType: "script" });
   assert.equal(acceptWithdrawalEligibility({ ...evidence, afterActionCapture: undefined }, []), "accept_activity_capture_incomplete");

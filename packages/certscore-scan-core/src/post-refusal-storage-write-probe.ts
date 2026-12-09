@@ -41,7 +41,8 @@ export async function installPostRefusalStorageWriteProbe(page: Page): Promise<v
       let storageType = "local_storage";
       try { storageType = this === window.sessionStorage ? "session_storage" : "local_storage"; } catch (_) {}
       const result = originalSetItem.call(this, key, value);
-      retain({ storageType, name: String(key).slice(0, 180), value: String(value).length <= 2048 ? String(value) : undefined, observedAtEpochMs: performance.timeOrigin + performance.now() });
+      retain({ storageType, name: String(key).slice(0, 180), value: String(value).length <= 2048 ? String(value) : undefined,
+        documentUrl: location.href.length <= 2048 ? location.href : undefined, observedAtEpochMs: performance.timeOrigin + performance.now() });
       return result;
     };
     const cookieDescriptor = Object.getOwnPropertyDescriptor(Document.prototype, "cookie");

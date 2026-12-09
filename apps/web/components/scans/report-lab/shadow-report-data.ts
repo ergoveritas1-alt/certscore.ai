@@ -152,8 +152,7 @@ export type GpcResponseReportProjection = {
 };
 
 export type ShadowReportData = {
-  rejectVisitObservation?: import("../../../lib/scans/consent-choices-recap").RejectVisitObservation;
-  historicalPrivacyNotice?: import("../../../server/scans/privacy-notice-report-evidence").HistoricalPrivacyNoticeReportEvidence;
+  historicalPrivacyNotice?: import("../../../server/scans/local-historical-privacy-notice").HistoricalPrivacyNoticeReportEvidence;
   adTechDetails?: import("@certscore/api-contracts").ReportRequestDetail[];
   optOutSurfaces?: import("../../../lib/scans/public-first-layer-consent-evidence").PublicOptOutSurfaces;
   californiaOptOutPresence?: import("../../../lib/scans/california-choice-presence").CaliforniaOptOutPresence;
@@ -196,7 +195,6 @@ export type ShadowReportData = {
     observedWindow: string;
     origin: string;
     originCode: string;
-    execution?: ReturnType<typeof import("../../../lib/scans/report-scan-execution").reportScanExecution>;
     reportUrl?: string;
     documentOrigin?: string;
     url: string;

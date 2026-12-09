@@ -44,19 +44,20 @@ test("retained iframe resources are neutral, bounded, and separate from cookies 
     { ...event, timestampMs: null },
     { ...event, frameUrl: "about:blank" },
     { ...event, frameUrl: "https://user:secret@example.com/" },
-  ] } }, "pferdeklinik-roentorf.de");
+  ] } }, "example.test");
   assert.equal(rows.length, 2);
-  assert.equal(rows[0]?.type, "embed");
-  assert.equal(rows[0]?.vendor, "Google");
-  assert.equal(rows[0]?.rawProducts[0], "Google Maps embed");
-  assert.equal(rows[0]?.purpose, "Embedded maps");
-  assert.equal(rows[1]?.purpose, "Social media embed");
-  assert.equal(rows[0]?.firstSeenMs, 10875);
-  assert.equal(rows[0]?.siteRelationship, "cross_site");
-  assert.equal(rows[0]?.requestCount, null);
-  assert.deepEqual(rows[0]?.cookieDetails, []);
-  assert.deepEqual(rows[0]?.requestDetails, []);
-  assert.equal(classifyInventoryEvidence(rows[0]!), "Contextual");
+  const maps = rows.find(row => row.rawProducts.includes("Google Maps embed"));
+  assert.ok(maps);
+  assert.equal(maps.type, "embed");
+  assert.equal(maps.vendor, "Google");
+  assert.equal(maps.purpose, "Embedded maps");
+  assert.equal(rows.find(row => row.vendor === "Facebook")?.purpose, "Social media embed");
+  assert.equal(maps.firstSeenMs, 10875);
+  assert.equal(maps.siteRelationship, "cross_site");
+  assert.equal(maps.requestCount, null);
+  assert.deepEqual(maps.cookieDetails, []);
+  assert.deepEqual(maps.requestDetails, []);
+  assert.equal(classifyInventoryEvidence(maps), "Contextual");
   assert.doesNotMatch(JSON.stringify(rows), /private|fragment|secret/);
   assert.deepEqual(buildIframeInventoryRows({ iframeSummary: { preConsentIframeCount: 4 } }), []);
   assert.deepEqual(buildIframeInventoryRows(undefined), []);

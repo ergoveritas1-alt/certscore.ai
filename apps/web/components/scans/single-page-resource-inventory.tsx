@@ -17,7 +17,7 @@ import { CopyJsonButton } from "./copy-json-button";
 import { InventoryPriorityHelp } from "./inventory-priority-help";
 import { buildServiceHierarchy, countHierarchyServices } from "../../lib/scans/service-hierarchy";
 
-export function SinglePageResourceInventory({ inventory, report, phaseLabel = "Pre-consent", embedded = false, initialVisit = true, defaultView, emptyResourceText, anchorId, sitePages }: { inventory: Inventory; report: Pick<ShadowReportData, "runtimeEvidenceGraph" | "inventorySummary" | "historicalPrivacyNotice"> & { scan: Pick<ShadowReportData["scan"], "id" | "url"> }; phaseLabel?: string; embedded?: boolean; initialVisit?: boolean; defaultView?: "services" | "resources"; emptyResourceText?: string; anchorId?: string; sitePages?: Record<string, string> }) {
+export function SinglePageResourceInventory({ inventory, report, phaseLabel = "Pre-consent", embedded = false, initialVisit = true, defaultView, emptyResourceText, anchorId, sitePages }: { inventory: Inventory; report: Pick<ShadowReportData, "runtimeEvidenceGraph" | "inventorySummary"> & { scan: Pick<ShadowReportData["scan"], "id" | "url"> }; phaseLabel?: string; embedded?: boolean; initialVisit?: boolean; defaultView?: "services" | "resources"; emptyResourceText?: string; anchorId?: string; sitePages?: Record<string, string> }) {
   const [localView, setLocalView] = useState<"services" | "resources" | null>(null);
   const navigation = useReportInventoryNavigation();
   const showPolicyDisclosure = useHasDetailedEvidence();

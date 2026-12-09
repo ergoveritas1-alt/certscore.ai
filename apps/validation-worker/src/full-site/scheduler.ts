@@ -34,6 +34,31 @@ import {
   type FullSiteCrawlRow,
 } from "@website-signal-risk-scanner/db";
 
+const legacyErgoVeritasRosterSource = "ergoveritas_three_page_roster";
+
+function normalizeDiscoveryUrl(raw: string, base: string, fixtureOrigin?: string) {
+  if (!fixtureOrigin) return normalizeCrawlUrl(raw, base);
+  try {
+    const url = new URL(raw, base);
+    if (url.origin !== fixtureOrigin) return normalizeCrawlUrl(raw, base);
+    const port = url.port;
+    url.port = "";
+    const normalized = normalizeCrawlUrl(url.href, base);
+    if (!normalized) return null;
+    const fixtureUrl = new URL(normalized);
+    fixtureUrl.port = port;
+    return fixtureUrl.href;
+  } catch {
+    return null;
+  }
+}
+
+function scopedFixtureOrigin(scanId: string) {
+  return process.env.CERTSCORE_FULL_SITE_CROSS_PAGE_REJECT_SCAN_ID === scanId
+    ? localKlaroFixtureOrigin()
+    : undefined;
+}
+
 export async function fetchDiscoveryDocument(url: string, maxBytes: number) {
   const response = await guardedPublicFetch(
     url,
@@ -173,8 +198,10 @@ export async function addFullSiteCandidates(
       const section = crawlSection(row.target_url);
       sections.set(section, (sections.get(section) ?? 0) + 1);
     }
+    const fixtureOrigin = scopedFixtureOrigin(scanId);
     // Round-robin sections by already-selected count at dispatch; deterministic discovery order within a section.
     for (const item of candidates.sort((a, b) => a.url.localeCompare(b.url))) {
+      if (item.source === legacyErgoVeritasRosterSource) continue;
       if (seen.size >= policy.discoveredUrls) {
         await client.query(
           `update full_site_crawls set stop_reason=coalesce(stop_reason,'discovered_url_limit') where scan_id=$1`,
@@ -182,7 +209,7 @@ export async function addFullSiteCandidates(
         );
         break;
       }
-      const normalized = normalizeCrawlUrl(item.url, `https://${c.hosts[0]}/`);
+      const normalized = normalizeDiscoveryUrl(item.url, `https://${c.hosts[0]}/`, fixtureOrigin);
       if (!normalized) continue;
       if (seen.has(normalized)) {
         await client.query(
@@ -349,7 +376,8 @@ async function initializeHomepage(
     await client.query(
       `update full_site_crawls set configuration_json=$2,configuration_hash=$3,hosts=$4,site_keys=$5,bucket=$6,artifact_prefix=$7,
       homepage_duration_ms=$8,status=$9,completed_at=case when $9='completed' then now() else null end,
-      stop_reason=case when $9='completed' then 'max_pages_homepage_only' else stop_reason end,discovery_complete=($9='completed') where scan_id=$1 and status='waiting_homepage'`,
+      stop_reason=case when $9='completed' then 'max_pages_homepage_only' else stop_reason end,discovery_complete=($9='completed')
+            where scan_id=$1 and status='waiting_homepage'`,
       [
         c.scan_id,
         context.configuration,
@@ -408,8 +436,9 @@ async function discoverSitemapsWithDiagnostics(
   diagnostics: CrawlDiscoveryDiagnostic[],
 ) {
   const policy = c.policy_json as FullSitePolicy;
-  const fixtureOrigin = process.env.CERTSCORE_FULL_SITE_CROSS_PAGE_REJECT_SCAN_ID === c.scan_id ? localKlaroFixtureOrigin() : undefined;
-  const originForHost = (host: string) => host === "127.0.0.1" && fixtureOrigin ? fixtureOrigin : `https://${host}`;
+  const fixtureOrigin = scopedFixtureOrigin(c.scan_id);
+  const fixtureHostname = fixtureOrigin ? new URL(fixtureOrigin).hostname : undefined;
+  const originForHost = (host: string) => fixtureOrigin && host === fixtureHostname ? fixtureOrigin : `https://${host}`;
   const base = originForHost(c.hosts[0]!) + "/";
   const byHost: Record<string, RobotsPolicy> = {};
   for (const host of c.hosts) {
@@ -492,7 +521,7 @@ async function discoverSitemapsWithDiagnostics(
     ],
     seen = new Set<string>();
   while (queue.length && seen.size < policy.sitemapDocuments) {
-    const url = normalizeCrawlUrl(queue.shift()!, base);
+    const url = normalizeDiscoveryUrl(queue.shift()!, base, fixtureOrigin);
     if (
       !url ||
       seen.has(url) ||

@@ -1,17 +1,77 @@
 import { createHash } from "node:crypto";
 import type { Page } from "playwright";
-import { CMS_ASSET_PATTERNS, TECHNOLOGY_ASSET_PATTERNS, technologyCaptureSchema, siteMetadataSchema, WORDPRESS_RELEASE, wordpressFeedGeneratorVersion, type SiteMetadata, type CmsVersionEvidence, type TechnologyObservation } from "@certscore/contracts";
+import { CMS_ASSET_PATTERNS, TECHNOLOGY_ASSET_PATTERNS, embedActivationInventorySchema, technologyCaptureSchema, siteMetadataSchema, WORDPRESS_RELEASE, wordpressFeedGeneratorVersion, type SiteMetadata, type CmsVersionEvidence, type TechnologyObservation } from "@certscore/contracts";
 import { proxyFetch } from "./proxy-fetch";
 import { retainGoogleTagContext } from "./google-tag-context";
 
 /** One existing document read. No requests, clicks or renderer waits. */
-export async function readDocumentSiteMetadata(page: Page, documentIdentity: () => { token?: string } | undefined = () => undefined, captureTechnology = false): Promise<SiteMetadata | null> {
+export async function readDocumentSiteMetadata(page: Page, documentIdentity: () => { token?: string } | undefined = () => undefined,
+  captureTechnology = false, captureEmbedActivation = false): Promise<SiteMetadata | null> {
   const url = page.url();
   const identity = documentIdentity();
-  const metadata = await page.evaluate(({ assetPatterns, technologyAssetPatterns, captureTechnology }) => {
+  const metadata = await page.evaluate(({ assetPatterns, technologyAssetPatterns, captureTechnology, captureEmbedActivation }) => {
     // Match the existing browser-capture serialization helper; no site SDK call.
     const globalWithNameHelper = globalThis as typeof globalThis & { __name?: <T>(target: T) => T };
     globalWithNameHelper.__name ??= function(target) { return target; };
+    // A passive inventory of the sampled DOM. No layout reads, embed activation or additional browser commands.
+    const embedActivationInventory = captureEmbedActivation ? (() => {
+      try {
+        const deadline = performance.now() + 8;
+        const limitations = new Set<string>();
+        const candidates: Array<{ tag: string; signal: string }> = [];
+        const roots: Array<Document | DocumentFragment> = [document];
+        const marker = /(?:^|[\s_-])(?:two[-_ ]click|click[-_ ]to[-_ ](?:load|activate|play)|content[-_ ]block(?:ed|er)|(?:blocked[-_ ]embed|embed[-_ ]placeholder)|external[-_ ]content[-_ ]placeholder)(?:$|[\s_-])/i;
+        const activation = /\b(?:load|play|view|show|display|activate|enable|allow|consent to)\b.{0,55}\b(?:video|map|embed|external|third.party|media|content)\b/i;
+        let elementsInspected = 0;
+        if (document.readyState !== "complete") limitations.add("document_loading");
+        if (!/^en(?:-|$)/i.test(document.documentElement.lang)) limitations.add("language_unsupported");
+        for (const root of roots) {
+          const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            if (performance.now() >= deadline) { limitations.add("work_limit"); break; }
+            if (elementsInspected === 1_200) { limitations.add("element_limit"); break; }
+            elementsInspected++;
+            const element = node as Element;
+            const tag = element.localName;
+            const shadow = element.shadowRoot;
+            if (shadow) roots.push(shadow);
+            else if (tag.includes("-") && element.namespaceURI === "http://www.w3.org/1999/xhtml") limitations.add("isolated_content");
+            if (element instanceof HTMLTemplateElement) roots.push(element.content);
+            const embedding = /^(?:iframe|frame|embed|object)$/.test(tag);
+            if (embedding) limitations.add("isolated_content");
+            const attributes = [element.id.slice(0, 120), (element.getAttribute("class") ?? "").slice(0, 240)];
+            let signal: string | undefined;
+            if (element.hasAttribute("data-embed-src") || element.hasAttribute("data-iframe-src") ||
+                (embedding && (element.hasAttribute("data-src") || element.hasAttribute("data-url")))) signal = "deferred_embed_source";
+            else if (attributes.some(value => marker.test(value)) || element.hasAttribute("data-click-to-load") ||
+                element.hasAttribute("data-embed-placeholder")) signal = "activation_marker";
+            // Focusable containers such as dialogs are not themselves controls. Their child controls are inspected separately.
+            else if (/^(?:button|a|summary|input)$/.test(tag) || /^(?:button|link)$/.test(element.getAttribute("role") ?? "") ||
+                element.hasAttribute("onclick") || element.hasAttribute("onkeydown")) {
+              const labelNodes = document.createTreeWalker(element, NodeFilter.SHOW_ALL);
+              const value = element instanceof HTMLInputElement && /^(?:button|submit|reset)$/.test(element.type)
+                ? element.value.slice(0, 120) : "";
+              let label = `${(element.getAttribute("aria-label") ?? "").slice(0, 120)} ${(element.getAttribute("title") ?? "").slice(0, 120)} ${value}`;
+              let current = labelNodes.nextNode();
+              for (let count = 0; current && count < 16 && performance.now() < deadline; count++, current = labelNodes.nextNode()) {
+                if (current.nodeType === Node.TEXT_NODE) label += ` ${current.nodeValue?.slice(0, 120) ?? ""}`;
+                if (current instanceof HTMLImageElement) label += ` ${current.alt.slice(0, 120)}`;
+              }
+              if (current) limitations.add("control_text_limit");
+              if (activation.test(label)) signal = "activation_label";
+            }
+            if (!signal) continue;
+            if (candidates.length === 12) { limitations.add("candidate_limit"); break; }
+            candidates.push({ tag: /^[a-z][a-z0-9-]{0,39}$/.test(tag) ? tag : "other", signal });
+          }
+          if (limitations.has("work_limit") || limitations.has("element_limit") || limitations.has("candidate_limit")) break;
+        }
+        return { version: "certscore.embed-activation-inventory.v1", status: limitations.size ? "limited" : "complete",
+          elementsInspected, candidates, limitations: [...limitations] };
+      } catch {
+        return undefined;
+      }
+    })() : undefined;
     const elements = Array.from(document.querySelectorAll('script[src],link[href]')).slice(0, 500);
     const tagQueues = ["dataLayer"];
     const assets = elements.flatMap(el => {
@@ -162,15 +222,19 @@ export async function readDocumentSiteMetadata(page: Page, documentIdentity: () 
       wordpressAssetObserved: assets.some(asset => /^\/(?:wp-content|wp-includes)\//.test(asset.pathname)),
       versionEvidence, feedLinks,
       rawGoogleTagContext,
+      embedActivationInventory,
       ...(technology ? { technology } : {}),
     };
-  }, { assetPatterns: Object.values(CMS_ASSET_PATTERNS), technologyAssetPatterns: TECHNOLOGY_ASSET_PATTERNS, captureTechnology }).catch(() => null);
+  }, { assetPatterns: Object.values(CMS_ASSET_PATTERNS), technologyAssetPatterns: TECHNOLOGY_ASSET_PATTERNS, captureTechnology,
+    captureEmbedActivation: captureEmbedActivation && Boolean(identity?.token) }).catch(() => null);
   if (page.url() !== url || identity?.token !== documentIdentity()?.token) return null;
   const googleTagContext = retainGoogleTagContext(metadata?.rawGoogleTagContext, {
     documentToken: identity?.token, documentUrl: url, capturedAtEpochMs: Date.now(),
   });
   const technology = technologyCaptureSchema.safeParse(metadata?.technology);
-  const parsed = siteMetadataSchema.safeParse(metadata && { ...metadata, technology: technology.success ? technology.data : undefined, ...(googleTagContext ? { googleTagContext } : {}) });
+  const embedActivation = embedActivationInventorySchema.safeParse(metadata?.embedActivationInventory);
+  const parsed = siteMetadataSchema.safeParse(metadata && { ...metadata, technology: technology.success ? technology.data : undefined,
+    embedActivationInventory: embedActivation.success ? embedActivation.data : undefined, ...(googleTagContext ? { googleTagContext } : {}) });
   return parsed.success ? parsed.data : null;
 }
 

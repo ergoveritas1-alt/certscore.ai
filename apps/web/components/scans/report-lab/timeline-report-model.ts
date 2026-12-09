@@ -1,4 +1,3 @@
-import { localScanOrigin, reportScanExecution } from "../../../lib/scans/report-scan-execution";
 import { readStartingPageWithdrawal, withdrawalFinding } from "../../../lib/scans/withdrawal-report";
 import { projectWithdrawalInventory } from "../../../lib/scans/withdrawal-inventory";
 import { startingPageCrossPageRejectCaliforniaVisits } from "../../../server/scans/cross-page-reject-california";
@@ -9,13 +8,12 @@ import { CHECKLIST_GROUPS, projectReportPriorityFindings, reportPriorityEvidence
 import { projectCaliforniaChoicePresence, projectCaliforniaPolicyChoiceMethods, projectCaliforniaFrictionlessGpcException, projectCaliforniaOptOutPresence } from "../../../lib/scans/california-choice-presence";
 import { retainedConsentVendor } from "../../../lib/scans/retained-consent-vendor";
 import { readCaliforniaPrivacyReviewFromConsent } from "@certscore/contracts";
-import { projectRejectVisitObservation } from "../../../lib/scans/consent-choices-recap";
 import { projectCmpAudit } from "../../../lib/scans/cmp-audit-projection";
 import { readAccessibilityAudit, projectAccessibilityAuditSummary } from "../../../lib/scans/accessibility-audit-evidence";
 import { projectScanScoreExplanation } from "../../../lib/api-v2/scan-report-summary";
 import { projectReportFormInventory } from "../../../lib/scans/report-form-inventory";
 import { projectRetainedActionTimeline } from "../../../lib/scans/action-timeline-projection";
-import { reportOriginLabel, readPrivacyAuditEvidence } from "../../../lib/scans/report-review-focus";
+import { readPrivacyAuditEvidence } from "../../../lib/scans/report-review-focus";
 import { FORM_DESTINATION_FINDING_ID, formDestinationProjectionSchema } from "@certscore/contracts";
 import { cmsSecurityProjectionSchema } from "@certscore/contracts";
 import { projectExecutiveRuntimeCards } from "../../../lib/scans/executive-runtime-cards";
@@ -484,7 +482,6 @@ function buildReportIdentity(scanRecord: ScanDetailResponse): ShadowReportData["
   const banner = visualArtifacts.find(artifact => artifact.status === "available" && artifact.key && artifact.bannerCrop);
   const reject = visualArtifacts.find(artifact => artifact.status === "available" && artifact.key && artifact.rejectCrop);
   const prominence = visualArtifacts.find(artifact => artifact.status === "available" && artifact.key && artifact.prominenceCrop);
-  const execution = reportScanExecution(scanRecord.scan);
   return {
     benchmark: scanRecord.domainBenchmark?.industry ?? "Comparable public websites",
     createdAt: formatTimestamp(scanRecord.scan.createdAt),
@@ -495,8 +492,7 @@ function buildReportIdentity(scanRecord: ScanDetailResponse): ShadowReportData["
     host: scanRecord.scan.domainHostname ?? "Public website",
     id: scanRecord.scan.id,
     observedWindow: formatDuration(retainedScanDurationMs(scanRecord) ?? 0),
-    origin: execution ? localScanOrigin(execution, reportOriginLabel(scanRecord.scan.scanFromValue) ?? scanRecord.scan.scanFromLabel) : scanRecord.scan.scanFromLabel,
-    execution,
+    origin: scanRecord.scan.scanFromLabel,
     originCode: scanRecord.scan.scanFromValue || scanRecord.scan.scanFromLabel,
     reportUrl: `/scan/${encodeURIComponent(scanRecord.scan.id)}`,
     url: reportUrl(scanRecord),
@@ -785,8 +781,6 @@ export function buildTimelineReportModel(scanRecord: ScanDetailResponse, reviewe
     siteIntegritySummary: projectStartingPageSiteIntegrityReport(runtimeArtifacts?.siteIntegrity, canonical.ownerUnifiedFindings),
     executiveHeadline: "Executive overview",
     gdprTransparencyRows: privacyRows,
-    historicalPrivacyNotice: scanRecord.retainedPrivacyNotice?.scanId === scanRecord.scan.id
-      ? scanRecord.retainedPrivacyNotice : undefined,
     inventory,
     inventorySummary,
     resourceInventory,
@@ -809,7 +803,6 @@ export function buildTimelineReportModel(scanRecord: ScanDetailResponse, reviewe
     executiveRuntimeCards: projectExecutiveRuntimeCards(reportableChecklistRows.map(row => ({ ...row, retainedEvidence: row.criticalEvidence.retainedEvidence }))),
     preConsentRuntimeRows: evidenceRows.filter((row) => CHECKLIST_GROUPS.runtime.has(row.id)),
     rejectPath,
-    rejectVisitObservation: projectRejectVisitObservation(runtimeArtifacts?.postRefusalEvidenceProjection, retainedConsentAssessment(scanRecord), scanRecord.scan.id),
     relatedRows: [],
     scan: buildReportIdentity(scanRecord),
     score: { label: scoreLabel(score), value: score },

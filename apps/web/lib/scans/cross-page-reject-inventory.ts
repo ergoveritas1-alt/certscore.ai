@@ -1,7 +1,28 @@
 import type { FullSiteCrossPageReject } from "@certscore/contracts";
 import type { CrawlOccurrence } from "@website-signal-risk-scanner/shared";
+import { resolveCanonicalVendor, resolveCanonicalVendorLabel } from "@certscore/vendor-resolver";
 import { rejectJourneyReturnItems } from "./cross-page-reject-summary";
+import { readVerifiedCrossPageRejectActivity } from "./california-cross-page-reject-policy";
+import { serviceIntegrationGroup } from "./service-integration-group";
 import { buildSinglePageResourceInventory } from "./single-page-resource-inventory";
+
+export function projectCrossPageRejectServices(journey: FullSiteCrossPageReject) {
+  const activity = readVerifiedCrossPageRejectActivity({ receipt: journey, url: journey.auditedUrl }, journey.scanId);
+  if (!activity) return [];
+  const services = new Set<string>();
+  for (const request of activity.retained.requests) {
+    if (!request.nonEssential) continue;
+    const identity = resolveCanonicalVendor({ type: "request", url: request.sanitizedUrl, matchSource: "network_request" }).observation
+      ?? resolveCanonicalVendorLabel(request.vendor);
+    if (identity) services.add(serviceIntegrationGroup(identity).name);
+  }
+  for (const cookie of activity.retained.cookies) {
+    if (!cookie.nonEssential) continue;
+    const identity = resolveCanonicalVendor({ type: "cookie", cookieName: cookie.name, hostname: cookie.hostname, matchSource: "cookie_name" }).observation;
+    if (identity) services.add(serviceIntegrationGroup(identity).name);
+  }
+  return [...services].sort((a, b) => a.localeCompare(b));
+}
 
 export function projectCrossPageRejectInventory(journey: FullSiteCrossPageReject) {
   if (journey.result.status !== "observed" || !journey.result.evidence.returned) return;

@@ -426,8 +426,8 @@ test("pre-consent inventory exposes retained cookie metadata and all three data-
   assert.match(source, /to-blue-50\/70/);
   assert.match(source, /bg-slate-100/);
   assert.match(source, /ring-slate-200/);
-  assert.match(source, />&gt;12 months</);
-  assert.match(source, />Lifespan</);
+  assert.match(source, /const duration = describeRuntimeCookieDuration\(cookie\)/);
+  assert.match(source, /\{duration\.label\}.*\{duration\.seconds\.toLocaleString\("en-US"\)\} seconds/);
   assert.match(source, />Data types</);
   assert.match(source, />Initiator chain</);
   assert.match(source, /Server locations are CDN-edge observations/);

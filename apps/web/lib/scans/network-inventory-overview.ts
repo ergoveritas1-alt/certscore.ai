@@ -3,6 +3,7 @@ export type InventoryClassificationCounts = { nonEssential: number; review: numb
 export type NetworkInventoryOverview = {
   identifiedServices: number;
   identifiedServiceNames?: string[];
+  nonEssentialServiceNames?: string[];
   /** Distinct network request identities, excluding storage and embeds. */
   distinctResources: number;
   unattributedResources: number;
@@ -23,6 +24,7 @@ export function buildNetworkInventoryOverview(services: readonly {
 }[]): NetworkInventoryOverview {
   const identified = new Set<string>();
   const names = new Map<string, string>();
+  const nonEssentialNames = new Set<string>();
   const resources = new Set<string>();
   const unattributed = new Set<string>();
   const storage = new Set<string>();
@@ -37,7 +39,11 @@ export function buildNetworkInventoryOverview(services: readonly {
     const requests = service.resources.filter(resource => resource.kind === "request");
     if (service.resources.length && service.context.identity) {
       identified.add(service.key);
-      names.set(service.key, serviceIntegrationGroup(service.context.identity as { entity?: string; vendor?: string; product?: string }).name);
+      const name = serviceIntegrationGroup(service.context.identity as { entity?: string; vendor?: string; product?: string }).name;
+      names.set(service.key, name);
+      if (service.resources.some(row => row.inventoryEvidence === "Non-essential" && row.context.identity)) {
+        nonEssentialNames.add(name);
+      }
     }
     for (const resource of requests) {
       resources.add(resource.key);
@@ -53,5 +59,10 @@ export function buildNetworkInventoryOverview(services: readonly {
     const key = classificationKeys[row.inventoryEvidence ?? ""] ?? "unclassified";
     distinctClassifications[family][key] += 1;
   }
-  return { identifiedServices: identified.size, identifiedServiceNames: [...names.values()].sort((a, b) => a.localeCompare(b)),  distinctResources: resources.size, unattributedResources: unattributed.size, distinctStorage: storage.size, distinctEmbeds: embeds.size, distinctClassifications };
+  return {
+    identifiedServices: identified.size, identifiedServiceNames: [...names.values()].sort((a, b) => a.localeCompare(b)),
+    ...(nonEssentialNames.size ? { nonEssentialServiceNames: [...nonEssentialNames].sort((a, b) => a.localeCompare(b)) } : {}),
+    distinctResources: resources.size, unattributedResources: unattributed.size, distinctStorage: storage.size, distinctEmbeds: embeds.size,
+    distinctClassifications,
+  };
 }

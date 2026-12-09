@@ -31,6 +31,7 @@ export type CollectionSurfaceCaptureRow = {
   elementType: "input" | "textarea" | "select" | "custom_control";
   inputType: string;
   label?: string;
+  visibleChoiceLabel?: string;
   autocompleteToken?: string;
   required: boolean;
   disabled: boolean;
@@ -194,6 +195,7 @@ export function buildCollectionSurfaceInventory(
       ...(row.controlKind ? { controlKind: row.controlKind, checkedState: row.checkedState ?? "unknown" } : {}),
       review: classifyCollectionFieldReview({ ...row, semanticCategory, surfaceType }),
       ...(row.label ? { label: row.label.slice(0, 120) } : {}),
+      ...(row.controlKind === "checkbox" && row.visibleChoiceLabel === row.label && row.label ? { labelVerifiedVisible: true as const } : {}),
       ...(row.autocompleteToken ? { autocompleteToken: row.autocompleteToken.slice(0, 80) } : {}),
       required: row.required,
       ...(row.requiredIndicator ? { requiredIndicator: row.requiredIndicator } : {}),

@@ -102,7 +102,7 @@ for (const banner of cases) {
     const record = reportRecord(banner.scanId, url, assessment);
     const report = buildTimelineReportModel(record);
     if (report.resultDisposition === "no_go") throw new Error("Expected usable report");
-    const hasOptions = banner.domain === "unibo.it";
+    const hasOptions = banner.before.some(([, action]) => action === "manage_preferences");
     assert.deepEqual(report.controls, { accept: "Observed", reject: "Observed", options: hasOptions ? "Observed" : "Not observed" });
     assert.equal(report.cmpAudit?.experience?.controls?.reject, "observed");
     const reject = report.cmpAudit?.rows.find(row => row.id === "reject");
@@ -110,9 +110,12 @@ for (const banner of cases) {
     if (!banner.rejectObservedBefore) assert.ok(reject?.sourceIds.some(id => assessment.evidence.some(row =>
       row.evidenceId === id && banner.after.some(([label, kind]) => label === row.label && kind === "reject_all"))));
     const html = renderToStaticMarkup(<EvidenceDirectory report={report} />);
-    assert.match(html, new RegExp(`${hasOptions ? 3 : 2} of 3 controls observed`));
+    assert.match(html, new RegExp(`${hasOptions ? 3 : 2} of 3 consent controls observed`));
     assert.match(html, />reject<\/dt><dd[^>]*>Observed<\/dd>/);
-    assert.match(html, /Reject or an equivalent refusal option was available on the banner/);
+    const rejectSummary = html.match(/<details id="cmp-criterion-reject"[^>]*>\s*<summary\b[^>]*>([\s\S]*?)<\/summary>/)?.[1];
+    assert.ok(rejectSummary, "CMP details show the Reject criterion");
+    assert.match(rejectSummary, />Reject option</);
+    assert.match(rejectSummary, />Observed</);
     assert.equal(isAfterActionReportEligible(assessment, "reject"), banner.rejectObservedBefore);
     assert.equal(isAfterActionReportEligible(assessment, "accept"), banner.acceptObservedBefore);
     assert.deepEqual(assessment, before);

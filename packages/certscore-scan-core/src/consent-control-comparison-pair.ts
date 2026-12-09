@@ -1,5 +1,5 @@
 import { KNOWN_CMP_REGISTRY } from "@website-signal-risk-scanner/shared";
-import { classifyConsentControlLabel, normalizeConsentControlText } from "@certscore/contracts";
+import { classifyConsentControlLabel, normalizeConsentControlText, verifiedConsentVisualBounds } from "@certscore/contracts";
 import type { ConsentControlGeometryArtifact, ConsentControlCandidateEvidence } from "./consent-control-geometry.js";
 
 /** New capture clocks must agree with the actual main-frame read. Historical
@@ -21,6 +21,14 @@ export function comparisonPair(geometry: ConsentControlGeometryArtifact) {
   const eligible = geometry.candidates.filter(c => c.layer === "first_layer" && c.decisionStatus === "confirmed_visible" &&
     c.enabled && c.frameContext.frameKind === "main_frame" && c.frameContext.frameUrl === geometry.pageUrl &&
     !c.actionableControlCandidateId);
+  if (eligible.every(c => c.actionType !== "accept_all" && c.actionType !== "reject_all") && geometry.iframeVisualCapture) {
+    const children = geometry.candidates.filter(c => geometry.iframeVisualCapture?.candidateIds.includes(c.candidateId) &&
+      c.layer === "first_layer" && c.decisionStatus === "confirmed_visible" && c.enabled && c.intersectsViewport &&
+      !c.clippedByScrollableAncestor && !c.actionableControlCandidateId && verifiedConsentVisualBounds(geometry, c));
+    const accept = children.find(c => c.actionType === "accept_all");
+    const reject = children.find(c => c.actionType === "reject_all");
+    if (accept && reject && accept.containerId && accept.containerId === reject.containerId) return { accept, reject };
+  }
   const pairs = eligible.filter(c => c.actionType === "accept_all").flatMap(accept =>
     eligible.filter(c => c.actionType === "reject_all").flatMap(reject => {
       const a = accept.boundingBox, r = reject.boundingBox;

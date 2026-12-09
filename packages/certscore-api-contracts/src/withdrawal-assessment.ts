@@ -16,6 +16,8 @@ export const withdrawalPageSchema = z.object({
   extended: z.boolean(),
   extensionReason: z.enum(["late_activity", "awaiting_response"]).optional(),
   acceptRequestCount: z.number().int().nonnegative().nullable().optional(),
+  unclassifiedJsonRequests: z.number().int().positive().max(24).optional(),
+  unclassifiedJsonResources: z.array(z.string().regex(/^[a-z][a-z_-]{0,47}\.json$/i)).max(24).optional(),
   acceptRequests: z.array(z.object({
     resource: z.string(),
     method: z.string().nullable(),
@@ -32,6 +34,7 @@ export const withdrawalPageSchema = z.object({
     httpStatus: z.number().int().min(100).max(599).optional(),
     startedAtMs: z.number().nonnegative().optional(),
     phase: z.enum(["save_transition", "confirmed_withdrawal", "unverified_initiation"]),
+    simulated: z.literal(true).optional(),
     awaitingResponseAtEnd: z.boolean(),
   }).strict()).max(24),
   analyticsStorage: z.object({

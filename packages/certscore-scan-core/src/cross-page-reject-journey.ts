@@ -1,32 +1,36 @@
+import { jsonResourceLabel } from "./json-resource-label.js";
 import { createHash } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
 import {
   CROSS_PAGE_REJECT_PILOT_BUDGET_MS,
   crossPageRejectEvidenceSchema,
   crossPageRejectPilotSchema,
+  ERGOVERITAS_KLARO_AUDIT_ROOT,
   ERGOVERITAS_KLARO_CANARY_ROOT,
   ERGOVERITAS_NESTED_REJECT_ORIGIN,
   ERGOVERITAS_NESTED_REJECT_PATH,
+  ergoVeritasKlaroAuditRejectTarget,
   ergoVeritasKlaroRejectTarget,
-  ergoVeritasProductionRejectTarget,
-  isErgoVeritasHomepageRejectPair,
-  readErgoVeritasProductionGrant,
-  type ErgoVeritasProductionGrant,
   ergoVeritasCrossPageRejectRootFor,
   isKlaroLoopbackRejectPair,
+  isKlaroLoopbackHomepage,
+  isLocalKlaroRejectReturnPage,
   KLARO_LOOPBACK_CONSENT_COOKIE,
   type CrossPageRejectEvidence,
   type PostRefusalNetworkRequest,
   type CrossPageRejectTermination,
 } from "@certscore/contracts";
 import { inspectMeasurementRequest } from "@certscore/vendor-resolver";
-import { LIVE_KLARO_DIRTY_ASSETS, assertPublicNetworkUrl, isLocalErgoVeritasHomepageReject, localLiveKlaroEnabled } from "./public-network-guard.js";
-import type { Frame, Page, Request, Route } from "playwright";
+import { LIVE_KLARO_DIRTY_ASSETS, assertPublicNetworkUrl, isLocalErgoVeritasHomepageReject, localKlaroFixtureOrigin, localLiveKlaroAuditRejectEnabled, localLiveKlaroEnabled } from "./public-network-guard.js";
+import { localCrossPageRejectTarget, publicNetworkGuardEnabled } from "./public-network-guard.js";
+import type { Page, Request, Route } from "playwright";
 import { classifyPostRefusalRequestPurpose, collectStorageSnapshot, runPostRefusalObserver, type PostRefusalActionRecipe } from "./post-refusal-observer.js";
 import { californiaProofRecipient, captureCaliforniaRejectRequest } from "./california-reject-request.js";
 import { installCrossPageRejectProbe } from "./cross-page-reject-browser-probe.js";
-import { captureKlaroConfiguration, decodeKlaroServiceDecision, type KlaroConfiguration } from "./klaro-consent-state.js";
+import { captureKlaroConfiguration, captureRenderedKlaroStorage, decodeKlaroServiceDecision, renderedKlaroStorageDecision, type KlaroCookieConfiguration, type KlaroStorageConfiguration } from "./klaro-consent-state.js";
 import { buildCanonicalPostRefusalActionRecipes, CANONICAL_POST_REFUSAL_RECIPE_SET_ID } from "./post-refusal-cmp-recipes.js";
+import { readWithinActionBoundary } from "./action-operation-boundary.js";
+import { localSyntheticCollectors, type SyntheticCollectorPurpose } from "./local-synthetic-collectors.js";
 
 const banner = "#certscore-fixture-consent-banner";
 const klaroBanner = ".klaro #klaro-cookie-notice";
@@ -116,20 +120,27 @@ type RequestRecord = {
   scoringRequest?: PostRefusalNetworkRequest;
   qualificationInput?: Parameters<typeof captureCaliforniaRejectRequest>[0];
   scoringResponse?: boolean;
+  syntheticPurpose?: SyntheticCollectorPurpose;
+  sameOriginJsonCandidate?: boolean;
+  syntheticResponseVerified?: boolean;
+  nonEssential?: boolean;
   cached?: boolean;
 };
 
 async function traceDocumentRequests(page: Page, origin: string, elapsed: () => number,
   fixtureResourceOrigin?: string, collectorOrigin?: string, captureIframeAnalytics?: boolean, captureWorkerAnalytics?: boolean,
-  crossOriginFrameOrigin?: string, nestedIframe?: boolean) {
+  crossOriginFrameOrigin?: string, nestedIframe?: boolean, syntheticCollectors?: ReadonlyMap<string, SyntheticCollectorPurpose>) {
   const session = await page.context().newCDPSession(page);
-  const requests = new Map<string, RequestRecord>();
+  let requests = new Map<string, RequestRecord>();
+  let earlierRequests: Map<string, RequestRecord> | undefined;
   const navigationFailures = new Map<string, NavigationFailure>();
   const childOwners = new Map<string, string>();
   const iframeDocuments = new Map<string, { frameId: string; ownerDocumentId: string }>();
   const scopedEvents: Array<{ atMs: number; scope: ScopedObservation["scope"]; evidence: ScopedObservation["evidence"] }> = [];
   let mainDocumentId: string | undefined;
   let mainFrameId: string | undefined;
+  let lastAttachedFrameAtMs = -1;
+  let lastUnboundRequestAtMs = -1;
   let workerNetworkAvailable = true;
   const workerSessions = new Map<string, { ownerDocumentId?: string; armed: boolean }>();
   const workerRequests = new Map<string, RequestRecord>();
@@ -293,17 +304,22 @@ async function traceDocumentRequests(page: Page, origin: string, elapsed: () => 
     }
   });
   session.on("Page.frameAttached", ({ frameId, parentFrameId }) => {
+    lastAttachedFrameAtMs = elapsed();
     const owner = parentFrameId === mainFrameId ? mainDocumentId : childOwners.get(parentFrameId);
     if (owner && childOwners.size < maxRequests) childOwners.set(frameId, owner);
   });
   session.on("Page.frameDetached", ({ frameId }) => childOwners.delete(frameId));
   session.on("Network.requestWillBeSent", event => {
-    const previous = requests.get(event.requestId);
+    const previous = requests.get(event.requestId) ?? earlierRequests?.get(event.requestId);
     if (previous) {
       previous.redirected = true;
       return;
     }
-    if (!event.loaderId || !event.frameId || !/^https?:\/\//.test(event.request.url)) return;
+    if (!/^https?:\/\//.test(event.request.url)) return;
+    if (!event.loaderId || !event.frameId) {
+      lastUnboundRequestAtMs = elapsed();
+      return;
+    }
     if (crossOriginFrameOrigin && isFixtureAnalyticsFrame(event.documentURL, crossOriginFrameOrigin) &&
         isFixtureCollectorRequest(new URL(event.request.url), collectorOrigin, true)) return;
     if (requests.size >= maxRequests) {
@@ -325,7 +341,12 @@ async function traceDocumentRequests(page: Page, origin: string, elapsed: () => 
       ownerLoaderId: iframe ? childOwners.get(event.frameId) : event.loaderId,
     };
     if (captureReturn && !row.documentRequest && !iframe && url.protocol === "https:" && method !== "OPTIONS") {
+      if (method === "GET" && url.origin === origin && (event.type === "Fetch" || event.type === "XHR")) {
+        row.sameOriginJsonCandidate = true;
+        row.syntheticPurpose = syntheticCollectors?.get(url.href);
+      }
       const purpose = classifyPostRefusalRequestPurpose(url.href);
+      row.nonEssential = purpose.nonEssential;
       const sanitizedUrl = url.origin + url.pathname;
       const requestId = `cross_return_request_${requests.size + 1}`;
       if (purpose.nonEssential && sanitizedUrl.length <= 500) {
@@ -347,25 +368,26 @@ async function traceDocumentRequests(page: Page, origin: string, elapsed: () => 
     requestHeaders.set(event.requestId, Object.fromEntries(Object.entries(event.headers).map(([key, value]) => [key, String(value)])));
   });
   session.on("Network.requestServedFromCache", ({ requestId }) => {
-    const row = requests.get(requestId);
+    const row = requests.get(requestId) ?? earlierRequests?.get(requestId);
     if (row) row.cached = true;
   });
   session.on("Network.responseReceived", event => {
-    const row = requests.get(event.requestId);
+    const row = requests.get(event.requestId) ?? earlierRequests?.get(event.requestId);
     // Keepalive responses can have a different loader ID after navigation. Bind
     // the fixture response by its original CDP request ID and exact URL.
     if (row && (row.documentId === event.loaderId || row.fixtureCollectorUrl === event.response.url)) {
       row.status = event.response.status;
       row.respondedAtMs = elapsed();
       row.scoringResponse = !event.response.fromDiskCache && !event.response.fromServiceWorker && !event.response.fromPrefetchCache;
+      if (row.sameOriginJsonCandidate) row.syntheticResponseVerified = row.scoringResponse && event.response.mimeType === "application/json";
     }
   });
   session.on("Network.loadingFinished", event => {
-    const row = requests.get(event.requestId);
+    const row = requests.get(event.requestId) ?? earlierRequests?.get(event.requestId);
     if (row) row.finishedAtMs = elapsed();
   });
   session.on("Network.loadingFailed", event => {
-    const row = requests.get(event.requestId);
+    const row = requests.get(event.requestId) ?? earlierRequests?.get(event.requestId);
     if (row) {
       row.failedAtMs = elapsed();
       row.blocked = Boolean(event.blockedReason) || event.errorText === "net::ERR_BLOCKED_BY_CLIENT";
@@ -399,11 +421,46 @@ async function traceDocumentRequests(page: Page, origin: string, elapsed: () => 
   });
 
   return {
-    startReturnScoring: () => { captureReturn = true; },
+    startReturnScoring: (separateReturnBudget: boolean) => {
+      captureReturn = true;
+      if (separateReturnBudget) {
+        earlierRequests = requests;
+        requests = new Map();
+        overflow = false;
+      }
+    },
+    sameOriginReturnActivity(document: { id: string; frameId: string }, start: number, end: number) {
+      const activity: NonNullable<ReturnSample["sameOriginActivity"]> = [];
+      let complete = !overflow && (lastUnboundRequestAtMs < start || lastUnboundRequestAtMs > end);
+      for (const row of requests.values()) {
+        if (row.documentId !== document.id || row.frameId !== document.frameId ||
+            row.scope || row.documentRequest || row.method !== "GET" || row.startedAtMs < start || row.startedAtMs > end ||
+            (!row.nonEssential && !row.syntheticPurpose)) continue;
+        if (row.redirected || row.cached || row.failedAtMs !== undefined || row.finishedAtMs === undefined ||
+            row.finishedAtMs > end || !row.scoringResponse || row.status === undefined ||
+            row.path.length > 180 || (row.syntheticPurpose && !row.syntheticResponseVerified)) {
+          complete = false;
+          continue;
+        }
+        if (row.status < 200 || row.status >= 300) continue;
+        activity.push({ path: row.path, method: "GET", status: row.status, startedAtMs: row.startedAtMs,
+          completion: "finished", ...(row.syntheticPurpose ? { fixturePurpose: row.syntheticPurpose } : {}) });
+      }
+      return { requests: activity.slice(0, maxRows), complete: complete && activity.length <= maxRows };
+    },
+    pageGuideNetwork(document: { id: string; frameId: string }, startedAtMs: number, endedAtMs: number) {
+      const inWindow = (at: number) => at >= startedAtMs && at <= endedAtMs;
+      const window = [...requests.values()].filter(row => inWindow(row.startedAtMs));
+      const limited = overflow || childOwners.size > 0 || !workerNetworkAvailable || workerSessions.size > 0 ||
+        inWindow(lastAttachedFrameAtMs) || inWindow(lastUnboundRequestAtMs) || scopedEvents.some(event => inWindow(event.atMs)) ||
+        window.some(row => row.documentId !== document.id || row.frameId !== document.frameId || row.redirected);
+      return { startedAtMs, coverage: limited ? "limited" as const : "complete" as const,
+        crossOriginRequests: window.filter(row => row.scope === "cross_origin").length };
+    },
     scoringRequests(document: { id: string; frameId: string }, start: number, end: number) {
       return [...requests].flatMap(([id, row]) => {
         if (row.documentId !== document.id || row.frameId !== document.frameId || row.redirected || row.failedAtMs !== undefined ||
-            !row.scoringRequest || !row.scoringResponse || row.cached || row.status === undefined ||
+            !row.scoringRequest || !row.scoringResponse || row.syntheticPurpose || row.cached || row.status === undefined ||
             row.finishedAtMs === undefined || row.startedAtMs < start || row.finishedAtMs > end) return [];
         const input = row.qualificationInput;
         const headers = requestHeaders.get(id);
@@ -417,11 +474,32 @@ async function traceDocumentRequests(page: Page, origin: string, elapsed: () => 
           ...(fact ? { californiaCollection: fact } : {}), ...(measurement ? { measurementEvidence: measurement } : {}) }];
       }).slice(0, maxRows);
     },
+    unclassifiedJsonRequests(document: { id: string; frameId: string }, start: number, end: number) {
+      return [...requests.values()].filter(row => row.sameOriginJsonCandidate && row.syntheticResponseVerified &&
+        !row.syntheticPurpose && !row.scoringRequest && !row.cached && !row.redirected && row.failedAtMs === undefined &&
+        row.documentId === document.id && row.frameId === document.frameId && row.status !== undefined &&
+        row.status >= 200 && row.status < 300 && row.startedAtMs >= start && row.finishedAtMs !== undefined && row.finishedAtMs <= end).slice(0, maxRows);
+    },
     navigationFailure: (url: string) => navigationFailures.get(url),
     clearNavigationFailure: (url: string) => navigationFailures.delete(url),
     async document() {
       const { frameTree: { frame } } = await session.send("Page.getFrameTree");
       return { id: frame.loaderId, frameId: frame.id };
+    },
+    watchDocument(document: { id: string; frameId: string }, target: string, onChange: () => void) {
+      const onCommit = ({ frame }: { frame: { id: string; loaderId: string; url: string } }) => {
+        if (frame.id === document.frameId && (frame.loaderId !== document.id || frame.url !== target)) onChange();
+      };
+      const onSameDocument = ({ frameId, url }: { frameId: string; url: string }) => {
+        // Framework hydration can replace history at the same exact URL, leaving the loader intact.
+        if (frameId === document.frameId && url !== target) onChange();
+      };
+      session.on("Page.frameNavigated", onCommit);
+      session.on("Page.navigatedWithinDocument", onSameDocument);
+      return () => {
+        session.off("Page.frameNavigated", onCommit);
+        session.off("Page.navigatedWithinDocument", onSameDocument);
+      };
     },
     evidence(document: { id: string; frameId: string }, navigationStartedAtMs: number, end: number, countHomepageActivity: boolean, countCrossOriginAnalytics: boolean) {
       const rows = [...requests.values()];
@@ -432,7 +510,7 @@ async function traceDocumentRequests(page: Page, origin: string, elapsed: () => 
         ? [{ path: row.path, method: row.method, status: row.status, startedAtMs: row.startedAtMs,
           completion: row.finishedAtMs !== undefined && row.finishedAtMs <= end ? "finished" :
             row.failedAtMs !== undefined && row.failedAtMs <= end ? "canceled_after_response" : "response_only" }] : []);
-      const excluded = rows.filter(row => !row.documentRequest && row.documentId !== document.id &&
+      const excluded = (earlierRequests ? [...earlierRequests.values(), ...rows] : rows).filter(row => !row.documentRequest && row.documentId !== document.id &&
         row.frameId === document.frameId && row.startedAtMs < navigationStartedAtMs &&
         (row.finishedAtMs ?? row.failedAtMs ?? end) >= navigationStartedAtMs);
       const more = new Map<string, ScopedObservation>();
@@ -503,7 +581,7 @@ async function traceDocumentRequests(page: Page, origin: string, elapsed: () => 
         } : undefined,
         networkCapture: overflow || own.length !== retained.length || retained.length > maxRows ? "limited" as const : "complete" as const,
         requests: retained.slice(0, maxRows),
-        earlierDocumentRequestsExcluded: excluded.length,
+        earlierDocumentRequestsExcluded: Math.min(maxRequests, excluded.length),
         scopedNetwork: [...more.values()],
         dedicatedWorkerNetwork: workerNetworkAvailable ? "sampled_separate_contexts" as const : "unavailable" as const,
       };
@@ -511,8 +589,10 @@ async function traceDocumentRequests(page: Page, origin: string, elapsed: () => 
   };
 }
 
-async function readFixturePage(page: Page, nativeKlaro: boolean, localStorageKlaro: boolean) {
-  const config = nativeKlaro ? await captureKlaroConfiguration(page) : undefined;
+async function readFixturePage(page: Page, nativeKlaro: boolean, localStorageKlaro: boolean, scopedCookie = false, sameOriginRoute = false) {
+  const config: KlaroCookieConfiguration | undefined = !nativeKlaro ? undefined : scopedCookie
+    ? await captureKlaroConfiguration(page, true) : await captureKlaroConfiguration(page);
+  const storage = sameOriginRoute && !config ? await captureRenderedKlaroStorage(page).catch(() => undefined) : undefined;
   const current = await page.evaluate(({ selector, rejectSelector, config, nativeKlaro, localStorageKlaro, storageKey, fixtureService }) => {
     type Probe = (() => Array<{ storageType: string; name: string }>) & {
       coverage(): { cookieHookHealthy: boolean; storageHookHealthy: boolean; ringEvictedCount: number; readbackOmittedCount: number };
@@ -527,8 +607,9 @@ async function readFixturePage(page: Page, nativeKlaro: boolean, localStorageKla
     const coverage = probe?.coverage();
     const prompt = document.querySelector(selector);
     const state = document.querySelector("[data-certscore-fixture-decision]")?.getAttribute("data-certscore-fixture-decision");
-    const choices = nativeKlaro ? document.cookie.split(/;\s*/).filter(entry => entry.startsWith("klaro=")) : [];
-    const cookieValue = choices.length === 1 ? choices[0]?.slice("klaro=".length) : undefined;
+    const cookiePrefix = (config?.cookieName ?? "klaro") + "=";
+    const choices = nativeKlaro ? document.cookie.split(/;\s*/).filter(entry => entry.startsWith(cookiePrefix)) : [];
+    const cookieValue = choices.length === 1 ? choices[0]?.slice(cookiePrefix.length) : undefined;
     const w = window as typeof window & { klaroConfig?: {
       storageMethod?: string; storageName?: string; services?: Array<{ name: string; required?: boolean }>;
     }; klaro?: { getManager(config: unknown): { getConsent(name: string): boolean } } };
@@ -579,6 +660,14 @@ async function readFixturePage(page: Page, nativeKlaro: boolean, localStorageKla
   }, { selector: nativeKlaro ? klaroBanner : banner,
     rejectSelector: nativeKlaro ? "button.cn-decline" : recipe.controlSelector, config, nativeKlaro,
     localStorageKlaro, storageKey: KLARO_LOOPBACK_CONSENT_COOKIE, fixtureService });
+  if (storage && storage.documentUrl === page.url()) {
+    const decision = renderedKlaroStorageDecision(storage);
+    const storedDecision: StoredDecision = decision === "denied" ? "denied" : decision === "granted" ? "accepted"
+      : storage.value === null && !storage.confirmed ? "absent" : "unknown";
+    return { ...current, storedDecision, config: storage.configuration,
+      prompt: current.prompt === "unknown" && current.ready ? "hidden" as const : current.prompt,
+      decisionReadback: storedDecision === "absent" ? "undecided" as const : storedDecision };
+  }
   if (localStorageKlaro) {
     const stored = typeof current.storedValue === "string" ? decodeKlaroServiceDecision(current.storedValue, {
       services: [{ name: fixtureService, required: false }],
@@ -598,6 +687,14 @@ async function readFixturePage(page: Page, nativeKlaro: boolean, localStorageKla
 }
 
 type DocumentTrace = Awaited<ReturnType<typeof traceDocumentRequests>>;
+
+type KlaroChoiceConfiguration = KlaroCookieConfiguration | KlaroStorageConfiguration;
+
+function sameKlaroScope(a: KlaroChoiceConfiguration | undefined, b: KlaroChoiceConfiguration | undefined) {
+  if (!a || !b || JSON.stringify(a.services) !== JSON.stringify(b.services)) return false;
+  if ("storageKey" in a) return "storageKey" in b && a.storageKey === b.storageKey;
+  return !("storageKey" in b) && a.cookieName === b.cookieName && a.cookiePath === b.cookiePath;
+}
 
 function failureDetails(error: unknown, signal: AbortSignal, timedOut: AbortSignal): NavigationFailure {
   if (signal.aborted) return { reason: timedOut.aborted ? "deadline_elapsed" : "cancelled" };
@@ -628,9 +725,10 @@ async function openAuditedPage(page: Page, target: string, trace: DocumentTrace,
 
 async function sampleAuditedPage(page: Page, target: string, trace: DocumentTrace,
   opened: Awaited<ReturnType<typeof openAuditedPage>>, elapsed: () => number, signal: AbortSignal,
-  nativeKlaro: boolean, localStorageKlaro: boolean, captureReturn = false) {
+  nativeKlaro: boolean, localStorageKlaro: boolean, captureReturn = false, openPageGuide = false, sameOriginRoute = false) {
   const { document, navigationStartedAtMs } = opened;
-  const first = await readFixturePage(page, nativeKlaro, localStorageKlaro);
+  const auditFixture = Boolean(ergoVeritasKlaroAuditRejectTarget(target));
+  const first = await readFixturePage(page, nativeKlaro, localStorageKlaro, auditFixture || sameOriginRoute, sameOriginRoute);
   async function assertDocument() {
     if ((await trace.document()).id !== document.id || page.url() !== target) {
       throw new JourneyFailure({ reason: "document_changed" });
@@ -641,23 +739,45 @@ async function sampleAuditedPage(page: Page, target: string, trace: DocumentTrac
   const windowDeadline = performance.now() + auditedWindowMs;
   const changedDocument = new AbortController();
   let documentChangedAtMs: number | undefined;
-  const onNavigation = (frame: Frame) => {
-    if (frame !== page.mainFrame() || changedDocument.signal.aborted) return;
+  const unwatch = trace.watchDocument(document, target, () => {
+    if (changedDocument.signal.aborted) return;
     documentChangedAtMs = elapsed();
     changedDocument.abort(new JourneyFailure({ reason: "document_changed" }));
-  };
-  page.on("framenavigated", onNavigation);
+  });
   const observationSignal = AbortSignal.any([signal, changedDocument.signal]);
   let last = first;
+  let guideCheck: { startedAtMs: number; checkedAtMs: number; verified: boolean } | undefined;
   let cookieSnapshot: { items: NonNullable<CrossPageRejectEvidence["returnScoringEvidence"]>["cookies"]; atMs: number } | undefined;
   let interruption: { error: unknown } | undefined;
   try {
+    if (openPageGuide) {
+      const untilGuide = windowDeadline - performance.now() - 4_000;
+      if (untilGuide > 0) await wait(Math.ceil(untilGuide), undefined, { signal: observationSignal });
+      const deadline = Date.now() + Math.min(650, Math.max(0, Math.floor(windowDeadline - performance.now())));
+      const guide = page.locator("main details#fixture-page-guide");
+      const content = guide.locator(":scope > p");
+      const read = <T>(work: () => Promise<T>, fallback: T) =>
+        readWithinActionBoundary(work, fallback, deadline, observationSignal).catch(() => fallback);
+      if (await read(() => guide.count(), 0) === 1) {
+        const startedAtMs = elapsed();
+        const verified = await read(async () => {
+          if ((await readFixturePage(page, nativeKlaro, localStorageKlaro)).decisionReadback !== "denied" ||
+              !await page.locator("main h1").first().isVisible() || await content.isVisible()) return false;
+          await assertDocument();
+          if (observationSignal.aborted || Date.now() >= deadline) return false;
+          await guide.locator(":scope > summary").click({ timeout: Math.max(1, deadline - Date.now()) });
+          await assertDocument();
+          return await content.isVisible() && (await readFixturePage(page, nativeKlaro, localStorageKlaro)).decisionReadback === "denied";
+        }, false);
+        guideCheck = { startedAtMs, checkedAtMs: elapsed(), verified };
+      }
+    }
     while (performance.now() < windowDeadline) {
       await wait(Math.ceil(windowDeadline - performance.now()), undefined, { signal: observationSignal });
     }
     observationSignal.throwIfAborted();
     await assertDocument();
-    const terminal = await readFixturePage(page, nativeKlaro, localStorageKlaro);
+    const terminal = await readFixturePage(page, nativeKlaro, localStorageKlaro, auditFixture || sameOriginRoute, sameOriginRoute);
     await assertDocument();
     observationSignal.throwIfAborted();
     last = terminal;
@@ -675,10 +795,10 @@ async function sampleAuditedPage(page: Page, target: string, trace: DocumentTrac
   } catch (error) {
     interruption = { error: changedDocument.signal.reason ?? error };
   } finally {
-    page.off("framenavigated", onNavigation);
+    unwatch();
   }
   const observedUntilMs = documentChangedAtMs ?? elapsed();
-  const network = trace.evidence(document, navigationStartedAtMs, observedUntilMs, nativeKlaro && captureReturn && !interruption, captureReturn && !interruption);
+  const network = trace.evidence(document, navigationStartedAtMs, observedUntilMs, nativeKlaro && !auditFixture && !sameOriginRoute && captureReturn && !interruption, captureReturn && !interruption);
   const writes = new Map<string, PageSample["storageWrites"][number]>();
   for (const { name, storageType } of last.writes) {
     if (/^[A-Za-z0-9_.:-]{1,80}$/.test(name) &&
@@ -708,19 +828,27 @@ async function sampleAuditedPage(page: Page, target: string, trace: DocumentTrac
       },
     },
   };
-  return { sample, first, last, earlierDocumentRequestsExcluded, interruption, cookieSnapshot, homepageActivity,
+  let pageAccess: ReturnSample["pageAccess"];
+  if (guideCheck && !interruption && guideCheck.checkedAtMs < observedUntilMs) {
+    const completed = guideCheck.verified && last.decisionReadback === "denied";
+    const network = trace.pageGuideNetwork(document, guideCheck.startedAtMs, observedUntilMs);
+    pageAccess = { interaction: "open_page_guide", status: completed ? "completed" : "unverified",
+      checkedAtMs: guideCheck.checkedAtMs, network: { ...network, coverage: completed ? network.coverage : "limited" } };
+  }
+  return { sample, first, last, earlierDocumentRequestsExcluded, interruption, cookieSnapshot, homepageActivity, pageAccess,
     crossOriginAnalytics, iframeAnalytics, workerAnalytics, crossOriginIframeAnalytics };
 }
 
-function decisionCookie(request: Request, klaroFixture: boolean, nativeKlaroConfig?: KlaroConfiguration): Promise<ReturnSample["decisionCookie"]> {
+function decisionCookie(request: Request, klaroFixture: boolean, nativeKlaroConfig?: KlaroCookieConfiguration): Promise<ReturnSample["decisionCookie"]> {
   return request.headerValue("cookie").then(
     header => {
       const cookies = (header ?? "").split(/;\s*/);
       if (nativeKlaroConfig) {
-        const received = cookies.filter(value => value.startsWith("klaro="));
+        const prefix = (nativeKlaroConfig.cookieName ?? "klaro") + "=";
+        const received = cookies.filter(value => value.startsWith(prefix));
         if (received.length === 0) return "not_sent";
         if (received.length !== 1) return "unknown";
-        const state = decodeKlaroServiceDecision(received[0]!.slice("klaro=".length), nativeKlaroConfig);
+        const state = decodeKlaroServiceDecision(received[0]!.slice(prefix.length), nativeKlaroConfig);
         return state === "denied" ? "sent" : state ? "not_sent" : "unknown";
       }
       if (!klaroFixture) return cookies.includes("certscore_fixture_choice=denied") ? "sent" : "not_sent";
@@ -740,8 +868,11 @@ function decisionCookie(request: Request, klaroFixture: boolean, nativeKlaroConf
 
 function pilotRequestGuard(page: Page, origin: string, allowedDocument: () => string, publicFixtureRoot: string | undefined,
   fixtureResourceOrigin: string | undefined, nativeKlaro: boolean, collectorOrigin?: string, captureIframeAnalytics?: boolean,
-  crossOriginFrameOrigin?: string, nestedIframe?: boolean, liveFixtureProof?: string, productionFixture = false) {
-  const publicAssets = publicFixtureRoot === ERGOVERITAS_KLARO_CANARY_ROOT
+  crossOriginFrameOrigin?: string, nestedIframe?: boolean, liveFixtureProof?: string) {
+  const auditFixture = publicFixtureRoot === ERGOVERITAS_KLARO_AUDIT_ROOT;
+  const publicAssets = auditFixture
+    ? ["journey.js", "analytics.json", "klaro-0.7.21.js", "dirty-fixture-v2.js", "dirty-replay.json"]
+    : publicFixtureRoot === ERGOVERITAS_KLARO_CANARY_ROOT
     ? ["journey.js", "analytics.json", "klaro-0.7.21.js"] : ["journey.js", "analytics.json"];
   function ownsCrossOriginFrame(frame: ReturnType<Page["mainFrame"]>, frameUrl: string) {
     if (!crossOriginFrameOrigin || !isFixtureAnalyticsFrame(frameUrl, crossOriginFrameOrigin)) return false;
@@ -797,14 +928,14 @@ function pilotRequestGuard(page: Page, origin: string, allowedDocument: () => st
             }
           } catch { /* Fail closed. */ }
         }
-      } else if (nativeKlaro) {
+      } else if (nativeKlaro && !auditFixture) {
         const path = new URL(request.url()).pathname;
         if (!request.redirectedFrom() && isPermittedHomepageAsset(request.method(), path)) {
           return route.fallback();
         }
       } else if (!publicFixtureRoot || request.method() === "GET" && !request.redirectedFrom() &&
           (publicAssets.some(file => request.url() === publicFixtureRoot + file) ||
-           publicFixtureRoot === ERGOVERITAS_KLARO_CANARY_ROOT && (productionFixture || localLiveKlaroEnabled()) &&
+           publicFixtureRoot === ERGOVERITAS_KLARO_CANARY_ROOT && localLiveKlaroEnabled() &&
            (allowedDocument() === publicFixtureRoot + "dirty.html" &&
               LIVE_KLARO_DIRTY_ASSETS.some(file => request.url() === publicFixtureRoot + file) ||
             [publicFixtureRoot + "dirty.html", publicFixtureRoot + "clean.html"].includes(allowedDocument()) &&
@@ -827,23 +958,20 @@ function pilotRequestGuard(page: Page, origin: string, allowedDocument: () => st
   };
 }
 
-export async function runCrossPageRejectPilot(
-  raw: unknown,
-  callerSignal?: AbortSignal,
-  production?: { grant: ErgoVeritasProductionGrant; parentScanId: string },
-): Promise<CrossPageRejectEvidence> {
+export async function runCrossPageRejectPilot(raw: unknown, callerSignal?: AbortSignal): Promise<CrossPageRejectEvidence> {
   const { scanId, auditedUrl, rejectUrl, fixtureResourceOrigin, captureCrossOriginAnalytics, captureIframeAnalytics,
-    captureWorkerAnalytics, fixtureCrossOriginFrameOrigin, captureNestedIframeAnalytics } = crossPageRejectPilotSchema.parse(raw);
+    captureWorkerAnalytics, fixtureCrossOriginFrameOrigin, captureNestedIframeAnalytics, routePolicy, localScopeScanId } = crossPageRejectPilotSchema.parse(raw);
+  const sameOriginRoute = routePolicy !== undefined;
+  const syntheticCollectors = sameOriginRoute ? localSyntheticCollectors(localScopeScanId, auditedUrl) : undefined;
   const collectorOrigin = captureCrossOriginAnalytics || captureIframeAnalytics || captureWorkerAnalytics || fixtureCrossOriginFrameOrigin
     ? fixtureResourceOrigin : undefined;
-  const productionPair = production && process.env.AWS_LAMBDA_RUNTIME_API && process.env.AWS_REGION &&
-    ergoVeritasProductionRejectTarget(auditedUrl) === rejectUrl &&
-    readErgoVeritasProductionGrant(production.grant, production.parentScanId, process.env.AWS_REGION);
-  if (production && !productionPair) throw new Error("unverified_production_cross_page_reject_grant");
-  const nativeKlaro = (productionPair && isErgoVeritasHomepageRejectPair(auditedUrl, rejectUrl)) ||
-    isLocalErgoVeritasHomepageReject(auditedUrl, rejectUrl, scanId);
+  const liveAuditFixture = localLiveKlaroAuditRejectEnabled() && ergoVeritasKlaroAuditRejectTarget(auditedUrl) === rejectUrl;
+  const nativeKlaro = sameOriginRoute || liveAuditFixture || isLocalErgoVeritasHomepageReject(auditedUrl, rejectUrl, scanId);
   const localLiveFixture = localLiveKlaroEnabled() && ergoVeritasKlaroRejectTarget(auditedUrl) === rejectUrl;
-  const publicCanary = new URL(auditedUrl).protocol === "https:";
+  const auditedTarget = new URL(auditedUrl);
+  const loopbackKlaro = isKlaroLoopbackRejectPair(auditedUrl, rejectUrl);
+  const trustedLoopback = loopbackKlaro && auditedTarget.origin === localKlaroFixtureOrigin();
+  const publicCanary = auditedTarget.protocol === "https:" && !trustedLoopback;
   let liveFixtureProof: string | undefined;
   if (fixtureCrossOriginFrameOrigin === ERGOVERITAS_NESTED_REJECT_ORIGIN) {
     const proof = process.env.CERTSCORE_LOCAL_ERGOVERITAS_NESTED_PROOF;
@@ -853,11 +981,12 @@ export async function runCrossPageRejectPilot(
     await assertPublicNetworkUrl(ERGOVERITAS_NESTED_REJECT_ORIGIN + ERGOVERITAS_NESTED_REJECT_PATH + "analytics.json", { signal: callerSignal });
     liveFixtureProof = proof;
   }
-  const publicFixtureRoot = localLiveFixture || productionPair && !nativeKlaro ? ERGOVERITAS_KLARO_CANARY_ROOT : ergoVeritasCrossPageRejectRootFor(auditedUrl);
-  const klaroFixture = publicFixtureRoot === ERGOVERITAS_KLARO_CANARY_ROOT || isKlaroLoopbackRejectPair(auditedUrl, rejectUrl);
-  const localStorageKlaro = !publicCanary && isKlaroLoopbackRejectPair(auditedUrl, rejectUrl) &&
+  const publicFixtureRoot = liveAuditFixture ? ERGOVERITAS_KLARO_AUDIT_ROOT :
+    localLiveFixture ? ERGOVERITAS_KLARO_CANARY_ROOT : ergoVeritasCrossPageRejectRootFor(auditedUrl);
+  const klaroFixture = publicFixtureRoot === ERGOVERITAS_KLARO_CANARY_ROOT || loopbackKlaro;
+  const localStorageKlaro = !publicCanary && loopbackKlaro &&
     process.env.CERTSCORE_FULL_SITE_KLARO_LOCAL_STORAGE === "1";
-  if (publicCanary && !nativeKlaro && (!publicFixtureRoot || (!productionPair && !localLiveFixture && process.env.CERTSCORE_ERGOVERITAS_CROSS_PAGE_REJECT_CANARY !== "1"))) {
+  if (publicCanary && !nativeKlaro && (!publicFixtureRoot || (!localLiveFixture && process.env.CERTSCORE_ERGOVERITAS_CROSS_PAGE_REJECT_CANARY !== "1"))) {
     throw new Error("ergoveritas_cross_page_reject_canary_disabled");
   }
   const start = performance.now();
@@ -866,6 +995,12 @@ export async function runCrossPageRejectPilot(
   const timedOut = AbortSignal.timeout(totalBudgetMs);
   const signal = AbortSignal.any([timedOut, ...(callerSignal ? [callerSignal] : [])]);
   const origin = new URL(auditedUrl).origin;
+  if (sameOriginRoute) {
+    if (localCrossPageRejectTarget(localScopeScanId, auditedUrl) !== rejectUrl || !publicNetworkGuardEnabled()) {
+      throw new Error("Local guarded cross-page execution required");
+    }
+    await Promise.all([auditedUrl, rejectUrl].map(url => assertPublicNetworkUrl(url, { signal })));
+  }
   const state: { outcome: CrossPageRejectEvidence["outcome"]; stage: CrossPageRejectTermination["stage"] } = {
     outcome: "baseline_incomplete", stage: "baseline",
   };
@@ -877,7 +1012,7 @@ export async function runCrossPageRejectPilot(
   let allowedDocument = auditedUrl;
   let trace: DocumentTrace | undefined;
   let rejectDocumentId: string | undefined;
-  let nativeConfig: KlaroConfiguration | undefined;
+  let nativeConfig: KlaroChoiceConfiguration | undefined;
   const canonicalRecipes = nativeKlaro ? buildCanonicalPostRefusalActionRecipes() : undefined;
   const stop = (failure: NavigationFailure) => {
     termination = { ...failure, stage: state.stage, atMs: elapsed() };
@@ -901,19 +1036,29 @@ export async function runCrossPageRejectPilot(
       ? { kind: "scan_target", authorizationId: "sharded_scan_exact_target.v1", normalizedUrl: rejectUrl, scanId }
       : { kind: "loopback", authorizationId: "loopback_local_lab" },
     crossPageRejectJourney: {
-      auditedUrl, production,
+      auditedUrl,
+      ...(sameOriginRoute ? { localScopeScanId } : {}),
       navigationTimeoutMs: navigationBudgetMs,
       isolateLoopbackIframe: Boolean(fixtureCrossOriginFrameOrigin),
       async beforeRejectNavigation(context, page, boundary) {
         try {
-          await context.route("**/*", pilotRequestGuard(page, origin, () => allowedDocument, publicFixtureRoot, fixtureResourceOrigin,
-            nativeKlaro, collectorOrigin, captureIframeAnalytics, fixtureCrossOriginFrameOrigin, captureNestedIframeAnalytics, liveFixtureProof, !!productionPair));
+          await context.route("**/*", sameOriginRoute ? async route => {
+            const request = route.request();
+            if (request.method() !== "GET" || request.redirectedFrom() || new URL(request.url()).origin !== origin) {
+              return route.abort("blockedbyclient");
+            }
+            if (request.isNavigationRequest() && (request.url() !== allowedDocument || request.frame() !== page.mainFrame())) {
+              return route.abort("blockedbyclient");
+            }
+            return route.fallback();
+          } : pilotRequestGuard(page, origin, () => allowedDocument, publicFixtureRoot, fixtureResourceOrigin,
+            nativeKlaro, collectorOrigin, captureIframeAnalytics, fixtureCrossOriginFrameOrigin, captureNestedIframeAnalytics, liveFixtureProof));
           if (liveFixtureProof) await page.addInitScript(() => {
             Object.defineProperty(window, "__certscoreErgoNestedCanary", { value: true });
           });
           await installCrossPageRejectProbe(page, nativeKlaro ? klaroBanner : banner);
           trace = await traceDocumentRequests(page, origin, elapsed, fixtureResourceOrigin, collectorOrigin, captureIframeAnalytics,
-            captureWorkerAnalytics, fixtureCrossOriginFrameOrigin, captureNestedIframeAnalytics);
+            captureWorkerAnalytics, fixtureCrossOriginFrameOrigin, captureNestedIframeAnalytics, syntheticCollectors);
           const opened = await openAuditedPage(page, auditedUrl, trace, elapsed, boundary);
           state.stage = "select_b";
           state.outcome = "link_unavailable";
@@ -928,7 +1073,8 @@ export async function runCrossPageRejectPilot(
           }
           state.stage = "baseline";
           state.outcome = "baseline_incomplete";
-          const captured = await sampleAuditedPage(page, auditedUrl, trace, opened, elapsed, boundary, nativeKlaro, localStorageKlaro);
+          const captured = await sampleAuditedPage(page, auditedUrl, trace, opened, elapsed, boundary, nativeKlaro, localStorageKlaro,
+            false, false, sameOriginRoute);
           before = captured.sample;
           if (captured.interruption) {
             return stop(failureDetails(captured.interruption.error, signal, timedOut));
@@ -968,9 +1114,8 @@ export async function runCrossPageRejectPilot(
             if ((await trace?.document())?.id !== document.id || page.url() !== rejectUrl)
               return stop({ reason: "document_changed" });
           }
-          const current = await readFixturePage(page, nativeKlaro, localStorageKlaro);
-          if (nativeKlaro && (!current.config || !nativeConfig ||
-              JSON.stringify(current.config.services) !== JSON.stringify(nativeConfig.services))) {
+          const current = await readFixturePage(page, nativeKlaro, localStorageKlaro, liveAuditFixture || sameOriginRoute, sameOriginRoute);
+          if (nativeKlaro && !sameKlaroScope(current.config, nativeConfig)) {
             return stop({ reason: "reject_control_unverified" });
           }
           if (current.decisionReadback === "accepted" || current.decisionReadback === "denied") {
@@ -1007,17 +1152,29 @@ export async function runCrossPageRejectPilot(
           if (localStorageKlaro && (await readFixturePage(page, false, true)).decisionReadback !== "denied") {
             throw new JourneyFailure({ reason: "reject_confirmation_unverified" });
           }
+          const storageConfig = nativeConfig && "storageKey" in nativeConfig ? nativeConfig : undefined;
+          if (storageConfig) {
+            const saved = await readFixturePage(page, true, false, false, true);
+            if (!sameKlaroScope(saved.config, storageConfig) || saved.storedDecision !== "denied") {
+              throw new JourneyFailure({ reason: "reject_confirmation_unverified" });
+            }
+          }
           reject.settledUntilMs = elapsed();
           state.stage = "return_a";
           allowedDocument = auditedUrl;
-          trace.startReturnScoring();
+          trace.startReturnScoring(sameOriginRoute);
           const opened = await openAuditedPage(page, auditedUrl, trace, elapsed, boundary);
-          const delivered = await decisionCookie(opened.request, klaroFixture, nativeConfig);
-          const captured = await sampleAuditedPage(page, auditedUrl, trace, opened, elapsed, boundary, nativeKlaro, localStorageKlaro, true);
+          const delivered = storageConfig ? "not_sent" : await decisionCookie(opened.request, klaroFixture,
+            nativeConfig && !("storageKey" in nativeConfig) ? nativeConfig : undefined);
+          const openPageGuide = isKlaroLoopbackRejectPair(auditedUrl, rejectUrl) &&
+            (isKlaroLoopbackHomepage(auditedUrl) || isLocalKlaroRejectReturnPage(auditedUrl));
+          const captured = await sampleAuditedPage(page, auditedUrl, trace, opened, elapsed, boundary,
+            nativeKlaro, localStorageKlaro, true, openPageGuide, sameOriginRoute);
           if (captured.sample.documentId === before.documentId || captured.sample.documentId === reject.documentId) {
             throw new JourneyFailure({ reason: "document_changed" });
           }
-          const observed = captured.interruption ? "unknown" : captured.last.decisionReadback;
+          const observed = captured.interruption || sameOriginRoute && !sameKlaroScope(captured.last.config, nativeConfig)
+            ? "unknown" : captured.last.decisionReadback;
           const timeline = captured.last.extended;
           returned = {
             ...captured.sample,
@@ -1027,11 +1184,16 @@ export async function runCrossPageRejectPilot(
             ...(captured.crossOriginIframeAnalytics ? { crossOriginIframeAnalytics: captured.crossOriginIframeAnalytics } : {}),
             ...(captured.homepageActivity ? { homepageActivity: captured.homepageActivity } : {}),
             decisionCookie: delivered,
-            ...(localStorageKlaro ? { localStorageDecision: {
-              key: KLARO_LOOPBACK_CONSENT_COOKIE, onReject: "denied" as const,
-              onReturn: { start: captured.first.storedDecision, end: captured.interruption ? "unknown" : captured.last.storedDecision },
+            ...(localStorageKlaro || storageConfig ? { localStorageDecision: {
+              key: storageConfig?.storageKey ?? KLARO_LOOPBACK_CONSENT_COOKIE, onReject: "denied" as const,
+              onReturn: {
+                start: !storageConfig || sameKlaroScope(captured.first.config, storageConfig) ? captured.first.storedDecision : "unknown",
+                end: captured.interruption || storageConfig && !sameKlaroScope(captured.last.config, storageConfig)
+                  ? "unknown" : captured.last.storedDecision,
+              },
             } } : {}),
             decisionReadback: observed,
+            ...(captured.pageAccess && { pageAccess: captured.pageAccess }),
             prompt: { start: captured.first.prompt, end: captured.interruption ? "unknown" : captured.last.prompt },
             consentTimeline: !nativeKlaro && timeline?.transitions.length ? {
               transitions: timeline.transitions, truncated: timeline.timelineTruncated,
@@ -1046,17 +1208,33 @@ export async function runCrossPageRejectPilot(
           }
           const { actionControlProof, decisionEvidence, interactionDiagnostics } = packet;
           const exactRejectTarget = createHash("sha256").update(rejectUrl).digest("hex");
-          if (packet.exactTargetSha256 === exactRejectTarget && actionControlProof.authorizedTargetSha256 === exactRejectTarget &&
-              interactionDiagnostics.navigation.finalUrlAuthorized && interactionDiagnostics.navigation.documentCommitted &&
-              delivered === "sent" && observed !== "unknown") {
+          const actionBound = packet.exactTargetSha256 === exactRejectTarget && actionControlProof.authorizedTargetSha256 === exactRejectTarget &&
+            interactionDiagnostics.navigation.finalUrlAuthorized && interactionDiagnostics.navigation.documentCommitted;
+          if (actionBound && delivered === "sent" && observed !== "unknown") {
+            const requests = sameOriginRoute || returned.networkCapture === "complete"
+              ? trace.scoringRequests(opened.document, returned.navigationStartedAtMs, returned.observedUntilMs) : [];
             returnScoringEvidence = {
               policyVersion: "cross_page_reject_return_collection.v1",
               documentId: returned.documentId,
               action: { actionControlProof, decisionEvidence, interactionDiagnostics },
               storageCapturedAtMs: captured.cookieSnapshot?.atMs,
               cookies: captured.cookieSnapshot?.items ?? [],
-              requests: returned.networkCapture === "complete" ? trace.scoringRequests(opened.document, returned.navigationStartedAtMs, returned.observedUntilMs) : [],
+              requests,
             };
+          }
+          if (sameOriginRoute && actionBound &&
+              (delivered === "sent" && observed !== "unknown" ||
+                storageConfig && returned.localStorageDecision?.onReturn.end === "denied" && observed === "denied")) {
+            const activity = trace.sameOriginReturnActivity(opened.document, returned.navigationStartedAtMs, returned.observedUntilMs);
+            const unclassified = trace.unclassifiedJsonRequests(opened.document, returned.navigationStartedAtMs, returned.observedUntilMs);
+            if (unclassified.length) {
+              returned.unclassifiedJsonRequests = unclassified.length;
+              returned.unclassifiedJsonResources = unclassified.flatMap(row => jsonResourceLabel(row.path));
+            }
+            returned.sameOriginActivity = activity.requests;
+            if (activity.complete && observed === "denied" && returned.observedWindowMs >= returned.requestedWindowMs) {
+              returned.sameOriginActivityScope = "main_document_same_origin_get";
+            }
           }
           state.outcome = "completed";
         } catch (error) {
@@ -1077,7 +1255,7 @@ export async function runCrossPageRejectPilot(
   }
   return crossPageRejectEvidenceSchema.parse({
     contractVersion: "certscore.cross-page-reject-evidence.v1", synthetic: true,
-    scanId, auditedUrl, rejectUrl, outcome: state.outcome, before, reject, returned, termination, returnScoringEvidence,
+    scanId, auditedUrl, rejectUrl, routePolicy, outcome: state.outcome, before, reject, returned, termination, returnScoringEvidence,
     rejectAttempt: dispatchedAtMs !== undefined ? { dispatchedAtMs, status: click === "completed" || click === "confirmed_after_error"
       ? "completed" : click === "failed_after_dispatch" ? "failed" : "dispatched" } : undefined,
     elapsedMs: elapsed(),

@@ -464,10 +464,15 @@ test("renders a multi-section canonical report as a valid bounded PDF", async ()
   const longCellPdf = renderCanonicalReportPdf(longCellReport);
   assert.ok(longCellPdf.toString("latin1").includes("FINAL_RETAINED_CLAUSE"), "Long table cells must continue without losing their final evidence");
   const dashboards = appendixEvidenceLines(richReport, { text: () => [], heading: text => ({ text }) });
-  assert.deepEqual(dashboards.policy[0]!.overview!.metrics.map(metric => metric.value), ["1", "1", "1"]);
-  assert.equal(dashboards.storage[0]!.overview!.metrics[2]!.value, "1", "Cookie-domain counts exclude external-service-only domains");
-  assert.equal(dashboards.external[0]!.overview!.metrics[1]!.value, "1", "External-domain counts exclude cookie-only domains");
-  assert.equal(dashboards.security[0]!.overview!.metrics[1]!.value, "Not retained", "A missing plugin inventory cannot become a zero-plugin result");
+  const metrics = (section: keyof typeof dashboards) => {
+    const overview = dashboards[section].find(line => line.overview)?.overview;
+    assert.ok(overview, `Expected the ${section} overview`);
+    return Object.fromEntries(overview.metrics.map(metric => [metric.label, metric.value]));
+  };
+  assert.deepEqual(metrics("policy"), { "Disclosure checks": "1", "Retained policy source URLs": "1", "Retained policy passages": "1" });
+  assert.equal(metrics("storage")["Retained domains"], "1", "Cookie-domain counts exclude external-service-only domains");
+  assert.equal(metrics("external")["Retained domains"], "1", "External-domain counts exclude cookie-only domains");
+  assert.equal(metrics("security").Plugins, "Not retained", "A missing plugin inventory cannot become a zero-plugin result");
   const richBefore = JSON.stringify(richReport);
   const richPdf = renderCanonicalReportPdf(richReport, { brandName: "Northstar Research", brandLogo: { body: logo, contentType: "image/png" } });
   assert.equal(JSON.stringify(richReport), richBefore, "Rendering must never change canonical evidence or scoring inputs");

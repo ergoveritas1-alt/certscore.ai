@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import { isDeepStrictEqual } from "node:util";
 import sharp from "sharp";
-import { consentControlVisualComparisonSchema, CONSENT_VISUAL_COMPARISON_VERSION, verifyConsentControlInspection, verifiedMainFrameVisualCapture,
+import { consentControlVisualComparisonSchema, consentVisualSurround, CONSENT_VISUAL_COMPARISON_VERSION,
+  CONSENT_VISUAL_SAMPLE_RADIUS as BACKGROUND_SAMPLE_RADIUS, verifyConsentControlInspection, verifiedMainFrameVisualCapture, verifiedConsentVisualBounds,
   type ConsentControlVisualComparison, type ScreenshotArtifact, type ConsentUiObservation } from "@certscore/contracts";
 import type { ConsentControlGeometryArtifact, ConsentControlCandidateEvidence } from "./consent-control-geometry.js";
 
@@ -188,6 +189,10 @@ export async function measureConsentControlVisualComparison(input: {
       geometry.controlInspection?.structuralCoverage !== "complete" && !verifiedMainFrameVisualCapture(geometry) || Date.now() >= (input.deadlineAtMs ?? Infinity)) return undefined;
   const pair = comparisonPair(geometry);
   if (!pair) return undefined;
+  const acceptBounds = verifiedConsentVisualBounds(geometry, pair.accept);
+  const rejectBounds = verifiedConsentVisualBounds(geometry, pair.reject);
+  if (!acceptBounds || !rejectBounds || (pair.accept.frameContext.frameKind === "child_frame" &&
+      !(Math.abs(Date.parse(geometry.iframeVisualCapture!.capturedAt) - input.screenshotCapturedAtMs) <= 500))) return undefined;
   try {
     // Full-page, clipped, scaled and device-pixel-ratio captures need a separately
     // verified transform. Do not guess one from image dimensions.
@@ -195,29 +200,35 @@ export async function measureConsentControlVisualComparison(input: {
     const metadata = await decoder.metadata();
     if (metadata.width !== geometry.viewport.width || metadata.height !== geometry.viewport.height ||
         Date.now() >= (input.deadlineAtMs ?? Infinity)) return undefined;
-    const boxes = [pair.accept.boundingBox, pair.reject.boundingBox];
-    if (boxes.some(({x, y, width, height}) => x < 12 || y < 12 ||
-        x + width + 12 > metadata.width! || y + height + 12 > metadata.height! ||
-        width < 24 || height < 16 || width * height > 150_000)) return undefined;
+    const boxes = [acceptBounds, rejectBounds].map(([x, y, width, height]) => ({ x, y, width, height }));
+    const viewportWidth = metadata.width;
+    const viewportHeight = metadata.height;
+    const surrounds = boxes.map(({ x, y, width, height }) => consentVisualSurround([x, y, width, height], viewportWidth, viewportHeight));
+    if (surrounds.includes("insufficient") || boxes.some(({ width, height }) =>
+      width < 24 || height < 16 || width * height > 150_000)) return undefined;
     // Decode one exact analysis rectangle containing every original sample,
-    // including the full surrounding ring. No resize, resampling, extra decode
-    // or cropped artifact. The original full image remains retained and hashed.
-    const left = Math.floor(Math.min(...boxes.map(box => box.x))) - 12;
-    const top = Math.floor(Math.min(...boxes.map(box => box.y))) - 12;
+    // including the visible ring. Three full sides are required. This covers
+    // viewport-edge banners with standard margins without sampling offscreen.
+    const left = Math.max(0, Math.floor(Math.min(...boxes.map(box => box.x))) - BACKGROUND_SAMPLE_RADIUS);
+    const top = Math.max(0, Math.floor(Math.min(...boxes.map(box => box.y))) - BACKGROUND_SAMPLE_RADIUS);
     const crop = {left, top,
-      width: Math.ceil(Math.max(...boxes.map(box => box.x + box.width))) + 12 - left,
-      height: Math.ceil(Math.max(...boxes.map(box => box.y + box.height))) + 12 - top};
+      width: Math.min(viewportWidth, Math.ceil(Math.max(...boxes.map(box => box.x + box.width))) + BACKGROUND_SAMPLE_RADIUS) - left,
+      height: Math.min(viewportHeight, Math.ceil(Math.max(...boxes.map(box => box.y + box.height))) + BACKGROUND_SAMPLE_RADIUS) - top};
     const { data, info } = await decoder.extract(crop).removeAlpha().toColourspace("srgb").raw().toBuffer({ resolveWithObject: true });
     if (info.width !== crop.width || info.height !== crop.height || info.channels !== 3 ||
         Date.now() >= (input.deadlineAtMs ?? Infinity)) return undefined;
-    const measure = (candidate: ConsentControlCandidateEvidence) => {
-      const { x, y, width, height } = candidate.boundingBox;
+    const measure = (candidate: ConsentControlCandidateEvidence, bounds: [number, number, number, number]) => {
+      const [x, y, width, height] = bounds;
       const left = Math.floor(x), top = Math.floor(y), right = Math.ceil(x + width), bottom = Math.ceil(y + height);
       const interior = createRgbHistogram(), background = createRgbHistogram();
       const emphasisOffsets: number[] = [];
       // Subsample large interiors; per-control work stays under 40k pixels.
       const stride = Math.max(1, Math.ceil(Math.sqrt(width * height / 20_000)));
-      for (let py = top - 12; py < bottom + 12; py++) for (let px = left - 12; px < right + 12; px++) {
+      const sampleTop = Math.max(0, top - BACKGROUND_SAMPLE_RADIUS);
+      const sampleBottom = Math.min(viewportHeight, bottom + BACKGROUND_SAMPLE_RADIUS);
+      const sampleLeft = Math.max(0, left - BACKGROUND_SAMPLE_RADIUS);
+      const sampleRight = Math.min(viewportWidth, right + BACKGROUND_SAMPLE_RADIUS);
+      for (let py = sampleTop; py < sampleBottom; py++) for (let px = sampleLeft; px < sampleRight; px++) {
         const at = ((py - crop.top) * info.width + px - crop.left) * 3;
         if (px >= left + 4 && px < right - 4 && py >= top + 4 && py < bottom - 4) {
           if ((px - left) % stride === 0 && (py - top) % stride === 0)
@@ -236,11 +247,12 @@ export async function measureConsentControlVisualComparison(input: {
         fillContrast: round((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)),
         outerEmphasisFraction: round(changed / emphasisOffsets.length), backgroundUniformity: round(surrounding.fraction), interiorUniformity: round(fill.fraction) };
     };
-    const accept = measure(pair.accept), reject = measure(pair.reject);
+    const accept = measure(pair.accept, acceptBounds), reject = measure(pair.reject, rejectBounds);
     if (!accept || !reject || Date.now() >= (input.deadlineAtMs ?? Infinity)) return undefined;
     const mainFrameCapture = geometry.controlInspection?.structuralCoverage === "complete" ? undefined : verifiedMainFrameVisualCapture(geometry);
     const parsed = consentControlVisualComparisonSchema.safeParse({ version: mainFrameCapture ? "consent_control_visual_comparison.v2" : CONSENT_VISUAL_COMPARISON_VERSION,
       ...(mainFrameCapture ? {mainFrameCapture} : {}),
+      ...(surrounds.includes("single_edge") ? { viewportEdgeSampling: "visible_ring.v1" } : {}),
       documentToken: geometry.documentIdentity.token, screenshotArtifactRef: geometry.screenshotArtifactRef,
       screenshotSha256: createHash("sha256").update(screenshotBytes).digest("hex"), imageWidth: metadata.width, imageHeight: metadata.height, captureSkewMs, accept, reject });
     return parsed.success ? parsed.data : undefined;

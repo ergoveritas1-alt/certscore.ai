@@ -21,12 +21,12 @@ const envelope = (proof: RejectFirstLayerProof) => JSON.stringify({
   version:"certscore.reject-preparation-release.v1",preparationId:binding.preparationId,proof,
 });
 
-test("only the immutable isolated synthetic scan on an exact owned fixture can prepare a browser", () => {
+test("the retired synthetic canary cannot prepare a browser even with the historical configuration", () => {
   const name = "certscore-v2-dag-local-ar-canary-20261123";
   const env = {AWS_LAMBDA_FUNCTION_NAME:name,AWS_LAMBDA_FUNCTION_VERSION:"6",CERTSCORE_REJECT_PREPARATION_CANARY_ENABLED:"1"};
   const payload = {targetUrl,functionName:name+":6",awsRegion:"eu-central-1",resultPurpose:"synthetic_verification",targetEnvironment:"production",
     postRefusalObservation:{enabled:true,interactionAuthorization:{kind:"owned_canary",authorizationId:"ergoveritas_owned_post_refusal_canary.v1"}}};
-  assert.ok(rejectPreparationCanaryEnabled(payload,env));
+  assert.equal(rejectPreparationCanaryEnabled(payload,env),false);
   assert.equal(rejectPreparationCanaryEnabled(payload,{}),false);
   for (const changed of [{targetUrl:targetUrl+"?x=1"},{functionName:name+":5"},{awsRegion:"us-west-1"},
     {targetUrl:targetUrl.replace("www.","")},{resultPurpose:"persisted_scan"}]) {

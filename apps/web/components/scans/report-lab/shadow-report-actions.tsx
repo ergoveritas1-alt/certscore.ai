@@ -83,7 +83,7 @@ export function ShadowReportShareMenu({ reportUrl, scanId, siteLabel, fullSite =
   const requestedFocus = new URL(reportUrl, "https://certscore.ai").searchParams.get("reviewFocus");
   const focusQuery = requestedFocus === "gdpr_eprivacy" || requestedFocus === "ccpa_cpra" ? `&reviewFocus=${requestedFocus}` : "";
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
-  const pdfHref = `/api/scans/${encodeURIComponent(scanId)}/report-export?format=pdf&reviewFocus=gdpr_eprivacy${fullSite ? "&scope=full-site" : ""}`;
+  const pdfHref = `/api/scans/${encodeURIComponent(scanId)}/report-export?format=pdf${focusQuery || "&reviewFocus=gdpr_eprivacy"}${fullSite ? "&scope=full-site" : ""}`;
   const emailSubject = `CertScore.ai scan report for ${siteLabel}`;
   const emailBody = `Review the CertScore.ai scan report for ${siteLabel}:\n\n${new URL(reportUrl, "https://certscore.ai").toString()}${canExportPdf ? `\n\nDownload the PDF with your workspace header (sign-in and workspace access required):\n${new URL(pdfHref, "https://certscore.ai").toString()}` : ""}`;
 

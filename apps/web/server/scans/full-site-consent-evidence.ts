@@ -26,15 +26,17 @@ async function loadIndividualSelection(record: ReportScan, pages: ScopePages): P
 }
 
 function presentIndividualSelection(individualSelection: LocalIndividualSelection, pageId: string): IndividualSelectionAssessment {
-  if (individualSelection.status === "unavailable") return { ...individualSelection, pageId };
+  const { initialPreferences: _initialPreferences, consentExpiryRenewal: _consentExpiryRenewal, ...selection } = individualSelection;
+  if (selection.status === "unavailable") return { ...selection, pageId };
 
-  const counts = summarizeIndividualSelection(individualSelection);
+  const counts = summarizeIndividualSelection(selection);
+  const { consentControlCoverage: _consentControlCoverage, ...publicSelection } = selection;
   return {
-    ...individualSelection,
+    ...publicSelection,
     pageId,
     analyticsRequestCount: counts.analytics,
     unexpectedAdvertisingRequestCount: counts.advertising,
-    requests: individualSelection.requests.map(request => ({
+    requests: selection.requests.map(request => ({
       ...request, purpose: individualSelectionResources[request.resource],
     })),
   };

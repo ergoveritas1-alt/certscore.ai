@@ -50,24 +50,28 @@ try {
     assert.equal(await page.locator("time").innerText(), expected);
     assert.equal(await page.locator("time").getAttribute("datetime"), "2026-10-08T00:22:22.000Z");
 
-    const timeline = page.getByRole("region", { name: "Pre-consent page event timeline", exact: true });
+    const timeline = page.locator("#page-event-timeline");
+    const preConsent = timeline.getByRole("button", { name: "Pre-consent", exact: true });
+    const accept = timeline.getByRole("button", { name: "Accept", exact: true });
+    const reject = timeline.getByRole("button", { name: "Reject", exact: true });
     await timeline.waitFor();
-    assert.equal(await timeline.getByRole("button", { name: "Pre-consent", exact: true }).getAttribute("aria-pressed"), "true");
+    assert.equal(await preConsent.getAttribute("aria-pressed"), "true");
     assert.equal(imageRequests, 0, "screenshots load only on request");
-    await page.getByRole("button", { name: "Accept", exact: true }).click();
-    const accept = page.getByRole("region", { name: "Post accept click page event timeline", exact: true });
-    await accept.getByText("Accepted activity", { exact: true }).waitFor();
-    await accept.getByText("Limited", { exact: true }).waitFor();
-    assert.equal(await accept.getByText("Cookie/storage", { exact: true }).count(), 0);
-    assert.equal(await accept.locator('[class*="rose-"]').count(), 0, "ordinary post-Accept activity stays neutral");
-    await page.getByRole("button", { name: "Reject", exact: true }).focus();
+    await accept.click();
+    await timeline.getByText("Accepted activity", { exact: true }).waitFor();
+    assert.equal(await accept.getAttribute("aria-pressed"), "true");
+    await timeline.getByText("Limited", { exact: true }).waitFor();
+    assert.equal(await timeline.getByText("Cookie/storage", { exact: true }).count(), 0);
+    assert.equal(await timeline.locator('[class*="rose-"]').count(), 0, "ordinary post-Accept activity stays neutral");
+    await reject.focus();
     await page.keyboard.press("Enter");
-    const reject = page.getByRole("region", { name: "Post reject click page event timeline", exact: true });
-    const issue = reject.getByText("Non-essential request", { exact: true });
+    const issue = timeline.getByText("Non-essential request", { exact: true });
     await issue.waitFor();
+    assert.equal(await reject.getAttribute("aria-pressed"), "true");
     assert.match(await issue.getAttribute("class") ?? "", /text-rose/);
-    await page.getByRole("button", { name: "Pre-consent", exact: true }).click();
+    await preConsent.click();
     await timeline.getByText("Cookie/storage", { exact: true }).waitFor();
+    assert.equal(await preConsent.getAttribute("aria-pressed"), "true");
     assert.equal(await timeline.locator('[class*="rose-"]').count(), 0, "unclassified storage stays neutral");
 
     for (const title of ["Contact", "Newsletter"]) {

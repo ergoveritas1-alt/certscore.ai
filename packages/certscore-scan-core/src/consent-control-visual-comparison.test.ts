@@ -121,6 +121,57 @@ test("retained pixels distinguish fill and outline emphasis from equal or Reject
   }
 });
 
+test("a control eight pixels from one viewport edge retains the paired measurements", async () => {
+  const fixture = await consentVisualFixture();
+  const accept = fixture.geometry.candidates[0]!.boundingBox;
+  const reject = fixture.geometry.candidates[1]!.boundingBox;
+  Object.assign(accept, { x: 8, left: 8, right: 8 + accept.width });
+  const container = fixture.geometry.containers[0]!.boundingBox;
+  Object.assign(container, { x: 0, left: 0, width: container.right });
+  const { width, height } = fixture.geometry.viewport;
+  const screenshotBytes = await sharp(Buffer.from(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">
+      <rect width="100%" height="100%" fill="white"/>
+      <rect x="${accept.x}" y="${accept.y}" width="${accept.width}" height="${accept.height}" fill="#134275"/>
+      <rect x="${reject.x}" y="${reject.y}" width="${reject.width}" height="${reject.height}" fill="#eeeeee"/>
+    </svg>`,
+  )).png().toBuffer();
+  const comparison = await measureConsentControlVisualComparison({ ...fixture, screenshotBytes });
+  assert.ok(comparison);
+  assert.equal(comparison.accept.bounds[0], 8);
+  assert.equal(comparison.viewportEdgeSampling, "visible_ring.v1");
+  assert.equal(consentControlVisualComparisonSchema.safeParse({ ...comparison, viewportEdgeSampling: undefined }).success, false);
+  assert.ok(hasMaterialAcceptVisualProminence(comparison));
+});
+
+test("a verified iframe offset binds both controls to the original top-viewport pixels", async () => {
+  const fixture = await consentVisualFixture();
+  const baseline = await measureConsentControlVisualComparison(fixture);
+  assert.ok(baseline);
+  const geometry = fixture.geometry;
+  const [accept, reject] = geometry.candidates;
+  geometry.iframeVisualCapture = {
+    version: "consent_iframe_visual_capture.v1", frameUrl: "about:srcdoc", documentToken: geometry.documentIdentity!.token,
+    capturedAt: geometry.capturedAt, screenshotArtifactRef: geometry.screenshotArtifactRef!,
+    contentBox: [32, 24, 540, 250], candidateIds: [accept!.candidateId, reject!.candidateId],
+  };
+  for (const candidate of [accept!, reject!]) {
+    candidate.frameContext = { frameKind: "child_frame", frameUrl: "about:srcdoc" };
+    candidate.viewport = { width: 540, height: 250 };
+    const b = candidate.boundingBox;
+    Object.assign(b, { x: b.x - 32, left: b.left - 32, right: b.right - 32,
+      y: b.y - 24, top: b.top - 24, bottom: b.bottom - 24 });
+  }
+  assert.deepEqual(await measureConsentControlVisualComparison(fixture), baseline);
+  const proof = geometry.iframeVisualCapture;
+  for (const replacement of [undefined, { ...proof, documentToken: "different-loader" },
+    { ...proof, capturedAt: new Date(Date.parse(geometry.capturedAt) + 101).toISOString() },
+    { ...proof, frameUrl: "about:blank" }, { ...proof, screenshotArtifactRef: "other.png" }]) {
+    geometry.iframeVisualCapture = replacement;
+    assert.equal(await measureConsentControlVisualComparison(fixture), undefined);
+  }
+});
+
 test("ambiguous pairs, incomplete inventory, child frames, stale or scaled images cannot create visual evidence", async () => {
   const fixture = await consentVisualFixture();
   for (const mutate of [

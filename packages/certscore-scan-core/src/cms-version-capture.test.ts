@@ -58,6 +58,34 @@ test("deadline bounds a stalled fetch, stalled body and parent abort", async () 
   assert.equal(await pending, null);
 });
 
+test("passive embed inventory distinguishes controls from ordinary markup and omits stale evidence", async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    const capture = () => readDocumentSiteMetadata(page, () => ({ token: "local-loader" }), false, true);
+    const dialogContent = "<span>Information</span>".repeat(20);
+    await page.setContent(`<html lang="en"><body><div role="dialog" tabindex="0">${dialogContent}
+      <button>Read about this page</button></div></body></html>`);
+    const empty = (await capture())?.embedActivationInventory;
+    assert.equal(empty?.status, "complete");
+    assert.deepEqual(empty.candidates, []);
+
+    await page.setContent(`<html lang="en"><body>
+      <button onclick="this.dataset.clicked='true'">Load external video</button>
+      <template><iframe data-src="https://example.invalid/video"></iframe></template>
+    </body></html>`);
+    const observed = (await capture())?.embedActivationInventory;
+    assert.deepEqual(observed?.candidates, [
+      { tag: "button", signal: "activation_label" }, { tag: "iframe", signal: "deferred_embed_source" },
+    ]);
+    assert.equal(observed.status, "limited");
+    assert.deepEqual(observed.limitations, ["isolated_content"]);
+    assert.equal(await page.locator("button").getAttribute("data-clicked"), null);
+    let documentRead = 0;
+    assert.equal(await readDocumentSiteMetadata(page, () => ({ token: String(documentRead++) }), false, true), null);
+  } finally { await browser.close(); }
+});
+
 test("real local browser captures comments, curated assets and one linked feed", async () => {
   const hits: string[] = [];
   const server = createServer((req, res) => {
@@ -104,15 +132,22 @@ test("production runtime lane retains a feed declaration and GPC never repeats i
   const root = await mkdtemp(join(tmpdir(), "certscore-cms-runtime-"));
   const browser = await chromium.launch({ headless: true });
   try {
-    for (const gpc of [false, true]) {
+    for (const { gpc, executionProfile } of [
+      { gpc: false, executionProfile: undefined }, { gpc: true, executionProfile: undefined },
+      { gpc: false, executionProfile: "inventory_only" },
+    ] as const) {
       const result = await preConsentRuntimeScanner({ url, normalizedUrl: url, browser, scanStartedAtMs: Date.now(), internalBudgetMs: 20_000,
-        artifactWriter: await createArtifactWriter(join(root, String(gpc))), captureScope: "runtime_evidence", waitMode: "fast", screenshotMode: "never", globalPrivacyControlEnabled: gpc });
-      const proof = result.domSnapshots.at(-1)?.siteMetadata?.versionEvidence?.find(row => row.kind === "feed_generator");
-      assert.equal(proof?.version, gpc ? undefined : "6.8");
+        artifactWriter: await createArtifactWriter(join(root, executionProfile ?? String(gpc))), captureScope: "runtime_evidence", executionProfile,
+        waitMode: "fast", screenshotMode: "never", globalPrivacyControlEnabled: gpc });
+      const snapshot = result.domSnapshots.at(-1);
+      const proof = snapshot?.siteMetadata?.versionEvidence?.find(row => row.kind === "feed_generator");
+      assert.equal(proof?.version, gpc || executionProfile ? undefined : "6.8");
       assert.equal(feedRequests, 1);
-      assert.ok(result.domSnapshots.at(-1)?.documentIdentity?.token);
-      const context = result.domSnapshots.at(-1)?.siteMetadata?.googleTagContext;
-      assert.equal(context?.documentToken, result.domSnapshots.at(-1)?.documentIdentity?.token);
+      assert.ok(snapshot?.documentIdentity?.token);
+      assert.equal(snapshot.siteMetadata?.embedActivationInventory?.status, gpc ? undefined : "complete");
+      if (!gpc) assert.equal(snapshot.runtimeDocumentCapture?.response?.documentToken, snapshot.documentIdentity.token);
+      const context = snapshot.siteMetadata?.googleTagContext;
+      assert.equal(context?.documentToken, snapshot.documentIdentity.token);
       assert.deepEqual(context?.rows.map(row => row.destinations[0]?.namespace), ["G", "AW"]);
       assert.equal(context?.backendAdsLink, "not_observable");
     }

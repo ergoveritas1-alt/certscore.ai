@@ -1,7 +1,7 @@
 import { handler, runLocalV2DagLambdaArtifactChain } from '../apps/v2-dag-lambda/src/handler';
 import { LocalDiskS3Client } from './run-local-v2-dag-lambda-parity';
 import type { SendMessageCommand } from '@aws-sdk/client-sqs';
-import { isLocalKlaroScanTarget } from '@certscore/scan-core/public-network-guard';
+import { isLocalKlaroScanTarget, isScopedLocalOneTrustRejectReturn } from '@certscore/scan-core/public-network-guard';
 
 const send = (message: unknown) => new Promise<void>((resolve, reject) => {
   if (!process.send) { reject(new Error('Local policy worker requires IPC.')); return; }
@@ -12,10 +12,12 @@ process.once('message', async (input: {payload: unknown; storageRoot: string; wo
     const record = input.payload as {workerLane?: string; targetEnvironment?: string; scanId?: string; targetUrl?: string};
     if (record.workerLane !== 'policy_evidence' || record.targetEnvironment !== 'local') throw new Error('Only local policy work may use this entrypoint.');
     const s3 = new LocalDiskS3Client(input.storageRoot);
-    const offlineKlaro = record.scanId === process.env.CERTSCORE_FULL_SITE_CROSS_PAGE_REJECT_SCAN_ID &&
-      record.targetUrl && isLocalKlaroScanTarget(record.targetUrl);
+    const offlineFixture = !!record.targetUrl && (
+      (record.scanId === process.env.CERTSCORE_FULL_SITE_CROSS_PAGE_REJECT_SCAN_ID && isLocalKlaroScanTarget(record.targetUrl)) ||
+      isScopedLocalOneTrustRejectReturn(record.targetUrl, record.scanId)
+    );
     const result = await handler(input.payload, {s3Client: s3, s3GetClient: s3, workspaceRoot: input.workspaceRoot,
-      runArtifactChain: offlineKlaro ? (payload, options) => runLocalV2DagLambdaArtifactChain(payload, {
+      runArtifactChain: offlineFixture ? (payload, options) => runLocalV2DagLambdaArtifactChain(payload, {
         ...options, s3Client: s3, workspaceRoot: input.workspaceRoot,
         localPolicyNanoAssistProvider: {
           // The canary roster contains no policy documents. Leave those findings unobserved.

@@ -69,8 +69,9 @@ test("a persisted report delivers the full inventory without reading page eviden
     await build({entryPoints:[resolve("apps/web/server/scans/full-site-report.ts")],outfile:output,bundle:true,platform:"node",format:"cjs",packages:"external",plugins:[{name:"fixtures",setup(builder){
       const fixtures:Record<string,string>={
         "server-only":"",
-        "@website-signal-risk-scanner/db":`export function query(){throw new Error('Evidence must not be queried');} export const loadFullSiteCrawl=query,loadFullSitePages=query;`,
-        "./full-site-score":`export function loadAdditionalAcceptFormRows(){throw new Error('Forms must not be rebuilt');} export function loadFullSiteScore(){throw new Error('Score must not be rebuilt');}`,
+        "@website-signal-risk-scanner/db":`export function query(){throw new Error('Evidence must not be queried');}
+          export const loadFullSiteCrawl=query, loadFullSitePages=query, readFullSiteArtifact=query;`,
+        "./full-site-score":`export function loadFullSiteScore(){throw new Error('Score must not be rebuilt');}`,
         "./full-site-reviewed-policies":`export function loadFullSiteReviewedPolicies(){throw new Error('Policies must not be reread');}`,
         "./full-site-relationship-counts":`export function loadFullSiteRelationshipCounts(){throw new Error('Graphs must not be reread');}`,
         "./full-site-report-cache":`export function isDefaultFullSiteReport(){return true;} export async function fullSiteReportSourceKey(){return 'valid-key';}

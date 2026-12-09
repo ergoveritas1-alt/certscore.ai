@@ -1,14 +1,14 @@
 import { scopedConsentActionWindowMs } from "./scoped-consent-action-window.js";
-import { geometryConsentButtonLinkMatches, reviewedConsentAnchor } from "./exact-native-consent-button-selector.js";
+import { geometryConsentButtonLinkMatches } from "./exact-native-consent-button-selector.js";
 import { consentGateDocument } from "./consent-gate-document.js";
 import { DRUPAL_ACCEPT_RECIPE, DRUPAL_ACCEPT_SELECTOR, DRUPAL_CMP, drupalOverflowObservationMatches,
   hasVerifiedDrupalOverflowGeometry } from "./drupal-consent-overflow-geometry.js";
-import { cookieInformationRenderedLabel, passiveButtonSelectorMatches, resideoTrustArcSourceLabel } from "./consent-accessibility-dom-binding.js";
+import { cookieInformationRenderedLabel, passiveButtonSelectorMatches } from "./consent-accessibility-dom-binding.js";
 import { COOKIE_SCRIPT_ACCEPT_ROLE_SELECTOR } from "./cookiescript-reject-selector.js";
 import { createHash } from "node:crypto";
 import type { CanonicalEvidenceBundle, ConsentActionControlProof, ConsentUiObservation } from "@certscore/contracts";
 import {
-  classifyConsentControlLabel, classifyDafitiAdoptAcceptLabel, DAFITI_ADOPT_ACCEPT_CONTROL, CAIA_ACCEPT_CONTROL, consentSessionAccessLimited, hasConsentControlSemanticVeto,
+  classifyConsentControlLabel, consentSessionAccessLimited, hasConsentControlSemanticVeto,
   isConsentControlInteractionEligible, REGISTERED_ONETRUST_ACCEPT_CONTROLS, verifyConsentControlInspection,
 } from "@certscore/contracts";
 import type { ConsentControlCandidateEvidence, ConsentControlGeometryArtifact } from "./consent-control-geometry.js";
@@ -164,13 +164,8 @@ function exactGeometryAccept(
   const cookieScriptRole = requireExactSelector && candidate.exactCookieScriptAcceptVerified === true &&
     candidate.selectorHint === "#cookiescript_accept" && candidate.tagName === "div" && candidate.role === "button" &&
     geometry.cmp?.detections?.some(cmp => cmp.canonicalName === "CookieScript") === true;
-  const caia = CAIA_ACCEPT_CONTROL;
-  const caiaAccept = requireExactSelector && document.url === caia.targetUrl &&
-    candidate.exactCaiaAcceptSelectorVerified === true && candidate.tagName === "span" &&
-    candidate.selectorHint === caia.controlSelector && candidate.label === caia.label &&
-    !candidate.ariaLabel && !candidate.title && !candidate.value && candidate.semanticallyInteractive === true;
   if ((requireExactSelector && ((inspection.structuralCoverage !== "complete" && !drupalOverflow) ||
-      (!cookieScriptRole && !caiaAccept && (candidate.exactNativeAcceptSelectorVerified !== true ||
+      (!cookieScriptRole && (candidate.exactNativeAcceptSelectorVerified !== true ||
         !(candidate.tagName === "button" || geometryConsentButtonLinkMatches(candidate, geometry.cmp, "accept")))))) ||
     candidate.enabled !== true || candidate.intersectsViewport !== true || candidate.occlusion?.center !== true ||
     candidate.consentContextConfirmed !== true || candidate.frameContext?.frameKind !== "main_frame" ||
@@ -190,7 +185,7 @@ function exactGeometryAccept(
     REGISTERED_ONETRUST_ACCEPT_CONTROLS.find(scope =>
       candidate.selectorHint === scope.controlSelector && candidate.label === scope.label &&
       [candidate.ariaLabel, candidate.title, candidate.value].every(label => !label || label === scope.label) &&
-      (!("documentUrl" in scope) || document.url === scope.documentUrl) &&
+      !("documentUrl" in scope) &&
       geometry.cmp?.detections?.some(detection => detection.canonicalName === scope.cmpId) === true &&
       Array.isArray(geometry.containers) && geometry.containers.some(container => container.selectorHint === scope.bannerSelector &&
         container.layer === "first_layer" && container.intersectsViewport) &&
@@ -198,26 +193,14 @@ function exactGeometryAccept(
         container.layer === "first_layer" && container.intersectsViewport) &&
       geometry.containers.some(container => container.containerId === candidate.containerId &&
         container.selectorHint === candidate.containerSelectorHint &&
-        (container.selectorHint === scope.groupSelector || ("documentUrl" in scope &&
-          container.selectorHint === scope.groupSelector + " div")) &&
+        container.selectorHint === scope.groupSelector &&
         container.layer === "first_layer" && container.intersectsViewport));
-  const adopt = DAFITI_ADOPT_ACCEPT_CONTROL;
-  const dafitiAdoptAccept = requireExactSelector && document.url === adopt.targetUrl &&
-    candidate.tagName === "button" && candidate.selectorHint === adopt.controlSelector &&
-    classifyDafitiAdoptAcceptLabel(candidate.label) !== undefined &&
-    !candidate.ariaLabel && !candidate.title && !candidate.value &&
-    candidate.containerSelectorHint === adopt.bannerSelector && Array.isArray(geometry.containers) &&
-    geometry.containers.some(container => container.selectorHint === adopt.bannerSelector &&
-      container.containerId === candidate.containerId && container.layer === "first_layer" && container.intersectsViewport);
-  const reviewedAnchor = reviewedConsentAnchor("accept", candidate.selectorHint);
-  const navigraphCaption = reviewedAnchor && !reviewedAnchor.id && reviewedAnchor.documentUrl === document.url &&
-    candidate.label === "ACCEPT ALL COOKIES" ? "Accept all cookies" : undefined;
-  const starfieldCaption = reviewedAnchor?.starfield && reviewedAnchor.documentUrl === document.url &&
-    candidate.label === "ACCEPT" && !candidate.ariaLabel ? "Accept" : undefined;
-  const binding = { cookieScriptRole, reviewedAnchor,
-    selector: cookieScriptRole ? COOKIE_SCRIPT_ACCEPT_ROLE_SELECTOR : candidate.selectorHint, inventorySelector: candidate.selectorHint,
+  const binding = { cookieScriptRole,
+    selector: cookieScriptRole ? COOKIE_SCRIPT_ACCEPT_ROLE_SELECTOR : candidate.selectorHint,
+    inventorySelector: candidate.selectorHint,
     sourceLabel: cookieScriptRole && !candidate.ariaLabel && candidate.cookieScriptUppercaseSourceLabel?.toUpperCase() === candidate.label
-      ? candidate.cookieScriptUppercaseSourceLabel : navigraphCaption ?? starfieldCaption ?? resideoTrustArcSourceLabel(candidate, geometry, "accept"), tagName: candidate.tagName, separateConflicts, registeredOneTrustAccept, dafitiAdoptAccept, caiaAccept };
+      ? candidate.cookieScriptUppercaseSourceLabel : undefined,
+    tagName: candidate.tagName, separateConflicts, registeredOneTrustAccept };
   if (candidate.ariaLabel) {
     // AX inventory can report the accessible name while geometry records the
     // rendered caption. Both must independently support Accept. The receipt
@@ -342,8 +325,7 @@ export function deriveAcceptFirstLayerProof(input: {
         (control.layer === undefined || control.layer === "first_layer") &&
         (control.consentContextEvidence === undefined || control.consentContextEvidence === "local_surface") &&
         (control.label === nativeAccept.label || control.label === nativeAccept.sourceLabel) &&
-        (!(nativeAccept.cookieScriptRole || nativeAccept.tagName === "a") || control.role === "button" ||
-          (nativeAccept.reviewedAnchor !== undefined && !nativeAccept.reviewedAnchor.id)) &&
+        (!(nativeAccept.cookieScriptRole || nativeAccept.tagName === "a") || control.role === "button") &&
         control.tagName === nativeAccept.tagName &&
         passiveButtonSelectorMatches(control, nativeAccept.inventorySelector, "accept", committedDocument.url, documentToken);
       if ((!direct || input.requireExactSelector) && !handoff) {
@@ -358,7 +340,7 @@ export function deriveAcceptFirstLayerProof(input: {
       const namedOneTrust = handoff && nativeAccept.registeredOneTrustAccept;
       const namedOneTrustAuthorized = namedOneTrust && (!("requestedUrl" in namedOneTrust) ||
         targetUrl === namedOneTrust.requestedUrl || targetUrl === namedOneTrust.documentUrl);
-      if (!(namedOneTrustAuthorized || (handoff && (nativeAccept.dafitiAdoptAccept || nativeAccept.caiaAccept))) && !isActionableAcceptLabel(control.label)) return block("control_binding_unverified");
+      if (!namedOneTrustAuthorized && !isActionableAcceptLabel(control.label)) return block("control_binding_unverified");
       if (matches.length !== previouslyMatched) return block("control_ambiguous");
       matches.push(handoff
         ? { document, label: hash(nativeAccept.label), selector: hash(nativeAccept.selector), labelSource: nativeAccept.labelSource, backendNodeId: control.domBinding?.backendNodeId,

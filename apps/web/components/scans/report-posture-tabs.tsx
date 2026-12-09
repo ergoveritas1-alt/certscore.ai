@@ -3,7 +3,7 @@ import { useCrawlReportFixtureSource, useCrawlReportPage } from "./full-site-rep
 import React from "react";
 import type { ReportReviewFocus } from "@certscore/api-contracts";
 import { REVIEW_FOCUS_LABELS } from "../../lib/scans/report-review-focus";
-import { getGdprEprivacyPostureTone } from "../../lib/scans/regulatory-coverage-score";
+import { ReportScoreDoughnut } from "./report-score-doughnut";
 
 export function RegulatoryReviewFocus({ focus, scores, scoredPages }: {
   focus: ReportReviewFocus;
@@ -23,11 +23,7 @@ export function RegulatoryReviewFocus({ focus, scores, scoredPages }: {
         className={`-mb-px inline-flex h-8 items-center gap-1.5 whitespace-nowrap border-b-2 px-0.5 leading-4 focus-visible:rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-600 ${active ? "border-sky-700 font-semibold text-sky-900" : "border-transparent font-medium text-zinc-500 hover:text-zinc-900"}`}>
         {REVIEW_FOCUS_LABELS[value]}
         {(!active || scoredPages !== undefined) && score != null && Number.isFinite(score) && score >= 0 && score <= 100 ? <>
-          <span aria-hidden="true" title={`${score}/100`} data-posture-preview-score
-            className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full p-[2px]"
-            style={{ background: `conic-gradient(${getGdprEprivacyPostureTone(score).ringColor} ${score}%, #e4e4e7 ${score}%)` }}>
-            <span className="inline-flex h-full w-full items-center justify-center rounded-full bg-white text-[10px] font-semibold leading-none tabular-nums text-zinc-700">{score}</span>
-          </span>
+          <ReportScoreDoughnut score={score} data-posture-preview-score />
           <span className="sr-only"> score {score} out of 100</span>
         </> : null}
       </button>;

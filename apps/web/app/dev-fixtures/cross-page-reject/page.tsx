@@ -17,6 +17,8 @@ import { FullSiteReportContinuity } from "../../../components/scans/full-site-re
 import { FullSiteSelectedPage } from "../../../components/scans/full-site-selected-page";
 import { SiteFooter } from "../../../components/layout/site-footer";
 import { ShadowScanReport } from "../../../components/scans/report-lab/shadow-scan-report";
+import { LocalAuditSpiderGraphs } from "../../../components/scans/local-audit-spider-graphs";
+import { loadLocalAuditRadar } from "../../../server/scans/local-audit-radar";
 import { resolveReportReviewFocus, REVIEW_FOCUS_LABELS } from "../../../lib/scans/report-review-focus";
 import { loadCrawlPageView, loadReportRejectJourneys, loadReportScopePages } from "../../../server/scans/full-site-page-view";
 import { loadFullSiteReport } from "../../../server/scans/full-site-report";
@@ -225,12 +227,16 @@ async function StandardLocalhostReport({ pageId, scanId, source, reviewFocus, co
   const startingUrl = pages.find(page => page.source === "homepage")?.url ?? "";
   const startingSelection = source === "klaro-individual-selection"
     ? localIndividualSelectionSchema.safeParse(record.runtimeArtifacts?.individualSelection).data : undefined;
-  const [report, rejectJourneys] = await Promise.all([buildVerifiedTimelineReportModel(record),
+  const [report, rejectJourneys, auditRadar] = await Promise.all([buildVerifiedTimelineReportModel(record),
     loadReportRejectJourneys({ scanId, startingUrl, startingEvidence: record.runtimeArtifacts?.fullSiteCrossPageReject,
-      additionalPages: selected ? undefined : pages })]);
+      additionalPages: selected ? undefined : pages }),
+    !selected && source === "klaro-individual-selection"
+      ? loadLocalAuditRadar(scanId, (await headers()).get("host"))
+      : Promise.resolve(null)]);
   return <CrawlReportScope pages={pages} scoreIndex={scoreIndex} selected={selected?.id} fixtureSource={source}>
     <FullSiteReportContinuity scanId={scanId} cacheScope="localhost-ergoveritas-canary" initialData={site}>
       <ShadowScanReport crawlPageId={selected?.id}
+        afterDetailedEvidence={auditRadar ? <LocalAuditSpiderGraphs snapshot={auditRadar} reportScanId={scanId} /> : undefined}
         individualSelectionEvidence={startingSelection?.url === startingUrl ? <IndividualSelectionEvidence result={startingSelection} /> : undefined}
         journeyInventory={report.resultDisposition !== "no_go" && !selected ? fullSiteJourneyInventory({ report: { ...report, rejectJourneys, reviewFocus: focus }, pages, search: { source, reviewFocus: focus, journey } }) : undefined} mode="public" reviewFocus={focus} report={report.resultDisposition === "no_go" ? report : {
         ...report, rejectJourneys, fullSite: selected ? undefined : report.fullSite,

@@ -13,9 +13,13 @@ const paths: Record<string, string> = {
   worker: "M8 8h8v8H8ZM9 3v5m6-5v5M9 16v5m6-5v5M3 9h5m-5 6h5m8-6h5m-5 6h5",
 };
 
+export function InventoryTypeGlyph({ kind, className }: { kind: string; className?: string }) {
+  return <svg aria-hidden="true" className={className} width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" strokeLinecap="round"><path d={paths[kind] ?? paths.document}/></svg>;
+}
+
 export function InventoryTypeIcon({ kind }: { kind: string }) {
   const label = ({ embed: "Embedded frame", storage: "Browser storage" } as Record<string, string>)[kind] ?? kind.replaceAll("_", " ").replace(/^./, letter => letter.toUpperCase());
   return <span role="img" aria-label={label} title={label} tabIndex={0} className="inline-flex items-center justify-center rounded-sm text-sky-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-500">
-    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" strokeLinecap="round"><path d={paths[kind] ?? paths.document}/></svg>
+    <InventoryTypeGlyph kind={kind} />
   </span>;
 }

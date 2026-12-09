@@ -39,7 +39,8 @@ export function projectCrossPageRejectAssessment(report: RejectJourneyReport,
       observedItemDetails: items.map(projectRejectReturnItemDetail),
       ...(returned ? { returned: {
         observedWindowMs: returned.observedWindowMs,
-        ...(returned.homepageActivity ? { itemCountScope: returned.homepageActivity.scope } : {}),
+        ...(returned.homepageActivity || returned.sameOriginActivityScope
+          ? { itemCountScope: "permitted_same_origin_requests" as const } : {}),
         ...(crossOriginAnalytics || iframeAnalytics || workerAnalytics || crossOriginIframeAnalytics
           ? { itemCountScope: "same_origin_items" as const } : {}),
         ...(crossOriginAnalytics ? { crossOriginAnalytics: projectAnalyticsCounts(crossOriginAnalytics) } : {}),

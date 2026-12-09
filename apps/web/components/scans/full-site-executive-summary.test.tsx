@@ -11,17 +11,47 @@ import { buildExecutiveOverview } from "./report-lab/executive-overview-copy";
 import { FullSiteChoiceSummary } from "./full-site-choice-summary";
 import { CrawlReportScope, ReportScopeSelect } from "./full-site-report-scope";
 import { ConsentTrackingSummary } from "./consent-tracking-summary";
-import { buildConsentTrackingOverview } from "../../lib/scans/consent-tracking-overview";
+import { buildConsentTrackingOverview, type ConsentTrackingTile } from "../../lib/scans/consent-tracking-overview";
 import { SHADOW_REPORT } from "./report-lab/shadow-report-data";
 
 const score = {version: "test", value: 29, assessedNonEssentialStorage: 9, scoredPages: 10, limitedPages: 0, scope: "Retained evidence", priorityReview: [], sources: []};
+
+function consentTileMarkup(html: string, id: ConsentTrackingTile["id"]) {
+  const tile = html.match(new RegExp(`<(button|div)\\b[^>]*\\bid="[^"]+-${id}"[^>]*>[\\s\\S]*?</\\1>`))?.[0];
+  assert.ok(tile, `Expected the ${id} consent tile`);
+  return tile;
+}
+
+test("the recorded before-consent panel shows identified services without a redundant status", () => {
+  const html = renderToStaticMarkup(<ConsentTrackingSummary initialTile="before" tiles={[
+    { id: "before", label: "Before consent", state: "recorded", unit: "flagged items",
+      count: 1, breakdown: { nonEssential: 1 }, services: ["FullStory"] },
+  ]} />);
+  assert.match(html, /Before consent<\/h4>.*Identified services.*FullStory/);
+  assert.doesNotMatch(html, /Recorded/);
+});
+
+test("a verified withdrawal reversal is visible when the request count is unavailable", () => {
+  const html = renderToStaticMarkup(<ConsentTrackingSummary crawl initialTile="accept" tiles={[
+    { id: "accept", label: "After Accept", state: "recorded", unit: "flagged items", count: 2 },
+  ]} withdrawal={{ itemCount: null, measuredPages: 0, incompletePages: 1, pages: [{
+    pageId: "page", auditedUrl: "https://example.test/", status: "incomplete", reason: "withdrawal_changed",
+    readback: { cookie: false, manager: null }, terminalReadback: { cookie: true, manager: null },
+    readbackLabel: "One or more optional services switched back on after verified withdrawal",
+    confirmedAtMs: 30, windowMs: 8000, extended: false, itemCount: null, requests: [],
+  }] }} />);
+  assert.match(consentTileMarkup(html, "accept"), />Reversed<\/span>[\s\S]*>Withdrawal<\/span>/);
+  assert.match(html, /No verified request count/);
+  assert.match(html, /optional services switched back on after verified withdrawal/);
+});
 
 test("retained baseline counts appear in the normal report when the distinct summary is missing", () => {
   const tiles = buildConsentTrackingOverview({ scan: SHADOW_REPORT.scan, inventorySummary: [
     { label: "Requests", value: 25, counts: { nonEssential: 12, review: 12, contextual: 1, essential: 0 } },
     { label: "Cookies & storage", value: 10, counts: { nonEssential: 9, review: 1, contextual: 0, essential: 0 } },
   ] }, "ccpa_cpra");
-  const before = tiles[0]!;
+  const before = tiles.find(tile => tile.id === "before");
+  assert.ok(before);
   assert.equal(before.count, null);
   assert.equal(before.state, "partial");
   const html = renderToStaticMarkup(<ConsentTrackingSummary tiles={[before]} />);
@@ -36,11 +66,12 @@ test("the consent overview displays missing counts as NA, plain form counts, and
     { id: "reject", label: "After Reject", count: null, unit: "flagged items", state: "unavailable" },
     { id: "forms", label: "Forms", count: 1, unit: "observed forms", state: "partial" },
   ]} />);
-  assert.match(tiles, /title="No verified count"[^>]*>NA</);
-  assert.match(tiles, /title="0">0</);
-  assert.match(tiles, /title="1">1</);
-  assert.match(tiles, /title="44">44</);
-  assert.match(tiles, /title="44 non-essential">44 non-essential</);
+  assert.match(consentTileMarkup(tiles, "reject"), /title="No verified count"[^>]*>NA</);
+  assert.match(consentTileMarkup(tiles, "before"), /title="0">0</);
+  assert.match(consentTileMarkup(tiles, "forms"), /title="1">1</);
+  const accept = consentTileMarkup(tiles, "accept");
+  assert.match(accept, /title="44">44</);
+  assert.match(accept, /title="44 non-essential">44 non-essential</);
   assert.doesNotMatch(tiles, />(?:flagged items|observed forms)<\/span>/);
   assert.doesNotMatch(tiles, /title="0 non-essential"|title="0 review"/);
   assert.doesNotMatch(tiles, /Unavailable|≥|>Partial</);
@@ -64,9 +95,9 @@ test("consent tiles showing zero or NA are static even when details are retained
     { id: "reject", label: "After Reject", count: 2, unit: "requests", state: "recorded", metrics: [{ label: "Distinct requests", value: 2 }] },
   ]} />);
 
-  for (const id of ["forms", "opt-out", "services", "accept", "before"]) {
-    const tile = html.match(new RegExp(`<div id="[^"]+-${id}"[^>]*>(.*?)</div>`))?.[1];
-    assert.ok(tile);
+  for (const id of ["forms", "opt-out", "services", "accept", "before"] as const) {
+    const tile = consentTileMarkup(html, id);
+    assert.match(tile, /^<div\b/);
     assert.doesNotMatch(tile, /<svg|aria-expanded/);
   }
   assert.match(html, /<button id="[^"]+-reject" type="button" aria-expanded="false"[^>]*>.*?<svg/);
@@ -311,15 +342,23 @@ test("site choice coverage distinguishes verified clicks, delivered GPC, measure
           gpc:{measuredPages:10, partialPages:0, classifiedRequests:19, breakdown:{nonEssential:15, review:4}}}} />} /></CrawlReportScope>);
   assert.match(html, /Full site \(2 pages\)/);
   assert.doesNotMatch(html, /example.test\/failed|Site assessment · Completed|Timeline page|Pre-consent resource counts/);
-  assert.equal((html.match(/min-h-\[85px\]/g) ?? []).length,6);
-  assert.match(html, /7 non-essential/);
-  assert.match(html, /2 review/);
+  assert.match(consentTileMarkup(html, "before"), /Before choice/);
+  const accept = consentTileMarkup(html, "accept");
+  assert.match(accept, /7 non-essential/);
+  assert.match(accept, /2 review/);
   assert.match(html, /Verified clicks across the crawl · Accept 8 · Reject 0/);
   assert.doesNotMatch(html, /12 delivered|1 acknowledged/);
-  assert.match(html, /GPC enabled/);
-  assert.match(html, /15 non-essential/);
-  assert.match(html, /4 review/);
-  assert.match(html, /GPC enabled[\s\S]*>Forms<[\s\S]*After Opt-out[\s\S]*<abbr title="No verified count" class="[^"]*text-2xl font-semibold[^"]*">NA<\/abbr>/);
+  assert.equal((html.match(/GPC enabled/g) ?? []).length, 1);
+  assert.match(consentTileMarkup(html, "reject"), /data-reject-path-values="true"[\s\S]*title="No verified count">NA<\/span>[\s\S]*>Cross-page<\/span>/);
+  const gpc = consentTileMarkup(html, "gpc");
+  assert.match(gpc, /GPC enabled/);
+  assert.match(gpc, /title="19">19</);
+  assert.match(gpc, /15 non-essential/);
+  assert.match(gpc, /4 review/);
+  assert.match(consentTileMarkup(html, "forms"), />Forms</);
+  const optOut = consentTileMarkup(html, "opt-out");
+  assert.match(optOut, /After Opt-out/);
+  assert.match(optOut, /<abbr title="No verified count"[^>]*>NA<\/abbr>/);
 });
 
 test("page selector preserves a zero EU score and an unavailable California score", () => {

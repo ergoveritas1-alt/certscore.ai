@@ -283,7 +283,7 @@ test("privacy-context contact channel candidates do not credit controller or DPO
   const text = [
     "Privacy Policy.",
     "Contact. If you email us, we receive the information you choose to include and use it to respond to your message.",
-    "You can contact us at ergoveritas1@gmail.com."
+    "You can contact us at contact@example.test."
   ].join(" ");
   const candidates = [
     candidate({

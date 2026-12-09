@@ -22,7 +22,7 @@ test("scan timing identifies local and hosted runtimes", () => {
 
 test("learned timing uses the median of recent same-target samples", () => {
   const storage = createMemoryStorage();
-  const shared = { profileValue: "standard", runtime: "local" as const, storage, target: "https://www.ergoveritas.com/path" };
+  const shared = { profileValue: "standard", runtime: "local" as const, storage, target: "https://www.example.test/path" };
 
   recordScanDuration({ ...shared, durationMs: 13_000 });
   recordScanDuration({ ...shared, durationMs: 40_000 });
@@ -34,7 +34,7 @@ test("learned timing uses the median of recent same-target samples", () => {
 
 test("invalid and extreme timing samples are ignored", () => {
   const storage = createMemoryStorage();
-  const shared = { profileValue: "standard", runtime: "local" as const, storage, target: "ergoveritas.com" };
+  const shared = { profileValue: "standard", runtime: "local" as const, storage, target: "example.test" };
 
   recordScanDuration({ ...shared, durationMs: 500 });
   recordScanDuration({ ...shared, durationMs: 500_000 });

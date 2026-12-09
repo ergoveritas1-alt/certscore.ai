@@ -1,9 +1,11 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium, type Request } from "playwright";
 import {
-  individualSelectionResources, KLARO_LOOPBACK_CANARY_PATH, type LocalIndividualSelection,
+  independentAnalyticsSelectionSchema, individualSelectionResources, initialIndividualPreferencesSchema,
+  KLARO_LOOPBACK_CANARY_PATH, localConsentControlCoverageSchema, type LocalIndividualSelection,
 } from "@certscore/contracts";
 import { requireWithinActionBoundary } from "./action-operation-boundary.js";
+import { observeLocalConsentControlCoverage } from "./local-klaro-consent-control-coverage.js";
 import { chromiumLaunchOptions } from "./playwright-runtime.js";
 import { isLocalKlaroFixtureHomepage } from "./public-network-guard.js";
 
@@ -15,11 +17,14 @@ type SelectionWindow = Window & {
 
 export async function runLocalKlaroIndividualSelection(url: string, callerSignal: AbortSignal): Promise<LocalIndividualSelection> {
   const base = { version: "local_individual_selection.v1" as const, url };
-  const unavailable = (reason: string) => ({ ...base, status: "unavailable" as const, reason });
+  let initialPreferences: LocalIndividualSelection["initialPreferences"];
+  const receiptBase = () => ({ ...base, ...(initialPreferences ? { initialPreferences } : {}) });
+  const unavailable = (reason: string) => ({ ...receiptBase(), status: "unavailable" as const, reason });
   if (!isLocalKlaroFixtureHomepage(url)) return unavailable("fixture_out_of_scope");
 
   const budgetMs = 14_000;
   const observationMs = 3_000;
+  const coverageMustOverlap = url.startsWith("https:");
   const deadline = Date.now() + budgetMs;
   const signal = AbortSignal.any([callerSignal, AbortSignal.timeout(budgetMs)]);
   const bounded = <T>(run: () => Promise<T>, onLate?: (value: T) => Promise<void>) =>
@@ -65,6 +70,18 @@ export async function runLocalKlaroIndividualSelection(url: string, callerSignal
 
       const response = await bounded(() => page.goto(url, { waitUntil: "domcontentloaded", timeout: timeout() }));
       if (!response?.ok() || page.url() !== url) return unavailable(reason);
+      let controlCoverage: ReturnType<typeof observeLocalConsentControlCoverage> | undefined;
+      let overlappingCoverage: Awaited<typeof controlCoverage>;
+      if (await bounded(() => page.locator('body[data-fixture-completeness="true"]').count())) {
+        const coverageDeadline = coverageMustOverlap ? Math.min(deadline, Date.now() + observationMs) : deadline;
+        const coverageSignal = coverageMustOverlap
+          ? AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, coverageDeadline - Date.now()))]) : signal;
+        controlCoverage = observeLocalConsentControlCoverage(browser, url, assets, coverageDeadline, coverageSignal);
+        if (coverageMustOverlap) {
+          // Keep HTTPS supplemental checks inside the existing observation without waiting at the end.
+          void controlCoverage.then(coverage => { overlappingCoverage = coverage; }, () => {});
+        }
+      }
       const notice = page.locator("#klaro .cookie-notice");
       await bounded(() => notice.getByText("Cookie settings", { exact: true }).click({ timeout: timeout() }));
 
@@ -73,7 +90,27 @@ export async function runLocalKlaroIndividualSelection(url: string, callerSignal
       const analytics = dialog.getByRole("checkbox", { name: "Analytics", exact: true });
       const advertising = dialog.getByRole("checkbox", { name: "Advertising", exact: true });
       await bounded(() => advertising.waitFor({ state: "attached", timeout: timeout() }));
-      if (await bounded(() => analytics.isChecked()) || await bounded(() => advertising.isChecked())) return unavailable(reason);
+      const initial = await bounded(() => dialog.evaluate((panel, expectedUrl) => {
+        if (location.href !== expectedUrl) return null;
+        const [analytics, advertising, pageview, performance, advertisingService] = [
+          "purpose-item-analytics", "purpose-item-advertising", "service-item-fixture-analytics",
+          "service-item-fixture-performance", "service-item-fixture-advertising",
+        ].map(id => {
+          const [input, ...duplicates] = panel.querySelectorAll(`#${id}`);
+          return input instanceof HTMLInputElement && input.type === "checkbox" && !duplicates.length ? input.checked : null;
+        });
+        return {
+          capturedAt: new Date().toISOString(),
+          categories: { analytics, advertising },
+          ...(document.body.dataset.fixtureStarterCmpGranularity === "true" ? { services: {
+            pageview, performance, advertising: advertisingService,
+          } } : {}),
+        };
+      }, url));
+      const parsedInitial = initialIndividualPreferencesSchema.safeParse(initial);
+      if (blocked || changedDocument || !parsedInitial.success) return unavailable(reason);
+      initialPreferences = parsedInitial.data;
+      if (initialPreferences.categories.analytics || initialPreferences.categories.advertising) return unavailable(reason);
       await bounded(() => dialog.locator('label[for="purpose-item-analytics"]').click({ timeout: timeout() }));
       if (!(await bounded(() => analytics.isChecked())) || await bounded(() => advertising.isChecked())) return unavailable(reason);
 
@@ -110,7 +147,69 @@ export async function runLocalKlaroIndividualSelection(url: string, callerSignal
         return offset >= 0 && offset <= observationMs
           ? [{ resource, httpStatus, afterVerificationMs: Math.round(offset) }] : [];
       }).sort((a, b) => a.afterVerificationMs - b.afterVerificationMs);
-      return { ...base, status: "completed", saved: { analytics: true, advertising: false }, observationMs, requests };
+      const result = { ...receiptBase(), status: "completed" as const, saved: { analytics: true as const, advertising: false as const }, observationMs, requests };
+      if (!await bounded(() => page.locator('body[data-fixture-starter-cmp-granularity="true"]').count())) return result;
+
+      reason = "independent_service_saves_unverified";
+      const serviceIds = { pageview: "fixture-analytics", performance: "fixture-performance" };
+      const analyticsGroup = dialog.locator("li.cm-purpose").filter({ has: page.locator("#purpose-item-analytics") });
+      const serviceLabel = (id: string) => analyticsGroup.locator(`label[for="service-item-${id}"]`);
+      const observedSaves = [];
+      for (const pageviewEnabled of [true, false]) {
+        await bounded(() => page.getByRole("button", { name: "Cookie settings", exact: true }).click({ timeout: timeout() }));
+        if (!await bounded(() => serviceLabel(serviceIds.pageview).isVisible())) {
+          await bounded(() => analyticsGroup.locator(".cm-caret a").click({ timeout: timeout() }));
+        }
+        for (const [id, wanted] of [[serviceIds.pageview, pageviewEnabled], [serviceIds.performance, !pageviewEnabled]] as const) {
+          const control = analyticsGroup.locator(`#service-item-${id}`);
+          if (await bounded(() => control.isChecked({ timeout: timeout() })) !== wanted) {
+            await bounded(() => serviceLabel(id).click({ timeout: timeout() }));
+          }
+        }
+        const saveStartedAt = await bounded(() => page.evaluate(() => Date.now()));
+        await bounded(() => dialog.getByRole("button", { name: /^(Accept selected|Save choices)$/ }).click({ timeout: timeout() }));
+        await bounded(() => dialog.waitFor({ state: "hidden", timeout: timeout() }));
+        const observed = await bounded(() => page.evaluate(({ ids, saveStartedAt }) => {
+          const entries = document.cookie.split(/;\s*/).filter(entry => entry.startsWith("certscore_klaro_fixture="));
+          const rawRecord = localStorage.getItem("ergo_fixture_cmp_decision");
+          const manager = (window as SelectionWindow).klaro?.getManager();
+          if (entries.length !== 1 || !rawRecord || !manager) return null;
+          const cookie = JSON.parse(decodeURIComponent(entries[0]!.slice("certscore_klaro_fixture=".length)));
+          const record = JSON.parse(rawRecord);
+          const recordedTime = Date.parse(record.savedAt);
+          if (!(recordedTime >= saveStartedAt && recordedTime <= Date.now()) || !record.serviceChoices) return null;
+          return {
+            cookie: {
+              pageview: cookie[ids.pageview],
+              performance: cookie[ids.performance],
+              advertising: cookie["fixture-advertising"],
+            },
+            manager: {
+              pageview: manager.getConsent(ids.pageview),
+              performance: manager.getConsent(ids.performance),
+              advertising: manager.getConsent("fixture-advertising"),
+            },
+            cmpRecord: {
+              pageview: record.serviceChoices[ids.pageview],
+              performance: record.serviceChoices[ids.performance],
+              advertising: record.serviceChoices["fixture-advertising"],
+            },
+            savedAt: record.savedAt,
+          };
+        }, { ids: serviceIds, saveStartedAt }));
+        observedSaves.push(observed);
+      }
+      const proof = independentAnalyticsSelectionSchema.safeParse(observedSaves);
+      if (!proof.success || blocked || changedDocument || page.url() !== url) return unavailable(reason);
+      const waitStartedAt = performance.now();
+      const coverageResult = coverageMustOverlap ? overlappingCoverage : await controlCoverage;
+      const coverage = coverageResult && localConsentControlCoverageSchema.safeParse({
+        ...coverageResult, addedWaitMs: coverageMustOverlap ? 0 : Math.round(performance.now() - waitStartedAt),
+      });
+      return {
+        ...result, independentAnalyticsSaves: proof.data,
+        ...(coverage?.success && { consentControlCoverage: coverage.data }),
+      };
     } finally {
       await browser.close();
     }

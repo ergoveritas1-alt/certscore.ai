@@ -4,6 +4,15 @@ import { formatRetainedReportTiming } from "./report-time";
 type Inventory = NonNullable<NonNullable<PublicCmpAudit["rows"][number]["supportingEvidence"]>["inventory"]>;
 type Cookie = NonNullable<Inventory["cookies"]>[number];
 type DeclarationSource = NonNullable<Inventory["declarations"]>[number]["source"];
+type ServiceSource = NonNullable<Inventory["services"]>[number]["source"];
+
+export const cmpServiceSourceLabel: Record<ServiceSource, string> = {
+  cmp_api_inventory: "CMP configuration",
+  cmp_named_disclosure: "CMP disclosure",
+  cmp_visible_inventory: "Visible CMP disclosure",
+  cmp_loaded_inventory: "Loaded CMP disclosure",
+  labelled_control: "Labelled control",
+};
 
 export const cmpDeclarationSourceLabel: Record<DeclarationSource, string> = {
   cmp_loaded_inventory: "Already-loaded CMP declaration (visibility unverified)",

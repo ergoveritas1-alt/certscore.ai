@@ -1,5 +1,12 @@
 import { z } from "zod";
-import { cookieDisclosureColumn } from "./cookie-disclosure-column";
+import { cookieDisclosureColumn, normalizeCookieDisclosureHeader } from "./cookie-disclosure-column";
+
+export function cmpVisibleDisclosureColumn(label: string) {
+  const normalized = normalizeCookieDisclosureHeader(label);
+  if (/^(?:service|service name|name of service)$/.test(normalized)) return "serviceName";
+  if (/^(?:storage period|storage duration|storage lifetime)$/.test(normalized)) return "duration";
+  return cookieDisclosureColumn(label);
+}
 
 /** Literal labelled fields from the verified preference surface. A bounded
  * visible sample never establishes a complete configured cookie inventory. */
@@ -8,10 +15,10 @@ export const cmpVisibleInventorySchema = z.object({
   records: z.array(z.object({
     ref: z.string().regex(/^(?:table|aria_table|definition_list):[0-9]{1,3}\/row:[0-9]{1,3}$/),
     fields: z.array(z.object({
-      column: z.enum(["cookieName", "provider", "purpose", "duration"]),
+      column: z.enum(["cookieName", "serviceName", "provider", "purpose", "duration"]),
       label: z.string().min(1).max(120), value: z.string().max(240),
-    }).strict().refine(field => cookieDisclosureColumn(field.label) === field.column,
-      "Inventory columns require their exact retained label")).min(1).max(4),
+    }).strict().refine(field => cmpVisibleDisclosureColumn(field.label) === field.column,
+      "Inventory columns require their exact retained label")).min(1).max(5),
   }).strict().refine(record => new Set(record.fields.map(field => field.column)).size === record.fields.length,
     "Ambiguous duplicate fields cannot identify one inventory record")).max(100),
   truncated: z.boolean(), unresolvedRecords: z.number().int().min(0).max(1000),
@@ -32,6 +39,7 @@ export function isExplicitCmpProviderName(provider: string) {
 export function projectVisibleCmpInventory(inventory: CmpVisibleInventory) {
   const declarations: Array<{name: string; purpose: string; duration: string; source: "cmp_visible_inventory"}> = [];
   const services: Array<{name: string; source: "cmp_visible_inventory"; sourceRef: string}> = [];
+  const serviceDisclosures: Array<{name: string; provider: string; purpose: string; duration: string; sourceRef: string}> = [];
   for (const record of inventory.records) {
     const value = (column: string) => record.fields.find(field => field.column === column)?.value.trim() ?? "";
     const name = value("cookieName");
@@ -42,9 +50,13 @@ export function projectVisibleCmpInventory(inventory: CmpVisibleInventory) {
     // The explicit Provider field supplies the name. Domains, category labels,
     // cookie names and broad industry/vendor lists are not service identities.
     const provider = value("provider");
+    const serviceName = value("serviceName");
+    if (serviceName) serviceDisclosures.push({
+      name: serviceName, provider, purpose: value("purpose"), duration: value("duration"), sourceRef: record.ref,
+    });
     if (isExplicitCmpProviderName(provider) &&
         !services.some(item => item.name === provider))
       services.push({name: provider, source: "cmp_visible_inventory", sourceRef: record.ref});
   }
-  return {declarations, services};
+  return {declarations, services, serviceDisclosures};
 }

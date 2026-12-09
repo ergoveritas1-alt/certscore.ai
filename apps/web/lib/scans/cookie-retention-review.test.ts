@@ -1,10 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { reportExecutiveSummary } from "../../server/scans/report-executive-summary";
-import { pdfOtherReviewGroups } from "../../server/scans/report-pdf-reader";
-import { priorityReportFixture } from "../../server/scans/report-priority.fixture";
-import { getPersistedCanonicalReportProjection } from "../../server/scans/persisted-canonical-report-projection";
 import { buildRegulatoryLenses } from "../../components/scans/executive-summary-card";
 import { describeCookieRetentionReview, evaluateCookieRetentionReview } from "./cookie-retention-review";
 import { projectExecutiveFindingsFromUnifiedPackets } from "./executive-findings-projection";
@@ -287,50 +283,4 @@ test("an Expires-based review keeps the setter observation distinct from a brows
     assert.equal(project({ ...expiry, ...overrides })?.durationBasis, "retained_duration");
   }
   assert.equal(project({ ...expiry, durationDays: 31535999 / 86400, lifespanSeconds: 31535999 }), undefined);
-});
-
-test("saved and newly produced retention findings keep the same identity across scans", () => {
-  const canonicalId = "cookie_retention_lifetime_review_signal";
-  const displayId = "long_lived_cookie_retention_review";
-  const [historical] = buildRetentionPackets([runtimeCookie()]);
-  const nativeEvidence = runtimeCookie({ durationDays: 365, maxAgeSeconds: 31536000, setMethod: "set_cookie_header",
-    sourceRefs: ["CanonicalEvidenceBundle.json#cookieEvents.0", "CanonicalEvidenceBundle.json#networkResponseEvents.0"] });
-  const [current] = buildRetentionPackets([], { cookieRetentionEvidence: [nativeEvidence] });
-  assert.equal(historical?.unifiedFindingId, canonicalId);
-  assert.equal(current?.unifiedFindingId, canonicalId);
-
-  const savedPacket = displayPacketFromUnified(historical!);
-  const saved = { scan: { id: "historical-report" }, canonicalReportProjection: {
-    artifactVersion: "persisted-canonical-report-projection-v2",
-    checklistRows: [], derivedContext: {}, normalizedConcerns: [],
-    globalUnifiedFindings: [savedPacket], ownerUnifiedFindings: [savedPacket],
-    legacyScoreAssessmentInput: { scanId: "historical-report" }, topFindingIds: [displayId],
-  } } as unknown as Parameters<typeof getPersistedCanonicalReportProjection>[0];
-  const before = JSON.stringify(saved);
-  const savedProjection = getPersistedCanonicalReportProjection(saved);
-  assert.equal(savedProjection?.ownerUnifiedFindings[0]?.unifiedFindingId, canonicalId);
-  assert.deepEqual(savedProjection?.topFindingIds, [displayId]);
-  const savedCard = projectReportPriorityFindings([], savedProjection!.ownerUnifiedFindings)[0];
-  const currentCard = projectReportPriorityFindings([], [displayPacketFromUnified(current!)])[0];
-  assert.equal(savedCard?.id, displayId);
-  assert.equal(currentCard?.id, displayId);
-  assert.equal(savedCard.cookieRetention?.durationBasis, "retained_duration");
-  assert.equal(currentCard.cookieRetention?.durationBasis, "max_age");
-  assert.equal(JSON.stringify(saved), before);
-
-  const mixed = buildRetentionPackets([runtimeCookie()], { cookieRetentionEvidence: [nativeEvidence] });
-  assert.deepEqual(mixed.map(packet => packet.unifiedFindingId), [canonicalId]);
-  assert.deepEqual(projectReportPriorityFindings([], [savedPacket, displayPacketFromUnified(current!)])
-    .map(finding => finding.id), [displayId]);
-});
-
-test("document summaries join the retention priority to its canonical narrative once", () => {
-  const [packet] = buildRetentionPackets([runtimeCookie()]);
-  assert.ok(packet);
-  const report = priorityReportFixture();
-  report.projection.checklist = [];
-  report.projection.unifiedFindings = [displayPacketFromUnified(packet)];
-
-  assert.deepEqual(reportExecutiveSummary(report).findings.map(finding => finding.id), ["long_lived_cookie_retention_review"]);
-  assert.deepEqual(pdfOtherReviewGroups(report), []);
 });

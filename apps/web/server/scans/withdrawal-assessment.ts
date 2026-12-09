@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { withdrawalPageSchema, type WithdrawalPage } from "@certscore/api-contracts";
-import { isErgoVeritasKlaroChoiceCanaryPage, isKlaroLoopbackCanaryPage, postAcceptEvidencePacketSchema,
+import { isErgoVeritasKlaroChoiceCanaryPage, isKlaroLoopbackCanaryPage, isKlaroLoopbackHomepage, KLARO_LOOPBACK_CANARY_PATH, postAcceptEvidencePacketSchema,
   type PostAcceptEvidencePacket } from "@certscore/contracts";
 import type { CrawlObservation } from "@website-signal-risk-scanner/shared";
 import { readFullSiteChoiceEvidence } from "@website-signal-risk-scanner/shared/dist/full-site-privacy-artifact";
@@ -8,16 +8,18 @@ import { z } from "zod";
 import { projectVerifiedActionResourceInventory } from "../../lib/scans/action-resource-inventory";
 
 const time = z.number().nonnegative();
+const replayedFullStoryEndpoint = "https://rs.fullstory.com/rec/page?fixture=withdrawal";
 const state = z.object({ cookie: z.boolean().nullable(), manager: z.boolean().nullable(), analyticsKeyPresent: z.boolean().optional() });
 const capture = z.object({
   version: z.literal("local_klaro_withdrawal.v1"),
   url: z.string().url(), status: z.enum(["completed", "incomplete", "unavailable"]), reason: z.string().optional(),
   startedAtMs: time.optional(), saveAtMs: time.optional(), confirmedAtMs: time.optional(), endedAtMs: time.optional(),
   observedMs: time.optional(), extended: z.boolean().default(false),
+  captureScope: z.string().optional(),
   extensionReason: z.enum(["late_activity", "awaiting_response"]).optional(),
   before: state.optional(), readback: state.optional(), end: state.optional(),
   requests: z.array(z.object({
-    resource: z.enum(["analytics.json", "replay.json", "dirty-replay.json"]),
+    resource: z.enum(["analytics.json", "replay.json", "dirty-replay.json", replayedFullStoryEndpoint]),
     method: z.enum(["GET", "POST"]),
     httpStatus: z.number().int().min(100).max(599).optional(),
     startedAtMs: time.optional(), responseObservedAtMs: time.optional(),
@@ -38,8 +40,12 @@ export function projectWithdrawalPage(pagePrivacy: unknown, visit: CrawlObservat
   if (url !== visit.requestedUrl || (!isKlaroLoopbackCanaryPage(url) && !isErgoVeritasKlaroChoiceCanaryPage(url))) return;
   const receipt = capture.safeParse(raw.withdrawal).data;
   if (!receipt || receipt.url !== url) return;
+  const acceptRecipe = accept?.resolver.recipeId;
+  const dirtyFixture = isKlaroLoopbackCanaryPage(url) && new URL(url).pathname === `${KLARO_LOOPBACK_CANARY_PATH}dirty.html`;
+  const matchedRecipe = acceptRecipe === "local-klaro-withdrawal-accept-v1" ||
+    (acceptRecipe === "local-klaro-dirty-cookie-controls-accept-v1" && dirtyFixture);
   const accepted = accept?.parentScanId === visit.attemptId && accept.targetUrl === url &&
-    accept.resolver.recipeId === "local-klaro-withdrawal-accept-v1" && accept.acceptanceRegistration.status === "confirmed" &&
+    matchedRecipe && accept.acceptanceRegistration.status === "confirmed" &&
     accept.interactionDiagnostics?.click.outcome === "completed";
   const acceptRequests = accepted ? projectAcceptRequests(visit.pageJobId, acceptProjection) : undefined;
   const { before, readback, end, startedAtMs, saveAtMs, confirmedAtMs, endedAtMs, observedMs } = receipt;
@@ -60,6 +66,9 @@ export function projectWithdrawalPage(pagePrivacy: unknown, visit: CrawlObservat
       (confirmedAtMs === undefined || at < confirmedAtMs) ? "save_transition" : "unverified_initiation";
     const status = at !== undefined && response !== undefined && response + 1 >= at && endedAtMs !== undefined && response <= endedAtMs
       ? row.httpStatus : undefined;
+    if (row.resource === replayedFullStoryEndpoint &&
+        (!dirtyFixture || !url.startsWith("https:") || receipt.captureScope !== "fixture_fetches_with_replayed_fullstory_and_analytics_storage" ||
+         row.method !== "GET" || phase !== "confirmed_withdrawal" || status !== 204)) return [];
     return [{ label: purpose === "analytics" ? "Simulated analytics" : "Synthetic session replay",
       resource: row.resource, purpose, method: row.method, httpStatus: status, startedAtMs: at !== undefined ? Math.round(at - origin) : undefined,
       phase, awaitingResponseAtEnd: row.awaitingResponseAtEnd }];
@@ -111,21 +120,29 @@ export function projectStandardWithdrawal(accept: PostAcceptEvidencePacket, scan
   const acceptRequests = verifiedAccept ? projectAcceptRequests(pageId, acceptProjection) : undefined;
   const origin = receipt.startedAtMs ?? 0;
   const confirmed = receipt.confirmedAtMs !== undefined;
-  const terminal = receipt.terminalDecision === "denied" ? false : receipt.terminalDecision === "granted" ? true : null;
+  const terminal = receipt.terminalDecision === undefined ? null : receipt.terminalDecision !== "denied";
+  const fixture = receipt.fixtureAnalyticsReadback;
+  if (fixture && (accept.resolver.recipeId !== "local-klaro-starter-accept-v1" ||
+      url.protocol !== "https:" || !isKlaroLoopbackHomepage(auditedUrl))) return;
+  const requests = fixture ? receipt.requests.filter(row => row.purpose === "analytics") : receipt.requests;
   const label = { advertising: "Advertising", analytics: "Analytics", session_replay: "Session replay" } as const;
   return withdrawalPageSchema.parse({
     pageId, auditedUrl, status: receipt.status, reason: receipt.reason,
-    accepted: receipt.savedAtMs === undefined ? undefined : { cookie: true, manager: null },
-    readback: confirmed ? { cookie: false, manager: null } : undefined,
-    terminalReadback: confirmed && receipt.terminalDecision ? { cookie: terminal, manager: null } : undefined,
-    readbackLabel: confirmed ? terminal === true ? "Accept read back after verified withdrawal" : "Withdrawal read back as denied"
+    accepted: fixture?.accepted ?? (receipt.savedAtMs === undefined ? undefined : { cookie: true, manager: null }),
+    readback: fixture?.saved ?? (confirmed ? { cookie: false, manager: null } : undefined),
+    terminalReadback: fixture?.terminal ?? (confirmed && receipt.terminalDecision ? { cookie: terminal, manager: null } : undefined),
+    readbackLabel: fixture && terminal === false ? "Both Analytics services read back as off"
+      : confirmed && receipt.terminalDecision === "mixed" ? "One or more optional services switched back on after verified withdrawal"
+      : confirmed ? terminal === true ? "Accept read back after verified withdrawal" : "Withdrawal read back as denied"
       : "Withdrawal unverified",
     savedAtMs: receipt.savedAtMs === undefined ? undefined : receipt.savedAtMs - origin,
     confirmedAtMs: receipt.confirmedAtMs === undefined ? undefined : receipt.confirmedAtMs - origin,
     windowMs: receipt.windowMs ?? null, extended: !!receipt.extensionReason, extensionReason: receipt.extensionReason,
     acceptRequests, acceptRequestCount: acceptRequests?.reduce((total, row) => total + row.observations, 0) ?? null,
-    itemCount: receipt.status === "completed" ? receipt.requests.length : null,
-    requests: receipt.requests.map(row => ({ ...row, label: label[row.purpose],
+    unclassifiedJsonRequests: receipt.unclassifiedJsonRequests,
+    unclassifiedJsonResources: receipt.unclassifiedJsonResources,
+    itemCount: receipt.status === "completed" ? requests.length : null,
+    requests: requests.map(row => ({ ...row, label: row.simulated ? `Simulated ${label[row.purpose].toLowerCase()}` : label[row.purpose],
       startedAtMs: row.startedAtMs - origin, phase: "confirmed_withdrawal" })),
   });
 }

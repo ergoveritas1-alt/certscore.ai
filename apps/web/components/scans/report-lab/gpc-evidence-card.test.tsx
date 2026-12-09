@@ -233,7 +233,7 @@ test("a measured zero in both GPC categories stays separate from later activity 
   const html = renderToStaticMarkup(<GpcEvidenceIndexCard projection={result} california />);
   assert.ok(html.includes(renderToStaticMarkup(<GpcRequestBars comparison={tile.gpcWindow!} />)));
   assert.doesNotMatch(html, /Distinct flagged items|>NA<\/td>/);
-  assert.match(html, /4 cookie identities<\/summary><p[^>]*>At least 1 classified non-essential<\/p>/);
+  assert.match(html, /4 cookie identities<\/summary><p[^>]*>1 classified non-essential<\/p>/);
   assert.match(html, /2 of 4 identities available for classification/);
   assert.match(html, /unlisted_cookie/);
   assert.doesNotMatch(html, /Example Ads|Meta Pixel|baseline_cookie|Baseline vendor|opaque-legacy-key/);

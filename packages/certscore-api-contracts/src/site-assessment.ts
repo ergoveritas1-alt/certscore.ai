@@ -104,7 +104,7 @@ const crossPageRejectAssessmentObject = z.object({
       crossOriginIframeAnalytics: rejectReturnAnalyticsCounts.extend({ attribution: z.literal("nested").optional() }).optional(),
       workerAnalytics: rejectReturnAnalyticsCounts.optional(),
       localStorageDecision: z.object({
-        key: z.literal("certscore_klaro_fixture"),
+        key: z.string().regex(/^[a-zA-Z0-9_:-]{1,80}$/),
         onReject: z.literal("denied"),
         onReturn: z.object({
           start: z.enum(["denied", "accepted", "absent", "unknown"]),

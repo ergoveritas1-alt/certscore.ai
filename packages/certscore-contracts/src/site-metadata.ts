@@ -3,6 +3,18 @@ import { cmsVersionEvidenceSchema } from "./cms-version-evidence";
 import { googleTagContextSchema } from "./google-tag-context";
 import { technologyCaptureSchema } from "./technology-inventory";
 
+export const embedActivationInventorySchema = z.object({
+  version: z.literal("certscore.embed-activation-inventory.v1"),
+  status: z.enum(["complete", "limited"]),
+  elementsInspected: z.number().int().min(0).max(1_200),
+  candidates: z.array(z.object({
+    tag: z.string().regex(/^[a-z][a-z0-9-]{0,39}$/),
+    signal: z.enum(["deferred_embed_source", "activation_marker", "activation_label"]),
+  }).strict()).max(12),
+  limitations: z.array(z.enum(["document_loading", "language_unsupported", "isolated_content", "work_limit",
+    "element_limit", "candidate_limit", "control_text_limit"])).max(7),
+}).strict().refine(row => row.status === "complete" ? row.elementsInspected > 0 && row.limitations.length === 0 : row.limitations.length > 0);
+
 /** Document-bound observations; findings require the verified canonical CMS projection. */
 const siteMetadataBaseSchema = z.object({
   contractVersion: z.literal("certscore.site-metadata.v1"),
@@ -17,6 +29,7 @@ const siteMetadataBaseSchema = z.object({
   /** Internal passive context only; never proof of tag execution or an Ads account link. */
   googleTagContext: googleTagContextSchema.optional(),
   technology: technologyCaptureSchema.optional(),
+  embedActivationInventory: embedActivationInventorySchema.optional(),
 });
 export type SiteMetadata = z.infer<typeof siteMetadataBaseSchema>;
 // Keep bundle declarations bounded without changing runtime validation.

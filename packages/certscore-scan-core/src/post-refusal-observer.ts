@@ -1,19 +1,16 @@
 import { captureKlaroBaseline, type KlaroBaseline } from "./klaro-consent-state.js";
-import { ergoVeritasKlaroRejectTarget, isErgoVeritasCrossPageRejectPair, REVIEWED_COOKIE_REJECT_CONTROLS } from "@certscore/contracts";
+import { ergoVeritasKlaroAuditRejectTarget, ergoVeritasKlaroRejectTarget, isErgoVeritasCrossPageRejectPair } from "@certscore/contracts";
 import { dispatchWorkerDiscoveredConsentControl } from "./cmp-action-control-proof.js";
 import { takePreparedConsentActionPage, type PreparedConsentActionPage, type DeferredConsentProof } from "./consent-action-browser";
-import { COOKIE_SCRIPT_REJECT_ROLE_SELECTOR, expectedMoodMediaLanding } from "./cookiescript-reject-selector.js";
+import { COOKIE_SCRIPT_REJECT_ROLE_SELECTOR } from "./cookiescript-reject-selector.js";
 import { observeCookieScriptReload } from "./cookiescript-reload-persistence.js";
-import { observeTrustArcReload } from "./trustarc-terminal-reload.js";
 import { installPostRefusalStorageWriteProbe } from "./post-refusal-storage-write-probe.js";
 import { installTrustArcSourceCapture, type TrustArcResponseCapture } from "./trustarc-source-capture.js";
-import { TRUSTARC_REJECT_COOKIE_DOMAINS, readTrustArcRejectReceipt, usesTrustArcUnderscoreReceipt, type TrustArcRejectReceipt } from "./trustarc-reject-receipt.js";
-import { choiceRequestRole, UNSW_NECESSARY_ONLY_REJECT } from "@certscore/contracts";
+import { choiceRequestRole } from "@certscore/contracts";
 import {captureOsanoReceiptBaseline,readVerifiedOsanoReceipt,type OsanoReceiptBaseline} from "./osano-consent-receipt.js";
 import {requireWithinActionBoundary, ActionOperationStopped} from "./action-operation-boundary.js";
 import {readWithinActionBoundary} from "./action-operation-boundary.js";
 import { createConsentActionFrameBinding } from "./consent-action-frame-binding.js";
-import { isScopedSitsBorlabsControl } from "./scoped-consent-action-window.js";
 import type { CookieYesLegacyBaseline } from "./cookieyes-legacy-consent-state.js";
 import {installConsentReceiptCapture,receiptCaptureToken,retainReceiptCookies,retainTrustArcReceiptCookies} from './consent-receipt-capture.js';
 import { isComplianzControl } from "./complianz-consent-state.js";
@@ -87,7 +84,6 @@ import {
   authorizePostRefusalTarget,
   bindPostRefusalBrowserResolvedExactTarget,
   committedConsentServerRedirect,
-  reviewedWorkerDiscoveredTarget,
   type PostRefusalInteractionAuthorization,
   type ResolvedPostRefusalScanTargetAuthorization,
 } from "./post-refusal-target-authorization.js";
@@ -96,9 +92,9 @@ import {
   type ConsentControlGeometryArtifact,
   type ConsentControlCandidateEvidence,
 } from "./consent-control-geometry.js";
-import { ergoVeritasProductionRejectTarget, readErgoVeritasProductionGrant, type ErgoVeritasProductionGrant } from "@certscore/contracts";
-import { installPublicNetworkGuardRoute, isLocalErgoVeritasHomepageReject, isScopedLocalOneTrustRejectReturn, isScopedLiveKlaroChoiceVisit, isScopedProductionKlaroReturn, type ProductionKlaroReturnScope, localKlaroFixtureOrigin, localLiveKlaroEnabled } from "./public-network-guard.js";
+import { installPublicNetworkGuardRoute, isLocalErgoVeritasHomepageReject, isScopedLocalOneTrustRejectReturn, isScopedLiveKlaroChoiceVisit, localKlaroFixtureOrigin, localLiveKlaroAuditRejectEnabled, localLiveKlaroEnabled } from "./public-network-guard.js";
 import { isLocalKlaroRejectReturnPage } from "@certscore/contracts";
+import { localCrossPageRejectTarget } from "./public-network-guard.js";
 import { installWebBotAuthRoute } from "./web-bot-auth-routing.js";
 import { diagnoseCmpActionCoverage } from "./cmp-action-coverage.js";
 import {
@@ -286,7 +282,7 @@ export interface PostRefusalObserverInput {
   /** Synthetic pilot. The same context owns both visits to A and the only click on B. */
   crossPageRejectJourney?: {
     auditedUrl: string;
-    production?: { grant: ErgoVeritasProductionGrant; parentScanId: string };
+    localScopeScanId?: string;
     navigationTimeoutMs: number;
     isolateLoopbackIframe?: boolean;
     beforeRejectNavigation(context: BrowserContext, page: Page, signal: AbortSignal): Promise<boolean>;
@@ -296,7 +292,6 @@ export interface PostRefusalObserverInput {
   /** In-memory handoff after a confirmed local fixture Reject. */
   onLocalRejectReturnState?: (state: Awaited<ReturnType<BrowserContext["storageState"]>>) => void;
   localLiveKlaroChoiceScanId?: string;
-  productionKlaroReturn?: ProductionKlaroReturnScope;
   localOneTrustRejectScanId?: string;
   localKlaroRejectExpiryComparison?: boolean;
   deferredProof?: DeferredConsentProof<RejectFirstLayerProof>;
@@ -457,8 +452,7 @@ export async function runPostRefusalObserver(
       new URL(input.url).origin === localKlaroFixtureOrigin();
     const live = input.interactionAuthorization.kind === "scan_target" &&
       input.interactionAuthorization.normalizedUrl === input.url &&
-      (isScopedLiveKlaroChoiceVisit(input.url, input.localLiveKlaroChoiceScanId) ||
-        input.productionKlaroReturn?.path === "reject" && isScopedProductionKlaroReturn(input.url, input.productionKlaroReturn));
+      isScopedLiveKlaroChoiceVisit(input.url, input.localLiveKlaroChoiceScanId);
     const oneTrust = input.interactionAuthorization.kind === "loopback" &&
       isScopedLocalOneTrustRejectReturn(input.url, input.localOneTrustRejectScanId);
     if ((!loopback && !live && !oneTrust) || input.crawlPageExactUrl !== input.url ||
@@ -467,14 +461,12 @@ export async function runPostRefusalObserver(
     }
   }
   const prepared = input.preparedFirstLayer;
-  const production = input.crossPageRejectJourney?.production;
-  const productionCrossPage = production && !!process.env.AWS_LAMBDA_RUNTIME_API && !!process.env.AWS_REGION &&
-    ergoVeritasProductionRejectTarget(input.crossPageRejectJourney!.auditedUrl) === input.url &&
-    readErgoVeritasProductionGrant(production.grant, production.parentScanId, process.env.AWS_REGION);
   const ownedCrossPageCanary = input.crossPageRejectJourney && input.interactionAuthorization.kind === "scan_target" &&
-    (productionCrossPage || process.env.CERTSCORE_ERGOVERITAS_CROSS_PAGE_REJECT_CANARY === "1" &&
+    (localCrossPageRejectTarget(input.crossPageRejectJourney.localScopeScanId, input.crossPageRejectJourney.auditedUrl) === input.url ||
+      process.env.CERTSCORE_ERGOVERITAS_CROSS_PAGE_REJECT_CANARY === "1" &&
       isErgoVeritasCrossPageRejectPair(input.crossPageRejectJourney.auditedUrl, input.url) ||
       localLiveKlaroEnabled() && ergoVeritasKlaroRejectTarget(input.crossPageRejectJourney.auditedUrl) === input.url ||
+      localLiveKlaroAuditRejectEnabled() && ergoVeritasKlaroAuditRejectTarget(input.crossPageRejectJourney.auditedUrl) === input.url ||
       isLocalErgoVeritasHomepageReject(input.crossPageRejectJourney.auditedUrl, input.url, input.parentScanId));
   if (input.crossPageRejectJourney && (input.interactionAuthorization.kind !== "loopback" && !ownedCrossPageCanary ||
       input.productionProjectable || prepared || input.preparedActionPage || input.firstLayerProof ||
@@ -630,26 +622,11 @@ export async function runPostRefusalObserver(
   const captureCoverage = { requestsDroppedBeforeAction: 0, requestsDroppedAfterAction: 0 };
   let sourceDocumentChanged = false;
   let sourcePendingAtEnd = 0;
-  let trustArcRejectReceipt: TrustArcRejectReceipt | undefined;
-  let trustArcReload: ReturnType<typeof observeTrustArcReload> | undefined;
   const finishTrustArcSourceCapture = () => {
     const capture = trustArcSourceCapture?.finish();
-    const receipt = trustArcRejectReceipt;
-    trustArcRejectReceipt = undefined;
     if (!interactionDiagnostics.navigation.finalUrlAuthorized) return;
     const sources = capture && capture.documentUrl === page?.url() && !sourceDocumentChanged ? capture : undefined;
-    if (receipt && interactionDiagnostics.click.outcome === "completed" && actionControlProof?.authorizedTargetSha256) {
-      input.onTrustArcResponseCapture?.({
-        ...sources, contractVersion: "trustarc_response_capture.v1", scanId: input.scanId,
-        documentUrl: receipt.documentUrl, observedUntilEpochMs: sources?.observedUntilEpochMs ?? receipt.readAtEpochMs,
-        assets: sources?.assets ?? [],
-        rejectReceipt: {
-          actionTargetSha256: actionControlProof.authorizedTargetSha256,
-          stateSha256: receipt.stateHash, dispatchAtEpochMs: receipt.dispatchAtEpochMs,
-          readAtEpochMs: receipt.readAtEpochMs, writes: receipt.writes,
-        },
-      });
-    } else if (sources) input.onTrustArcResponseCapture?.(sources);
+    if (sources) input.onTrustArcResponseCapture?.(sources);
   };
   let sourceHookInstalledAtMs: number | undefined;
   const interactionDiagnostics: PostRefusalInteractionDiagnostics = {
@@ -696,11 +673,6 @@ export async function runPostRefusalObserver(
     postRefusalTcfState?: PostRefusalTcfState;
     observations?: PostRefusalObservation[];
   }): Promise<PostRefusalEvidencePacket> => {
-    if (terminalDecisionEvidence?.trustArcReloadReadback && (baseSignal?.aborted || !trustArcReload?.stillBound() ||
-        fields.registration.status !== "confirmed" || captureCoverage.requestsDroppedAfterAction !== 0)) {
-      terminalDecisionEvidence = undefined;
-      confirmationDiagnostic.terminal("discarded");
-    }
     cancellation();
     finishTrustArcSourceCapture();
     const cookieScriptReloadPersistence = interactionDiagnostics.click.outcome === "completed" &&
@@ -850,8 +822,7 @@ export async function runPostRefusalObserver(
         headless: input.browserMode !== "headed",
       });
       if (input.crossPageRejectJourney) launch.args = [
-        ...(launch.args ?? []), "--disable-background-networking",
-        ...(!productionCrossPage ? ["--no-proxy-server"] : []),
+        ...(launch.args ?? []), "--disable-background-networking", "--no-proxy-server",
         ...(input.crossPageRejectJourney.isolateLoopbackIframe ? ["--site-per-process"] : []),
         ...(input.crossPageRejectJourney.isolateLoopbackIframe && input.interactionAuthorization.kind === "loopback"
           ? ["--host-resolver-rules=MAP localhost 127.0.0.1"] : []),
@@ -1249,7 +1220,6 @@ export async function runPostRefusalObserver(
     }
     if (input.interactionAuthorization.kind === "scan_target_resolution") {
       const passiveResolutionStartedAtMs = navigationStartedAtMs;
-      const expectedLanding = expectedMoodMediaLanding(input.url, firstLayerProof?.exactSelector, firstLayerProof?.binding.documentSha256);
       const redirectCount = Math.max(0, mainNavigationRequestCount - 1);
       const exactServerCommit = committedConsentServerRedirect({
         page, response: navigationResponse, requestedUrl: input.url, redirectCount, signal: effectiveSignal,
@@ -1260,11 +1230,11 @@ export async function runPostRefusalObserver(
         page,
         input.interactionAuthorization.resolutionTimeoutMs,
         effectiveSignal,
-        expectedLanding,
+        undefined,
         workerDiscovery ? () => mainNavigationRequestCount > 1 && latestMainNavigationUrl !== input.url
           ? latestMainNavigationUrl : undefined : undefined,
       );
-      const resolution = settled && (!expectedLanding || page.url() === expectedLanding)
+      const resolution = settled
         ? await bindPostRefusalBrowserResolvedExactTarget({
             durationMs: Date.now() - passiveResolutionStartedAtMs,
             finalUrl: page.url(),
@@ -1308,13 +1278,8 @@ export async function runPostRefusalObserver(
       limitations.push(`redirect_target_resolved_exact:${resolution.redirectCount}`);
     }
 
-    const readActionTarget = () => {
-      const liveUrl = page!.url();
-      return input.onWorkerDiscoveredClick && effectiveInteractionAuthorization.kind === "resolved_scan_target"
-        ? reviewedWorkerDiscoveredTarget(liveUrl) : liveUrl;
-    };
     const finalTargetAuthorization = authorizePostRefusalTarget(
-      readActionTarget(),
+      page.url(),
       effectiveInteractionAuthorization,
       authorizationScanId,
     );
@@ -1526,7 +1491,7 @@ export async function runPostRefusalObserver(
       });
     }
     const postResolverTargetAuthorization = authorizePostRefusalTarget(
-      readActionTarget(),
+      page.url(),
       effectiveInteractionAuthorization,
       authorizationScanId,
     );
@@ -1544,10 +1509,7 @@ export async function runPostRefusalObserver(
     // Preserve the completed uniqueness/target checks and stop an unsupported
     // generic label before baseline/proof work. Named necessary-only recipes
     // keep their separate scope proof and never enter this branch.
-    const reviewedCookieChoice = Boolean(input.onWorkerDiscoveredClick) && !firstLayerProof &&
-      REVIEWED_COOKIE_REJECT_CONTROLS.some(scope => scope.documentUrl === page?.url() &&
-        normalizeControlLabel(scope.label) === selectedRecipe?.controlExpectedNormalizedLabel);
-    if (selectedRecipe.recipeId.startsWith("canonical-control:reject:") && !reviewedCookieChoice &&
+    if (selectedRecipe.recipeId.startsWith("canonical-control:reject:") &&
       selectedRecipe.controlExpectedNormalizedLabel !== undefined &&
       !genericConsentActionLabelSupported(selectedRecipe.controlExpectedNormalizedLabel, "reject")) {
       recordResolverSnapshot({source:"canonical_geometry",state:"label_mismatch",selectorMatchCount:1,visibleCount:1,enabledCount:1,
@@ -1715,7 +1677,7 @@ export async function runPostRefusalObserver(
     if (preClickTiming) preClickTiming.actionabilityFinishedAtMs = Date.now();
     const readBaseline = (recipe: PostRefusalActionRecipe, locator: Locator, boundControl?: ElementHandle<HTMLElement | SVGElement>) =>
       captureRefusalConfirmationBaseline(context!, page!, recipe.confirmation, locator,
-        recipe.controlFrameUrl, boundControlDispatch, confirmationDiagnostic.reason, boundControl);
+        recipe.controlFrameUrl, boundControlDispatch, confirmationDiagnostic.reason, boundControl, recipe.cmpId);
     // Cookie Information binds its saved event to the exact button, so defer
     // its baseline until the proof has acquired that node for the click.
     const readBaselineBeforeProof = async (recipe: PostRefusalActionRecipe, locator: Locator) => {
@@ -1770,17 +1732,13 @@ export async function runPostRefusalObserver(
       }
     }
     if (preClickTiming) preClickTiming.storageReadyAtMs = Date.now();
-    const retrySitsBinding = passiveProof && !selectedRecipe.controlFrameUrl &&
-      isScopedSitsBorlabsControl("reject", passiveProof.exactSelector, passiveProof.binding);
     let proofResolution = await buildConsentActionControlProof({
       bindElement: boundControlDispatch,
       retryDiscoveredElementRead: !firstLayerProof && Boolean(input.onWorkerDiscoveredClick),
       workerDiscovered: !firstLayerProof && Boolean(input.onWorkerDiscoveredClick),
       expectedNativeSelector: firstLayerProof?.exactSelector,
       requireDrupalBanner: drupalNoThanks,
-      ...(retrySitsBinding ? {assertExactElementRetryScope: () => sourceFrameBinding.assertCurrent()} : {}),
-      deadlineAtMs: retrySitsBinding
-        ? Math.min(controlProofDeadlineAtMs ?? Infinity, passiveProof!.expiresAtMs) : controlProofDeadlineAtMs,
+      deadlineAtMs: controlProofDeadlineAtMs,
       onLabelInspection: recordResolverSnapshot,
       signal: effectiveSignal,
       action: "reject",
@@ -1947,10 +1905,6 @@ export async function runPostRefusalObserver(
     if (!confirmationBaseline) return await missingBaseline();
     if (originDomStorageCapture && !originDomStorageCapture.bindAuthorizedTarget(observationTargetUrl))
       limitations.push("origin_storage_authorized_target_binding_limited");
-    if (!selectedRecipe.controlFrameUrl && actionControlProof?.cmpId === "TrustArc" &&
-        observationWindowMs === 8_000 && usesTrustArcUnderscoreReceipt(page.url())) {
-      trustArcReload = observeTrustArcReload(page, context);
-    }
     let actionDispatchedAtEpochMs = Date.now();
     let actionDispatchedAtMs = elapsed(parentScanStartedAtMs, actionDispatchedAtEpochMs);
     let clickError: unknown;
@@ -2029,7 +1983,6 @@ export async function runPostRefusalObserver(
         recheckExactReject,
         input.onRejectGateFinalRecheck,
         passiveProof?.exactSelector,
-        isScopedSitsBorlabsControl("reject", passiveProof?.exactSelector, passiveProof?.binding),
       );
     } catch (error) {
       clickError = error;
@@ -2059,7 +2012,6 @@ export async function runPostRefusalObserver(
           cancelledBeforeInput ? "abort_requested_before_action" : "dispatch_guard_failed_before_action"),
         requests: classifyRequests(retainedRequests(), parentScanStartedAtMs)});
     }
-    const trustArcReadAllowed = () => actionControlProof?.cmpId === "TrustArc" && !sourceDocumentChanged;
     const confirmationStartedAtMs = Date.now();
     const confirmedState = await sourceFrameBinding.read(confirmationTimeoutMs, confirmationBudgetMs => waitForRefusalConfirmation(
       context!,
@@ -2080,13 +2032,6 @@ export async function runPostRefusalObserver(
       { pass: () => confirmationDiagnostic.pass(false), reason: confirmationDiagnostic.reason },
       selectedRecipe!.controlFrameUrl,
       boundControlDispatch,
-      trustArcReadAllowed,
-      receipt => {
-        if (usesTrustArcUnderscoreReceipt(receipt.documentUrl)) {
-          trustArcRejectReceipt = receipt;
-          trustArcReload?.arm(receipt);
-        }
-      },
     )).catch(() => undefined);
     if (confirmedState) confirmationDiagnostic.reason("verified_decision");
     timing.confirmationMs = Math.max(0, Date.now() - confirmationStartedAtMs);
@@ -2119,7 +2064,7 @@ export async function runPostRefusalObserver(
       targetStillAuthorized: () => targetStillAuthorized() && (registeredAtEpochMs === undefined ||
         !sourceDocumentChanged && sourceFrameBinding.current),
       read: () => sourceFrameBinding.read(0, () => waitForRefusalConfirmation(context!, page!, selectedRecipe!.confirmation, confirmationBaseline, actionDispatchedAtEpochMs!, 0, effectiveSignal, undefined,
-        {pass: () => { receiptCapture?.phase('terminal'); confirmationDiagnostic.pass(true); }, reason: confirmationDiagnostic.terminalReason}, selectedRecipe!.controlFrameUrl, boundControlDispatch, trustArcReadAllowed)) });
+        {pass: () => { receiptCapture?.phase('terminal'); confirmationDiagnostic.pass(true); }, reason: confirmationDiagnostic.terminalReason}, selectedRecipe!.controlFrameUrl, boundControlDispatch)) });
     if (!confirmedState) {
       const captureStartedAtMs = Date.now();
       const terminalRead = createTerminalRead();
@@ -2286,22 +2231,6 @@ export async function runPostRefusalObserver(
     const registeredTerminal = productionProjectable && interactionDiagnostics.click.outcome === "completed" &&
       (boundControlDispatch || input.interactionAuthorization.kind === "loopback") && !selectedRecipe.controlFrameUrl
       ? createTerminalRead(confirmedRefusalRegisteredAtEpochMs) : undefined;
-    const registeredReloadTerminal = registeredTerminal && trustArcReload &&
-      trustArcRejectReceipt?.stateHash === confirmedState.stateHash
-      ? terminalConsentDecisionRead({
-          onOutcome: confirmationDiagnostic.terminal,
-          action: "reject", authorizedTargetSha256: actionControlProof?.authorizedTargetSha256, parentScanStartedAtMs,
-          dispatchedAtEpochMs: actionDispatchedAtEpochMs, observationWindowMs,
-          registeredAtEpochMs: confirmedRefusalRegisteredAtEpochMs,
-          readDeadlineAtMs: actionDispatchedAtEpochMs + observationWindowMs,
-          resultDeadlineAtMs: resultBudgetDeadlineAtMs, signal: baseSignal,
-          targetStillAuthorized: () => trustArcReload!.stillBound(),
-          read: () => {
-            confirmationDiagnostic.pass(true);
-            return trustArcReload!.read(time => elapsed(parentScanStartedAtMs, time));
-          },
-        })
-      : undefined;
     let tcfDataAfterRefusal = await readTcfData(page).catch(() => undefined);
     let tcfDataObservedAtEpochMs = tcfDataAfterRefusal ? Date.now() : undefined;
     let tcfGrantEvidence = tcfPurposeGrantEvidence(tcfDataAfterRefusal);
@@ -2313,10 +2242,7 @@ export async function runPostRefusalObserver(
         }
       : await waitForPostRefusalObservation({
           page,
-          onObservationTick: () => {
-            if (registeredReloadTerminal && trustArcReload?.reloaded) registeredReloadTerminal.tick();
-            else registeredTerminal?.tick();
-          },
+          onObservationTick: () => registeredTerminal?.tick(),
           getCapturedRequests: retainedRequests,
           parentScanStartedAtMs,
           refusalRegisteredAtEpochMs: confirmedRefusalRegisteredAtEpochMs,
@@ -2331,13 +2257,6 @@ export async function runPostRefusalObserver(
     if (timing.observationExitReason !== "window_elapsed") {
       limitations.push(`observation_early_exit:${timing.observationExitReason}`);
     }
-    if (observationResult.reason === "window_elapsed" && captureCoverage.requestsDroppedAfterAction === 0) {
-      terminalDecisionEvidence = registeredReloadTerminal?.retained(undefined, {
-        action: "reject", dispatchedAtMs: actionDispatchedAtMs, startedAtMs: refusalRegisteredAtMs,
-        requiredWindowMs: observationWindowMs, endedAtMs: elapsed(parentScanStartedAtMs),
-      });
-      if (terminalDecisionEvidence) confirmationDiagnostic.terminalReason("verified_decision");
-    } else registeredReloadTerminal?.discard();
     if (cancellation()) limitations.push("abort_requested_after_confirmed_action_observation_not_truncated");
 
     const collectPostActionStorage = async () => {
@@ -2531,7 +2450,6 @@ export async function runPostRefusalObserver(
     return await finalize({resolverFound:false, resolverReason:"observer_browser_operation_boundary_exhausted",
       registration:unconfirmedRegistration("aborted","observer_browser_operation_boundary_exhausted")});
   } finally {
-    trustArcReload?.dispose();
     sourceFrameBinding.dispose();
     cookieScriptReload?.dispose();
     if (budgetTimer) clearTimeout(budgetTimer);
@@ -3220,7 +3138,6 @@ async function dispatchRejectControl(
   recheckExactReject = false,
   onExactRecheck?: (outcome: "passed" | "failed") => void,
   exactSelector?: string,
-  skipPostClickNavigationWait = false,
 ) {
   assertDispatchAllowed?.();
   const boundControl = readOptions?.boundElement ?? control;
@@ -3253,7 +3170,7 @@ async function dispatchRejectControl(
     if (timeout <= 0) throw new Error("reject_exact_control_recheck_expired");
     recordRecheck?.("passed");
     onDispatch?.();
-    await element.click({ timeout, ...(skipPostClickNavigationWait ? { noWaitAfter: true } : {}) });
+    await element.click({ timeout });
     return;
   }
   if (recipe.accessibleControl?.kind === "closed_shadow_accessible_control") {
@@ -3268,8 +3185,7 @@ async function dispatchRejectControl(
   assertDispatchAllowed?.();
   onDispatch?.();
   // Start the existing readback after dispatch, before this CMP's delayed reload.
-  const noWaitAfter = !recipe.controlFrameUrl && proof?.cmpId === "TrustArc" && page.url() === "https://trustarc.com/";
-  await boundControl.click({ timeout: 2_000, ...(noWaitAfter ? { noWaitAfter } : {}) });
+  await boundControl.click({ timeout: 2_000 });
 }
 
 async function captureRecipeRuntimeUrls(
@@ -3857,9 +3773,7 @@ async function waitForCanonicalRejectControlRecipe(
       candidate.layer === "first_layer" &&
       candidate.enabled &&
       candidate.intersectsViewport &&
-      (candidate.classifierConfidence >= 0.8 ||
-        REVIEWED_COOKIE_REJECT_CONTROLS.some(scope => scope.documentUrl === page.url() &&
-          scope.controlSelector === candidate.selectorHint && normalizeControlLabel(scope.label) === candidate.normalizedLabel)) &&
+      candidate.classifierConfidence >= 0.8 &&
       (candidate.consentContextConfirmed || geometry?.cmp.detected === true) &&
       Boolean(candidate.selectorHint)
     ) ?? []);
@@ -3985,10 +3899,8 @@ async function waitForCanonicalRejectControlRecipe(
       // necessary-only choice. A generic geometry recipe must not accidentally
       // bypass (or prevent) the named scope proof at the dispatch boundary.
       const necessaryOnlyPolicy = geometryCmpDefinition?.rejectLabelBoundNecessaryOnly;
-      const unswNecessaryOnly = !controlFrameUrl && page.url() === UNSW_NECESSARY_ONLY_REJECT.documentUrl &&
-        candidate.normalizedLabel === UNSW_NECESSARY_ONLY_REJECT.normalizedLabel;
       const registeredNecessaryOnly = registeredCmpRecipe && necessaryOnlyPolicy &&
-        (necessaryOnlyPolicy.expectedNormalizedLabels.includes(candidate.normalizedLabel) || unswNecessaryOnly) &&
+        necessaryOnlyPolicy.expectedNormalizedLabels.includes(candidate.normalizedLabel) &&
         await actionableControls[0]!.evaluate((element, selector) => element.matches(selector), necessaryOnlyPolicy.controlSelector).catch(() => false);
       const recipe: PostRefusalActionRecipe = registeredNecessaryOnly ? {
         ...registeredCmpRecipe!,
@@ -4241,8 +4153,6 @@ async function waitForRefusalConfirmation(
   diagnostics?: { pass: () => void; reason: (reason: ConsentConfirmationReason) => void },
   controlFrameUrl?: string,
   boundStorageScope = false,
-  trustArcReadAllowed?: () => boolean,
-  onTrustArcReceipt?: (receipt: TrustArcRejectReceipt) => void,
 ): Promise<RefusalConfirmationState | undefined> {
   let osanoReceiptAttempted = false;
   const boundScope = exactSelectorScope(page, controlFrameUrl);
@@ -4477,17 +4387,7 @@ async function waitForRefusalConfirmation(
           apiEventWitnessAtEpochMs: current.eventObservedAtEpochMs,
           expectedState: "all_configurable_purposes_denied_after_reject"};
       }
-      if (confirmation.cookieName === "notice_gdpr_prefs" && !controlFrameUrl &&
-          TRUSTARC_REJECT_COOKIE_DOMAINS.has(page.url()) && trustArcReadAllowed?.()) {
-        const receipt = await readTrustArcRejectReceipt(context, page, actionDispatchedAtEpochMs);
-        // Initial reads must finish inside the existing confirmation deadline.
-        // The terminal reader independently enforces the action-window deadline.
-        if (receipt && !signal?.aborted && trustArcReadAllowed() &&
-            (timeoutMs === 0 || Date.now() <= deadlineAtMs)) {
-          onTrustArcReceipt?.(receipt);
-          decoded = receipt;
-        }
-      } else if (confirmation.cookieName === "OptanonConsent" && baseline.oneTrustBaseline?.status === "verified") {
+      if (confirmation.cookieName === "OptanonConsent" && baseline.oneTrustBaseline?.status === "verified") {
         decoded = await verifiedChangedOneTrustDecision({context, scope: semanticScope, cookieName: confirmation.cookieName,
           actionAt: actionDispatchedAtEpochMs, oneTrustBaseline: baseline.oneTrustBaseline, onDiagnostic: diagnostics?.reason});
       } else {
@@ -4598,6 +4498,7 @@ async function readCaptureRefusalConfirmationBaseline(
   boundStorageScope = false,
   onDiagnostic?: (reason: import("@certscore/contracts").ConsentConfirmationReason) => void,
   boundControl?: ElementHandle<HTMLElement | SVGElement>,
+  cmpId?: string,
 ): Promise<RefusalConfirmationBaseline> {
   const boundScope = exactSelectorScope(page, controlFrameUrl);
   if (boundScope.status !== "found") throw new Error("confirmation_control_frame_unavailable");
@@ -4619,7 +4520,7 @@ async function readCaptureRefusalConfirmationBaseline(
       controlVisible,
       surfacePresent,
       complianzControlBound: confirmation.controlSelector.includes(".cmplz-") && await isComplianzControl(control),
-      klaroBaseline: /#klaro-cookie-notice\b/.test(confirmation.controlSelector)
+      klaroBaseline: cmpId === "Klaro" || /#klaro-cookie-notice\b/.test(confirmation.controlSelector)
         ? await captureKlaroBaseline(control, "reject") : undefined,
       ...(bannerStateHash ? { bannerStateHash } : {}),
       lastSequence: writes.at(-1)?.sequence ?? 0,

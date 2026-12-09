@@ -1,5 +1,5 @@
 import {createHash} from "node:crypto";
-import {reviewedOptOutPolicyRedirect,reviewedOptOutRouteCandidates,matchReviewedOptOutRoute,domOptOutLabelSchema,optOutInstructionLabel,optOutPresenceSignalSchema,matchScopedOptOutInstructions,policyTextEvidenceProjectionSchema,reviewedOptOutPolicyOwner,reviewedOptOutPolicyIndexLink,type CaliforniaPolicyDocument,type CaliforniaPrivacyReview,type CanonicalEvidenceBundle,type OptOutPresenceSignal} from "@certscore/contracts";
+import {reviewedOptOutRouteCandidates,matchReviewedOptOutRoute,domOptOutLabelSchema,optOutInstructionLabel,optOutPresenceSignalSchema,matchScopedOptOutInstructions,policyTextEvidenceProjectionSchema,type CaliforniaPolicyDocument,type CaliforniaPrivacyReview,type CanonicalEvidenceBundle,type OptOutPresenceSignal} from "@certscore/contracts";
 import type {CaliforniaPolicyEvidence} from "./california-review-coverage-projection";
 function sameObservedProperty(left:string,right:string){
   try {const a=new URL(left),b=new URL(right);return ["http:","https:"].includes(a.protocol)&&["http:","https:"].includes(b.protocol)&&
@@ -7,24 +7,13 @@ function sameObservedProperty(left:string,right:string){
 }
 type BoundDocument=CaliforniaPolicyDocument&{sourceBinding?:OptOutPresenceSignal["sourceBinding"]};
 
-/** Reviewed sources are positive-only and never enter governing policy coverage. */
+/** Additional same-property sources are positive-only and do not alter governing policy coverage. */
 export function projectReviewedOwnerOptOutDocuments(bundle:CanonicalEvidenceBundle,sourceHash:string,evidence?:CaliforniaPolicyEvidence,review?:CaliforniaPrivacyReview):BoundDocument[]{
   const parsed=policyTextEvidenceProjectionSchema.safeParse(evidence?.projection);
   if(!parsed.success||parsed.data.scanId!==bundle.scanId||parsed.data.sourceBundle.sha256!==sourceHash||parsed.data.sourceBundle.verificationStatus!=="verified")return [];
   return parsed.data.documents.slice(0,8).flatMap(doc=>{
     const surface=bundle.policySurfaceObservations.find(s=>s.observationId===doc.observationId);
     const url=doc.finalUrl??doc.requestedUrl;
-    const owner=reviewedOptOutPolicyOwner(bundle.normalizedUrl,url,bundle.startedAt);
-    // The original policy lane owns this observed source link and redirect
-    // ancestry. No consent/recovery loader is borrowed, and no new artifact is read.
-    const redirect=bundle.scanNoGoAssessment?.decision!=="no_go"&&review&&surface&&
-      reviewedOptOutPolicyRedirect(review.documentUrl,surface.redirectChain??[],bundle.startedAt);
-    const redirectedCookie=redirect&&bundle.normalizedUrl===redirect.targetUrl&&url===redirect.finalUrl&&doc.requestedUrl===surface?.url&&
-      JSON.stringify(doc.redirectChain)===JSON.stringify(surface?.redirectChain)&&
-      surface?.surfaceType==="cookie_policy"&&surface.linkSourcePageUrl===review?.documentUrl&&surface.clickable===true&&
-      surface.directlyLinkedFromScannedPage===true&&!surface.parentObservationId&&!surface.traversalDepth&&
-      surface.httpStatus===200&&surface.documentLanguage==="en-gb"&&surface.documentTextCoverage?.status==="complete"&&
-      bundle.policySurfaceObservations.filter(s=>s.observationId===surface.observationId).length===1;
     const text=evidence?.texts.find(t=>t.observationId===doc.observationId)?.text;
     const parentSurface=surface?.parentObservationId?bundle.policySurfaceObservations.find(s=>s.observationId===surface.parentObservationId):undefined;
     const parentUrl=parentSurface?.finalUrl;
@@ -43,32 +32,17 @@ export function projectReviewedOwnerOptOutDocuments(bundle:CanonicalEvidenceBund
       ["target_controller","first_party_brand"].includes(surface.targetRelationship??"")&&(surface.ownershipConfidence??0)>=0.9&&
       sameObservedProperty(url,review.documentUrl)&&["privacy_policy","california_notice","cookie_policy"].includes(surface.surfaceType)&&
       doc.extractionStatus==="complete";
-    const positiveCookie=owned&&surface?.surfaceType==="cookie_policy"||redirectedCookie;
-    // This projection's unavailable state conflates text extraction with
-    // ownership. Accept only that exact ownership limitation for the grant;
-    // never repair the stored state or overlook other extraction failures.
-    const completeRedirectText=redirectedCookie&&doc.extractionStatus==="unavailable"&&
-      doc.limitationKeys.every(key=>key==="policy_document_target_ownership_unverified");
-    if((!owner&&!linked&&!owned&&!redirectedCookie)||!surface||surface.translationApplied||surface.status!=="fetched"||surface.finalUrl!==url||
+    const positiveCookie = owned && surface?.surfaceType === "cookie_policy";
+    if((!linked&&!owned)||!surface||surface.translationApplied||surface.status!=="fetched"||surface.finalUrl!==url||
       surface.documentEvaluationState!=="usable"||!positiveCookie&&surface.documentRole!=="policy_document"||
       surface.linkObservationState!=="observed"||!["footer_link","header_link","page_text_link"].includes(surface.discoveryMethod)||
       !surface.retrievedAt||Date.parse(surface.retrievedAt)<Date.parse(bundle.startedAt)||Date.parse(surface.retrievedAt)>Date.parse(bundle.completedAt)||
       doc.artifactVerificationStatus!=="verified"||doc.documentFetchState!=="fetched"||doc.documentEvaluationState!=="usable"||!positiveCookie&&doc.documentRole!=="policy_document"||
-      !owner&&doc.extractionStatus!=="complete"&&!completeRedirectText||doc.documentTextCoverage.status!=="complete"||!text||text.length>160000||text.length!==doc.retainedTextChars||
+      doc.extractionStatus!=="complete"||doc.documentTextCoverage.status!=="complete"||!text||text.length>160000||text.length!==doc.retainedTextChars||
       doc.documentTextCoverage.retainedTextChars!==text.length||doc.documentTextCoverage.sourceTextChars!==text.length||doc.retainedTextSha256!==doc.artifactSha256||
       createHash("sha256").update(text).digest("hex")!==doc.retainedTextSha256)return [];
-    const parent=surface.parentObservationId?bundle.policySurfaceObservations.find(s=>s.observationId===surface.parentObservationId):undefined;
-    const direct=surface.directlyLinkedFromScannedPage===true&&!surface.parentObservationId&&!surface.traversalDepth&&(!surface.linkSourcePageUrl||surface.linkSourcePageUrl===bundle.normalizedUrl);
-    const indexed=surface.traversalDepth===1&&surface.directlyLinkedFromScannedPage===false&&parent?.directlyLinkedFromScannedPage===true&&
-      parent.linkObservationState==="observed"&&parent.documentRole==="policy_index"&&parent.status==="fetched"&&
-      !parent.parentObservationId&&!parent.traversalDepth&&(!parent.linkSourcePageUrl||parent.linkSourcePageUrl===bundle.normalizedUrl)&&
-      parent.retrievedAt&&Date.parse(parent.retrievedAt)>=Date.parse(bundle.startedAt)&&Date.parse(parent.retrievedAt)<=Date.parse(bundle.completedAt)&&
-      parent.finalUrl===surface.linkSourcePageUrl&&surface.parentSurfaceUrl===parent.finalUrl&&parent.finalUrl&&
-      reviewedOptOutPolicyIndexLink(bundle.normalizedUrl,parent.finalUrl,parent.linkText??"","footer")&&
-      new URL(parent.finalUrl).origin===new URL(url).origin;
-    if(!owned&&!linked&&!direct&&!indexed&&!redirectedCookie)return [];
     return [{evidenceRef:`policy-text:${doc.observationId}`,textSha256:doc.retainedTextSha256!,url,text,
-      sourceBinding:redirectedCookie?{kind:"reviewed_policy_redirect" as const,relationshipId:redirect!.id,requestedUrl:redirect!.requestedUrl,surfaceEvidenceRef:`policy-surface:${doc.observationId}`,observedAt:surface.retrievedAt}:owner?{kind:"reviewed_owner_policy" as const,relationshipId:owner.id,surfaceEvidenceRef:`policy-surface:${doc.observationId}`,observedAt:surface.retrievedAt}:linked?{kind:"linked_policy_page" as const,surfaceEvidenceRef:`policy-surface:${doc.observationId}`,parentEvidenceRef:`policy-text:${parentSurface!.observationId}`,observedAt:surface.retrievedAt}:{kind:"owned_policy_surface" as const,surfaceEvidenceRef:`policy-surface:${doc.observationId}`,observedAt:surface.retrievedAt}}];
+      sourceBinding:linked?{kind:"linked_policy_page" as const,surfaceEvidenceRef:`policy-surface:${doc.observationId}`,parentEvidenceRef:`policy-text:${parentSurface!.observationId}`,observedAt:surface.retrievedAt}:{kind:"owned_policy_surface" as const,surfaceEvidenceRef:`policy-surface:${doc.observationId}`,observedAt:surface.retrievedAt}}];
   });
 }
 

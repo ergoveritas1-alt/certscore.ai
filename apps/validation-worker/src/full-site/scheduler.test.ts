@@ -557,6 +557,27 @@ test(
       assert.equal((await db.queryOne<{status:string}>(`select status from scans where id=$1`, [waiting.id]))?.status, "running", "The independent initial audit is not cancelled");
       assert.ok(!(await db.loadFullSitePages(waiting.id)).some(page => page.status === "queued"), "Cancelled waiting crawls leave no inventory work queued");
 
+      const ordinary = await parent("ergoveritas.com", 3);
+      const canaryPage = "https://www.ergoveritas.com/.well-known/certscore-canary/cross-page-reject-klaro-v1/dirty.html";
+      const ordinaryPage = "https://ergoveritas.com/contact";
+      await db.query(
+        `update full_site_crawls set discovery_complete=false,
+          policy_json=jsonb_set(policy_json,'{exactErgoVeritasTargets}',$2::jsonb) where scan_id=$1`,
+        [ordinary.id, JSON.stringify([canaryPage])],
+      );
+      await addFullSiteCandidates(ordinary.id, [{ url: canaryPage, source: "ergoveritas_three_page_roster" }]);
+      const ordinaryDiscovery: string[] = [];
+      await discoverSitemaps((await db.loadFullSiteCrawl(ordinary.id))!, async url => {
+        ordinaryDiscovery.push(url);
+        return { status: 200, retryAfter: null, text: url.endsWith("/robots.txt")
+          ? "User-agent: *\nAllow: /"
+          : `<urlset><url><loc>${ordinaryPage}</loc></url></urlset>` };
+      });
+      assert.deepEqual(ordinaryDiscovery, ["https://ergoveritas.com/robots.txt", "https://ergoveritas.com/sitemap.xml"]);
+      const ordinaryPages = await db.loadFullSitePages(ordinary.id);
+      assert.ok(ordinaryPages.some(page => page.target_url === ordinaryPage && page.status === "queued"));
+      assert.ok(ordinaryPages.every(page => page.source !== "ergoveritas_three_page_roster"));
+
     } finally {
       await db.getWritePool().end();
       await db.getReadPool().end();

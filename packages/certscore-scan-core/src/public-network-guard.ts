@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { lookup } from "node:dns/promises";
 import { ERGOVERITAS_KLARO_CANARY_ROOT, ERGOVERITAS_NESTED_REJECT_ORIGIN, ERGOVERITAS_NESTED_REJECT_PATH, isErgoVeritasHomepageRejectPair, isErgoVeritasKlaroCanaryPage, isErgoVeritasKlaroChoiceCanaryPage, isKlaroLoopbackCanaryPage, isLocalKlaroFixtureHomepage as isScopedKlaroHomepage, localKlaroFixtureOrigin as scopedKlaroOrigin, localKlaroScanEnabled, KLARO_LOOPBACK_CANARY_PATH, isLocalOneTrustRejectReturnPage, ONETRUST_LOOPBACK_RETURN_PATH, ONETRUST_LOOPBACK_RETURN_ASSET } from "@certscore/contracts";
 import { ergoVeritasProductionLaterReturns, readErgoVeritasProductionGrant,
@@ -8,8 +9,36 @@ import {
   classifyPublicTargetAddress,
 } from "@website-signal-risk-scanner/shared";
 import type { BrowserContext, Page, Request, Route } from "playwright";
+import { isExactHttpsCrossPageRejectPair } from "@certscore/contracts";
+import localVendorReplay from "./local-klaro-vendor-replay.json";
 
 export const PUBLIC_NETWORK_GUARD_ERROR_CODE = "unsafe_target_blocked" as const;
+
+const crawlRejectRoute = new AsyncLocalStorage<{ scanId: string; auditedUrl: string; rejectUrl: string }>();
+
+/** Bind the already admitted crawl link to this worker call and its isolated browser. */
+export function withCrawlRejectRoute<T>(scanId: string, auditedUrl: string, rejectUrl: string, run: () => Promise<T>) {
+  if (!isExactHttpsCrossPageRejectPair(auditedUrl, rejectUrl)) throw new Error("Invalid crawl Reject route");
+  return crawlRejectRoute.run({ scanId, auditedUrl, rejectUrl }, run);
+}
+
+export function localCrossPageRejectTarget(scanId: string | undefined, auditedUrl: string, env = process.env) {
+  const crawl = crawlRejectRoute.getStore();
+  if (crawl && crawl.scanId === scanId && crawl.auditedUrl === auditedUrl &&
+      env.CERTSCORE_FULL_SITE_LOCAL_EXECUTION === "1" && env.CERTSCORE_V2_DAG_LAMBDA_SIMULATED === "true" &&
+      env.NODE_ENV !== "production" && !env.AWS_LAMBDA_RUNTIME_API && publicNetworkGuardEnabled(env)) return crawl.rejectUrl;
+  if (!scanId || env.CERTSCORE_FULL_SITE_CROSS_PAGE_REJECT_SCAN_ID !== scanId ||
+      env.CERTSCORE_FULL_SITE_LOCAL_EXECUTION !== "1" || env.NODE_ENV === "production" ||
+      env.AWS_LAMBDA_RUNTIME_API || !env.CERTSCORE_LOCAL_CROSS_PAGE_REJECT_ROUTES ||
+      env.CERTSCORE_LOCAL_CROSS_PAGE_REJECT_ROUTES.length > 8192) return;
+  try {
+    const routes: unknown = JSON.parse(env.CERTSCORE_LOCAL_CROSS_PAGE_REJECT_ROUTES);
+    if (!Array.isArray(routes) || routes.length > 3) return;
+    const pairs = routes.filter(route => route?.auditedUrl === auditedUrl);
+    const target: unknown = pairs.length === 1 ? pairs[0].rejectUrl : undefined;
+    if (typeof target === "string" && target.length <= 500 && isExactHttpsCrossPageRejectPair(auditedUrl, target)) return target;
+  } catch { /* Invalid local route configuration must not authorize a visit. */ }
+}
 
 export type PublicNetworkGuardReason =
   | "invalid_url" | "unsupported_url" | "disallowed_hostname" | "non_public_literal"
@@ -53,6 +82,12 @@ export function localLiveKlaroEnabled(env = process.env) {
   return localKlaroScanEnabled(env) && env.CERTSCORE_FULL_SITE_KLARO_LIVE_FIXTURES === "1";
 }
 
+export function localLiveKlaroAuditRejectEnabled(env = process.env) {
+  return localKlaroScanEnabled(env) && publicNetworkGuardEnabled(env) &&
+    env.CERTSCORE_LOCAL_LIVE_AUDIT_REJECT === "1" &&
+    env.CERTSCORE_LOCAL_LIVE_VENDOR_REPLAY_SCAN_ID === env.CERTSCORE_FULL_SITE_CROSS_PAGE_REJECT_SCAN_ID;
+}
+
 export function isScopedLiveKlaroChoiceVisit(url: string, scanId: string | undefined, env = process.env) {
   return localLiveKlaroEnabled(env) && publicNetworkGuardEnabled(env) && !!scanId &&
     scanId === env.CERTSCORE_LOCAL_LIVE_KLARO_CHOICE_SCAN_ID &&
@@ -89,6 +124,7 @@ export function isScopedLocalOneTrustRejectReturn(url: string, scanId?: string, 
 }
 
 const fixtureAssets = ["journey.js", "klaro-0.7.21.js", "analytics.json", "privacy-policy.html"];
+const localSecurityFixtureFiles = ["runtime-transport-report-only.html", "local-csp-marker.svg"];
 export const LIVE_KLARO_DIRTY_ASSETS = ["dirty-fixture.js", "dirty-fixture-v2.js", "dirty-replay.json", "withdrawal-fixture-v1.js",
   "dirty-retained-withdrawal-v1.js"] as const;
 const fixtureCrawlerFiles = ["/robots.txt", "/sitemap.xml"];
@@ -159,8 +195,12 @@ export async function assertPublicNetworkUrl(
   }
   const fixtureOrigin = localKlaroFixtureOrigin();
   if (fixtureOrigin) {
+    if (fixtureOrigin.startsWith("https:") && process.env.CERTSCORE_FULL_SITE_KLARO_LOOPBACK_HOMEPAGE === "1" &&
+        target.href === fixtureOrigin.replace("https:", "http:") + "/") return target;
     if (target.origin === fixtureOrigin && !target.search && !target.hash &&
       (isLocalKlaroFixtureHomepage(target.href) || isKlaroLoopbackCanaryPage(target.href) || fixtureCrawlerFiles.includes(target.pathname) ||
+        (process.env.CERTSCORE_FULL_SITE_KLARO_SECURITY_FIXTURE === "1" &&
+          localSecurityFixtureFiles.some(file => target.pathname === KLARO_LOOPBACK_CANARY_PATH + file)) ||
         [...fixtureAssets, ...LIVE_KLARO_DIRTY_ASSETS, "replay.json"].some(file => target.pathname === KLARO_LOOPBACK_CANARY_PATH + file))) return target;
     throw new PublicNetworkGuardError("disallowed_hostname");
   }
@@ -215,7 +255,29 @@ export async function installPublicNetworkGuardRoute(
     try { options.onRequestPhase?.(route.request(), phase, diagnostic); } catch { /* Diagnostics are not policy. */ }
   };
   const cache = new Map<string, Promise<void>>();
-  const exactFixtureScope = localKlaroFixtureOrigin() || localLiveKlaroEnabled();
+  const fixtureOrigin = localKlaroFixtureOrigin();
+  const exactFixtureScope = fixtureOrigin || localLiveKlaroEnabled();
+  const replayPages = fixtureOrigin?.startsWith("https:") && process.env.CERTSCORE_LOCAL_KLARO_VENDOR_REPLAY !== "0" &&
+    process.env.CERTSCORE_LOCAL_INDIVIDUAL_SELECTION_SCAN_ID === process.env.CERTSCORE_FULL_SITE_CROSS_PAGE_REJECT_SCAN_ID
+    ? [fixtureOrigin + "/", ...["dirty.html", "clean.html"].map(file => fixtureOrigin + KLARO_LOOPBACK_CANARY_PATH + file)]
+    : [];
+  const replayUrls = new Set<string>(replayPages.length ? Object.values(localVendorReplay) : []);
+  if (replayPages.length) {
+    await context.addInitScript(`(({ pages, urls }) => {
+      if (window !== window.top || !pages.includes(location.href)) return;
+      Object.defineProperty(window, "__certscoreReplayVendor", {
+        value: event => {
+          if (!Object.hasOwn(urls, event)) return;
+          void fetch(urls[event], {
+            mode: "cors", credentials: "omit", cache: "no-store", redirect: "error", referrerPolicy: "no-referrer",
+          }).catch(() => {});
+        },
+      });
+    })(${JSON.stringify({ pages: replayPages, urls: localVendorReplay })});`);
+  }
+  const cleanPage = fixtureOrigin && fixtureOrigin + KLARO_LOOPBACK_CANARY_PATH + "clean.html";
+  const badgeUrl = fixtureOrigin && fixtureOrigin.replace(/\/\/(127\.0\.0\.1|localhost):/, (_, host) =>
+    host === "localhost" ? "//127.0.0.1:" : "//localhost:") + "/fixture-resources/ergo-status/availability.svg";
   await context.route("**/*", async (route: Route) => {
     const url = route.request().url();
     notify(route, "validation_pending");
@@ -225,6 +287,31 @@ export async function installPublicNetworkGuardRoute(
     } catch {
       notify(route, "denied", new PublicNetworkGuardError("invalid_url").diagnostic);
       await route.abort("blockedbyclient");
+      return;
+    }
+    if (replayUrls.has(url)) {
+      const request = route.request();
+      const frame = request.serviceWorker() ? null : request.frame();
+      if (options.signal?.aborted || request.method() !== "GET" || request.resourceType() !== "fetch" ||
+          request.redirectedFrom() || !frame || frame.parentFrame() || !replayPages.includes(frame.url())) {
+        notify(route, "denied", new PublicNetworkGuardError("disallowed_hostname").diagnostic);
+        await route.abort("blockedbyclient");
+        return;
+      }
+      // Respond inside Chromium. These vendor URLs must never reach live DNS or servers.
+      notify(route, "validated");
+      await route.fulfill({ status: 204, headers: {
+        "access-control-allow-origin": fixtureOrigin!,
+        "cache-control": "no-store",
+        "x-certscore-fixture": "synthetic-vendor-replay",
+      } });
+      return;
+    }
+    if (url === badgeUrl && route.request().resourceType() === "image" &&
+        route.request().method() === "GET" && !route.request().redirectedFrom() &&
+        route.request().frame().url() === cleanPage && !options.signal?.aborted) {
+      notify(route, "validated");
+      await route.fallback();
       return;
     }
     const cacheKey = exactFixtureScope ? url : origin;

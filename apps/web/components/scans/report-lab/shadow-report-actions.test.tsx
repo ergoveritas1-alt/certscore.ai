@@ -5,21 +5,31 @@ import test from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ReportGuestShareProvider, ReportPdfAccessProvider, ShadowReportShareMenu } from "./shadow-report-actions";
 
-function markup(allowed: boolean, fullSite = false) {
+function markup(allowed: boolean, fullSite = false, focus = "?reviewFocus=ccpa_cpra") {
   return renderToStaticMarkup(<ReportPdfAccessProvider allowed={allowed}>
-    <ShadowReportShareMenu reportUrl="/scan/scan-1?reviewFocus=ccpa_cpra" scanId="scan-1" siteLabel="example.test" fullSite={fullSite} />
+    <ShadowReportShareMenu reportUrl={`/scan/scan-1${focus}`} scanId="scan-1" siteLabel="example.test" fullSite={fullSite} />
   </ReportPdfAccessProvider>);
 }
 
 test("the existing Share menu emails the same workspace-aware PDF link it downloads", () => {
-  const html = markup(true, true);
-  const mailto = html.match(/href="(mailto:[^"]+)"/)![1]!.replaceAll("&amp;", "&");
-  const body = new URL(mailto).searchParams.get("body")!;
-  assert.match(body, /https:\/\/certscore.ai\/scan\/scan-1\?reviewFocus=ccpa_cpra/);
-  assert.match(body, /workspace header \(sign-in and workspace access required\)/);
-  assert.match(body, /format=pdf&reviewFocus=gdpr_eprivacy&scope=full-site/);
-  assert.match(html, /Download full-site PDF/);
-  assert.doesNotMatch(body, /branding=|organizationId=|workspaceId=/);
+  for (const [query, expectedFocus] of [
+    ["?reviewFocus=ccpa_cpra", "ccpa_cpra"],
+    ["?reviewFocus=gdpr_eprivacy", "gdpr_eprivacy"],
+    ["", "gdpr_eprivacy"],
+  ]) {
+    const html = markup(true, true, query);
+    const href = html.match(/href="([^"]*report-export\?format=pdf[^"]*)"/)![1]!.replaceAll("&amp;", "&");
+    const pdf = new URL(href, "https://certscore.ai");
+    const mailto = html.match(/href="(mailto:[^"]+)"/)![1]!.replaceAll("&amp;", "&");
+    const body = new URL(mailto).searchParams.get("body")!;
+    assert.equal(pdf.searchParams.get("reviewFocus"), expectedFocus);
+    assert.equal(pdf.searchParams.get("scope"), "full-site");
+    assert.ok(body.includes(`https://certscore.ai/scan/scan-1${query}`));
+    assert.ok(body.endsWith(pdf.href));
+    assert.match(body, /workspace header \(sign-in and workspace access required\)/);
+    assert.match(html, /Download full-site PDF/);
+    assert.doesNotMatch(body, /branding=|organizationId=|workspaceId=/);
+  }
 });
 
 test("public or regular viewers keep lightweight sharing without an unavailable PDF link", () => {

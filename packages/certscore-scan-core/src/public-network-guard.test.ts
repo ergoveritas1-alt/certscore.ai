@@ -1,9 +1,82 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { once } from "node:events";
-import { ERGOVERITAS_KLARO_CANARY_ROOT, KLARO_LOOPBACK_CANARY_PAGES, ONETRUST_LOOPBACK_RETURN_ASSET, ONETRUST_LOOPBACK_RETURN_PATH } from "@certscore/contracts";
+import { ERGOVERITAS_KLARO_CANARY_ROOT, KLARO_LOOPBACK_CANARY_PAGES, KLARO_LOOPBACK_CANARY_PATH, ONETRUST_LOOPBACK_RETURN_ASSET, ONETRUST_LOOPBACK_RETURN_PATH } from "@certscore/contracts";
 import { entryNavigationGuardObserver, navigationFailureCode } from "./transport-fallback.js";
-import { assertPublicNetworkUrl, guardedPublicFetch, installPublicNetworkGuardRoute, isScopedLiveKlaroChoiceVisit, isScopedLocalOneTrustRejectReturn, localKlaroFixtureOrigin, localLiveKlaroEnabled, PublicNetworkGuardError } from "./public-network-guard.js";
+import { withCrawlRejectRoute, localCrossPageRejectTarget, assertPublicNetworkUrl, guardedPublicFetch, installPublicNetworkGuardRoute, isScopedLiveKlaroChoiceVisit, isScopedLocalOneTrustRejectReturn, localKlaroFixtureOrigin, localLiveKlaroEnabled, PublicNetworkGuardError } from "./public-network-guard.js";
+import localVendorReplay from "./local-klaro-vendor-replay.json";
+
+test("local vendor replay fulfills exact fixture requests without opening a network route", async (t) => {
+  const origin = "https://localhost:3418";
+  const root = origin + KLARO_LOOPBACK_CANARY_PATH;
+  const dirty = root + "dirty.html";
+  const outOfScope = root + "reject.html";
+  const scanId = "a31d8c5e-1407-401f-a4f2-726efa08d3d0";
+  const config = {
+    CERTSCORE_FULL_SITE_KLARO_FIXTURE_ORIGIN: origin,
+    CERTSCORE_FULL_SITE_CROSS_PAGE_REJECT_SCAN_ID: scanId,
+    CERTSCORE_LOCAL_INDIVIDUAL_SELECTION_SCAN_ID: scanId,
+    CERTSCORE_V2_DAG_LAMBDA_SIMULATED: "true",
+    CERTSCORE_FULL_SITE_LOCAL_EXECUTION: "1",
+    CERTSCORE_FULL_SITE_KLARO_LIVE_FIXTURES: "0",
+    CERTSCORE_LOCAL_KLARO_TRUSTED_HTTPS: "1",
+    CERTSCORE_LOCAL_KLARO_VENDOR_REPLAY: "1",
+  };
+  for (const [key, value] of Object.entries(config)) {
+    const previous = process.env[key];
+    process.env[key] = value;
+    t.after(() => {
+      if (previous === undefined) delete process.env[key];
+      else process.env[key] = previous;
+    });
+  }
+  const { chromium } = await import("playwright");
+  const browser = await chromium.launch({ args: [
+    "--no-proxy-server", "--disable-background-networking", "--host-resolver-rules=MAP * ~NOTFOUND",
+  ] });
+  try {
+    const context = await browser.newContext({ serviceWorkers: "block" });
+    const escaped: string[] = [];
+    await context.route("**/*", async route => {
+      const url = route.request().url();
+      if (url === dirty || url === outOfScope) {
+        await route.fulfill({ contentType: "text/html", body: "<!doctype html><title>Vendor replay fixture</title>" });
+        return;
+      }
+      escaped.push(url);
+      await route.abort();
+    });
+    await installPublicNetworkGuardRoute(context, {
+      env: { CERTSCORE_PUBLIC_NETWORK_GUARD_FORCE: "true" },
+      resolver: () => assert.fail("Replay should never need DNS"),
+    });
+    const page = await context.newPage();
+    const pageErrors: string[] = [];
+    page.on("pageerror", error => pageErrors.push(error.message));
+    await page.goto(dirty);
+    assert.equal(await page.evaluate(() => Object.hasOwn(window, "__certscoreReplayVendor")), true, pageErrors.join(", "));
+    const impression = page.waitForResponse(localVendorReplay["meta-impression"]);
+    await page.evaluate(() => Reflect.get(window, "__certscoreReplayVendor")("meta-impression"));
+    assert.equal((await impression).headers()["x-certscore-fixture"], "synthetic-vendor-replay");
+    const replayUrls = Object.values(localVendorReplay);
+    assert.deepEqual(await page.evaluate(urls => Promise.all(urls.map(async url => {
+      const response = await fetch(url, { credentials: "omit" });
+      return response.status;
+    })), replayUrls), replayUrls.map(() => 204));
+    const rejected = await page.evaluate(async pixel => {
+      const altered = await fetch(pixel + "&unexpected=1").then(() => false, () => true);
+      const wrongMethod = await fetch(pixel, {method: "POST"}).then(() => false, () => true);
+      return altered && wrongMethod;
+    }, localVendorReplay["meta-impression"]);
+    assert.equal(rejected, true);
+    await page.goto(outOfScope);
+    assert.equal(await page.evaluate(() => Object.hasOwn(window, "__certscoreReplayVendor")), false);
+    assert.equal(await page.evaluate(pixel => fetch(pixel).then(() => false, () => true), localVendorReplay["meta-impression"]), true);
+    assert.deepEqual(escaped, []);
+  } finally {
+    await browser.close();
+  }
+});
 
 test("runtime guard accepts only all-public DNS answers", async () => {
   await assert.doesNotReject(() => assertPublicNetworkUrl("https://example.com/path", {
@@ -34,6 +107,7 @@ test("the simulated Klaro crawl admits only its exact fixture surface", async ()
     CERTSCORE_FULL_SITE_CROSS_PAGE_REJECT_SCAN_ID: "a31d8c5e-1407-401f-a4f2-726efa08d3d0",
     CERTSCORE_V2_DAG_LAMBDA_SIMULATED: "true",
     CERTSCORE_FULL_SITE_LOCAL_EXECUTION: "1",
+    CERTSCORE_FULL_SITE_KLARO_SECURITY_FIXTURE: "0",
   };
   const previous = Object.fromEntries(Object.keys(configured).map(key => [key, process.env[key]]));
   Object.assign(process.env, configured);
@@ -47,6 +121,15 @@ test("the simulated Klaro crawl admits only its exact fixture surface", async ()
     await assert.doesNotReject(() => assertPublicNetworkUrl(root + "analytics.json"));
     await assert.doesNotReject(() => assertPublicNetworkUrl(root + "dirty-fixture-v2.js"));
     await assert.doesNotReject(() => assertPublicNetworkUrl(root + "dirty-replay.json"));
+    const securityFixtures = ["runtime-transport-report-only.html", "local-csp-marker.svg"];
+    for (const file of securityFixtures) {
+      await assert.rejects(() => assertPublicNetworkUrl(root + file), PublicNetworkGuardError);
+    }
+    process.env.CERTSCORE_FULL_SITE_KLARO_SECURITY_FIXTURE = "1";
+    for (const file of securityFixtures) {
+      await assert.doesNotReject(() => assertPublicNetworkUrl(root + file));
+      await assert.rejects(() => assertPublicNetworkUrl(root + file + "?extra"), PublicNetworkGuardError);
+    }
     for (const url of [root + "other.html", root + "clean.html?other=true", root + "dirty-fixture-v2.js?x=1",
       origin + "/admin", "http://127.0.0.1:3417/robots.txt", "https://example.com/"]) {
       await assert.rejects(() => assertPublicNetworkUrl(url, { resolver: async () => assert.fail("Do not resolve a hostname in fixture mode") }), PublicNetworkGuardError);
@@ -56,6 +139,37 @@ test("the simulated Klaro crawl admits only its exact fixture surface", async ()
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
     }
+  }
+});
+
+test("the trusted HTTPS fixture can use localhost without admitting other origins", async (t) => {
+  const origin = "https://localhost:3418";
+  const configured = {
+    CERTSCORE_FULL_SITE_KLARO_FIXTURE_ORIGIN: origin,
+    CERTSCORE_FULL_SITE_CROSS_PAGE_REJECT_SCAN_ID: "a31d8c5e-1407-401f-a4f2-726efa08d3d0",
+    CERTSCORE_V2_DAG_LAMBDA_SIMULATED: "true",
+    CERTSCORE_FULL_SITE_LOCAL_EXECUTION: "1",
+    CERTSCORE_LOCAL_KLARO_TRUSTED_HTTPS: "1",
+    CERTSCORE_FULL_SITE_KLARO_LOOPBACK_HOMEPAGE: "1",
+  };
+  const previous = Object.fromEntries(Object.keys(configured).map(key => [key, process.env[key]]));
+  t.after(() => {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+  Object.assign(process.env, configured);
+
+  assert.equal(localKlaroFixtureOrigin(), origin);
+  assert.equal(localKlaroFixtureOrigin({ ...process.env, CERTSCORE_LOCAL_KLARO_TRUSTED_HTTPS: "0" }), undefined);
+  assert.equal(localKlaroFixtureOrigin({ ...process.env, NODE_ENV: "production" }), undefined);
+  await assertPublicNetworkUrl(origin + "/");
+  await assertPublicNetworkUrl(origin.replace("https:", "http:") + "/");
+  await assertPublicNetworkUrl(origin + "/.well-known/certscore-canary/cross-page-reject-klaro-v1/clean.html");
+  for (const url of [origin + "/other.html", origin.replace("localhost", "127.0.0.1") + "/",
+    "https://localhost:3419/", "https://localhost.example.com:3418/"]) {
+    await assert.rejects(() => assertPublicNetworkUrl(url), PublicNetworkGuardError);
   }
 });
 
@@ -315,4 +429,23 @@ test("concurrent lanes share pending DNS only and revalidate later answers", asy
   release(); await Promise.all(lanes);
   await assert.rejects(()=>assertPublicNetworkUrl("https://example.com/",{resolver}),PublicNetworkGuardError);
   assert.equal(calls,2,"A completed public answer is not cached across visits");
+});
+
+test("discovered return routes are isolated per running local scan and audited page", async () => {
+  const env = {
+    CERTSCORE_FULL_SITE_LOCAL_EXECUTION: "1", CERTSCORE_V2_DAG_LAMBDA_SIMULATED: "true",
+    CERTSCORE_PUBLIC_NETWORK_GUARD_FORCE: "true",
+  };
+  const page = "https://example.org/articles";
+  const target = "https://example.org/privacy/choices";
+  assert.equal(localCrossPageRejectTarget("a", page, env), undefined);
+  await Promise.all(["a", "b"].map(scanId => withCrawlRejectRoute(scanId, page, target, async () => {
+    await Promise.resolve();
+    assert.equal(localCrossPageRejectTarget(scanId, page, env), target);
+    assert.equal(localCrossPageRejectTarget(scanId === "a" ? "b" : "a", page, env), undefined);
+    assert.equal(localCrossPageRejectTarget(scanId, target, env), undefined);
+    assert.equal(localCrossPageRejectTarget(scanId, page, { ...env, NODE_ENV: "production" }), undefined);
+  })));
+  assert.equal(localCrossPageRejectTarget("a", page, env), undefined);
+  assert.throws(() => withCrawlRejectRoute("a", page, "https://another.example/choices", async () => {}));
 });

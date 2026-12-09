@@ -60,7 +60,7 @@ function createFormReviewCapture(excluded: (element: Element) => boolean) {
   }
 
   function field(element: Element, group: Element | null, deadline: number) {
-    const rows: Pick<CollectionSurfaceCaptureRow, "requiredLegend" | "requiredIndicator" | "uploadDeclaration"> = {};
+    const rows: Pick<CollectionSurfaceCaptureRow, "requiredLegend" | "requiredIndicator" | "uploadDeclaration" | "visibleChoiceLabel"> = {};
     if (!group || performance.now() >= deadline) return rows;
     // Outside controls and descriptions in another form remain unresolved.
     if (element.closest('form, [role="form"]') !== group) return rows;
@@ -74,6 +74,9 @@ function createFormReviewCapture(excluded: (element: Element) => boolean) {
     const label = control.labels?.length === 1 ? control.labels[0] : undefined;
     // Only an actual native label can corroborate the separate visual source.
     const labelText = label && label.closest('form, [role="form"]') === group ? visibleText(label, 120, deadline) : undefined;
+    if (labelText && element instanceof HTMLInputElement && element.type === "checkbox") {
+      rows.visibleChoiceLabel = labelText.replace(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi, "[email redacted]").slice(0, 120);
+    }
     const visibleLabelMarker = labelText?.match(/[^*†‡]\s*([*†‡])$/)?.[1] as Marker | undefined;
     if (nativeRequired || ariaRequired || visibleLabelMarker) rows.requiredIndicator = { nativeRequired, ariaRequired, visibleLabelMarker };
 

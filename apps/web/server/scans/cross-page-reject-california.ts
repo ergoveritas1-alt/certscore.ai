@@ -1,4 +1,4 @@
-import { readVerifiedCrossPageRejectReturn } from "../../lib/scans/california-cross-page-reject-policy";
+import { readVerifiedCrossPageRejectActivity } from "../../lib/scans/california-cross-page-reject-policy";
 import { createHash } from "node:crypto";
 import {
   POST_REFUSAL_REPORT_PROJECTION_VERSION, postRefusalReportProjectionSchema,
@@ -17,26 +17,12 @@ const sha256 = (value: string) => createHash("sha256").update(value).digest("hex
  * document and is never published as a same-page capture. */
 export function projectCrossPageRejectCaliforniaEvidence(receipt: unknown, scanId: string, url: string, completedAt: string) {
   const empty = { findings: [], reviewCookies: [] };
-  const verified = readVerifiedCrossPageRejectReturn({ receipt, url }, scanId);
+  const verified = readVerifiedCrossPageRejectActivity({ receipt, url }, scanId);
   if (!verified) return empty;
   const { evidence, returned, reject, rejectAttempt, retained, targetSha256 } = verified;
-  const start = returned.navigationStartedAtMs;
   const end = returned.observedUntilMs;
   const requests = retained.requests;
   const snapshot = retained.storageCapturedAtMs;
-  if (requests.length && returned.networkCapture !== "complete" ||
-      new Set(requests.map(row => row.requestId)).size !== requests.length ||
-      requests.some(row => {
-        let request: URL;
-        try { request = new URL(row.sanitizedUrl); } catch { return true; }
-        return request.protocol !== "https:" || request.username || request.password || request.search || request.hash || row.inFlightAtRefusalRegistration ||
-          row.rootStartedAtMs !== row.startedAtMs || row.startedAtMs < start ||
-          row.completedAtMs === undefined || row.completedAtMs < row.startedAtMs || row.completedAtMs > end ||
-          request.origin === new URL(url).origin && !returned.requests.some(sample => sample.path === request.pathname && sample.method === row.method &&
-            sample.status === row.httpStatus && sample.startedAtMs === row.startedAtMs && sample.completion === "finished");
-      }) ||
-      (snapshot === undefined ? retained.cookies.length > 0 : snapshot < start + returned.requestedWindowMs || snapshot > end) ||
-      retained.cookies.some(cookie => cookie.storageType !== "cookie")) return empty;
   const count = requests.length + retained.cookies.length;
   const projection = postRefusalReportProjectionSchema.safeParse({
     ...retained.action,

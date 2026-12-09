@@ -203,3 +203,34 @@ for each local process. It requires the canonical two-target selection saved as
 `ergoveritas-selection.json` in the artifact directory. The command writes a
 unique synthetic receipt. The pilot is dispatched directly, and its evidence
 is score-neutral.
+
+An ErgoVeritas homepage site scan with a page limit of three selects the
+homepage, A Dirty and A Clean. Supporting visits such as the page used to
+Reject and the linked privacy notice are evidence for those audited pages.
+Robots rules still apply.
+
+To seed the same three-page scope on loopback, start the Klaro fixture with
+`--three-page-audit --cmp-details --evidence-fixtures --individual-selection --dirty-live`.
+The homepage serves the CMP, privacy notice and starter security headers.
+A Dirty and A Clean serve contrasting tracking and dummy contact forms.
+Use the separate trusted HTTPS fixture for browser HSTS, certificate and TLS
+checks.
+The native three-page HTTPS report runner replays synthetic analytics,
+advertising, and session replay requests at their vendor URLs. The scanner's
+browser guard returns local responses for the exact fixture requests. The
+fixture still uses local markers for consent-control evidence. Set
+`CERTSCORE_LOCAL_KLARO_VENDOR_REPLAY=0` for both processes to run without
+vendor replay.
+
+For a local simulated scan of the live read-only audit bundle, set
+`CERTSCORE_LOCAL_LIVE_VENDOR_REPLAY_SCAN_ID` to the same scan UUID as
+`CERTSCORE_FULL_SITE_CROSS_PAGE_REJECT_SCAN_ID`. The passive and GPC visits
+pin the production HTML and add exact collector paths to the local copy's
+connection policy. Chromium supplies synthetic responses. A normal live
+scan captures production behavior with its original connection policy.
+
+Set `CERTSCORE_LOCAL_LIVE_AUDIT_REJECT=1` in that local simulator to include
+the existing cross-page Reject check for the three exact audit URLs. The
+check verifies the link to the second page, Reject there, and the return
+to the audited page. Treat a missing journey receipt as a failed canary
+verification.

@@ -73,7 +73,6 @@ import {
 } from "./model-policy-review";
 import {
   runDualNanoConsensusPolicyReviewShadow,
-  runExtractionReusePolicyReviewShadow,
   runNanoPrimaryPolicyReviewPacket,
   runParallelPolicyReviewShadow,
   runNanoPolicyReviewShadow,
@@ -95,7 +94,6 @@ const NANO_SIGNAL_ENRICHMENT_POLL_MS = 2_000;
 const MAX_NANO_SIGNAL_ENRICHMENT_POLLS = 20;
 const NANO_DOCUMENT_EXTRACTION_BATCH_SIZE = 4;
 const VALIDATION_VERDICT_BATCH_SIZE = 12;
-const SENTINEL_POLICY_REVIEW_PATH_PREFIX = "/.well-known/certscore-canary/sentinels/";
 
 export function getNanoSignalPolicyWaitDecision(pollCount: number) {
   const nextPollCount = Math.min(
@@ -141,17 +139,6 @@ const FINANCIAL_COMMERCIAL_SIGNAL_KEYS = new Set([
   "commercial.promo_price_or_free_claim_present",
   "commercial.variable_fee_language_present_without_explanation"
 ]);
-
-export function isSentinelPolicyReviewTarget(targetUrl: string | null | undefined) {
-  if (!targetUrl) return false;
-  try {
-    const parsed = new URL(targetUrl);
-    return parsed.hostname === "ergoveritas.com" &&
-      parsed.pathname.startsWith(SENTINEL_POLICY_REVIEW_PATH_PREFIX);
-  } catch {
-    return false;
-  }
-}
 
 async function runPolicyModelReview(input: {
   artifacts: Awaited<ReturnType<typeof loadNanoSignalEnrichmentInputs>>;
@@ -282,21 +269,10 @@ async function runPolicyModelReview(input: {
         packet,
       })
     : Promise.resolve(null);
-  const extractionReuseShadow = env.CERTSCORE_EXTRACTION_REUSE_SHADOW_ENABLED &&
-    allowPostResultModelCalls &&
-    isSentinelPolicyReviewTarget(packet.scanContext.targetUrl)
-    ? runExtractionReusePolicyReviewShadow({
-        apiKey: env.OPENAI_API_KEY,
-        canonicalMiniReferenceArtifact: canonicalReview.then((review) => review.artifact),
-        model: env.CERTSCORE_REVIEW_MODEL,
-        packet,
-      })
-    : Promise.resolve(null);
   const [
     result,
     parallelShadow,
     routineNanoShadow,
-    retainedExtractionShadow,
     dualNanoShadow,
   ] = await Promise.all([
     canonicalReview,
@@ -310,7 +286,6 @@ async function runPolicyModelReview(input: {
         })
       : Promise.resolve(null),
     nanoShadow,
-    extractionReuseShadow,
     dualNanoConsensusShadow,
   ]);
   const parallelShadowSummary = (() => {
@@ -339,36 +314,9 @@ async function runPolicyModelReview(input: {
       },
     };
   })();
-  const extractionReuseShadowSummary = (() => {
-    if (!retainedExtractionShadow) return null;
-    const canonicalByTopic = new Map(
-      result.artifact.rows.map((row) => [row.topic, row.status]),
-    );
-    const comparisons = retainedExtractionShadow.artifact.rows.map((row) => ({
-      exact: canonicalByTopic.get(row.topic) === row.status,
-      topic: row.topic,
-    }));
-    const exactCount = comparisons.filter((row) => row.exact).length;
-    return {
-      reviewStatus: retainedExtractionShadow.artifact.status,
-      routing: retainedExtractionShadow.routing,
-      summary: retainedExtractionShadow.summary,
-      parity: {
-        exactStatusAgreementCount: exactCount,
-        exactStatusAgreementRate: comparisons.length > 0
-          ? exactCount / comparisons.length
-          : 0,
-        mismatchedTopics: comparisons.filter((row) => !row.exact).map((row) => row.topic),
-        topicCount: comparisons.length,
-      },
-    };
-  })();
   return {
     ...result.summary,
     ...(parallelShadowSummary ? { parallelShadow: parallelShadowSummary } : {}),
-    ...(extractionReuseShadowSummary
-      ? { extractionReuseShadow: extractionReuseShadowSummary }
-      : {}),
     ...(routineNanoShadow
       ? {
           routineNanoShadow: {

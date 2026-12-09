@@ -1,5 +1,4 @@
 import {REDHAT_OPT_OUT_POLICY} from '@certscore/contracts';
-import {runRedHatOptOutObserver} from './redhat-opt-out-observer.js';
 import {createHash} from "node:crypto";
 import { chromium, type Browser, type BrowserContext, type Locator } from "playwright";
 import { describeCaptureFailure, classifyConsentControlLabel, explicitOptOutEntranceName, BOUND_OPT_OUT_RECIPE, EXPLICIT_OPT_OUT_CONTROL_POLICY, saleSharingOptOutDispatchSchema, saleSharingOptOutEvidenceSchema, SALE_SHARING_REDIRECT_POLICY, SALE_SHARING_EXACT_ROUTE_POLICY, SALE_SHARING_OPT_OUT_CAPTURE_BUDGET_MS, type SaleSharingOptOutDispatch, type SaleSharingOptOutEvidence } from "@certscore/contracts";
@@ -13,9 +12,14 @@ import { readSaleSharingDecision, SALE_SHARING_DECISION_READ_MS } from "./sale-s
 import { waitForSaleSharingDocument } from "./sale-sharing-navigation.js";
 import { waitForExplicitOptOutControl } from "./explicit-opt-out-readiness.js";
 import { installSaleSharingRedirectGuard } from "./sale-sharing-redirect.js";
-import { safeSaleSharingSettingsEntrance } from "./sale-sharing-settings-entrance.js";
-import { waitForSaleSharingSettingsDocument } from "./sale-sharing-settings-readiness.js";
-import { createGimbalPageWithGuards, usesGimbalSetupOverlap } from "./gimbal-setup-overlap.js";
+
+// Retained packets still use the historical route versions. Reject them as
+// dispatch inputs before starting the browser.
+function assertSupportedSaleSharingRoute(policy: SaleSharingOptOutDispatch["policyVersion"]) {
+  if (policy === REDHAT_OPT_OUT_POLICY || policy === SALE_SHARING_EXACT_ROUTE_POLICY) {
+    throw new Error("sale_sharing_route_not_supported_for_new_scan");
+  }
+}
 
 /** Explicit visitor choice only. No GPC injection, cookie Reject, arbitrary form,
  * preference toggles, generic Save, personal data, retry or persistent state. */
@@ -23,15 +27,15 @@ export async function runSaleSharingOptOutObserver(input: {
   config: SaleSharingOptOutDispatch; parentDispatchSha256: string; signal?: AbortSignal; browser?: Browser; deadlineAtMs?: number;
 }): Promise<SaleSharingOptOutEvidence> {
   const config=saleSharingOptOutDispatchSchema.parse(input.config);
-  if(config.policyVersion===REDHAT_OPT_OUT_POLICY)return runRedHatOptOutObserver({...input,config});
+  assertSupportedSaleSharingRoute(config.policyVersion);
+
   const started=Date.now();
   const captureBudgetMs=Math.max(1,Math.min(SALE_SHARING_OPT_OUT_CAPTURE_BUDGET_MS,(input.deadlineAtMs??Infinity)-started-250)),deadline=started+captureBudgetMs;
   const boundControls=config.controlPolicy===EXPLICIT_OPT_OUT_CONTROL_POLICY;
-  const exactRoute=config.policyVersion===SALE_SHARING_EXACT_ROUTE_POLICY;
-  const redirectedPolicy=exactRoute||config.policyVersion===SALE_SHARING_REDIRECT_POLICY;
-  const packet:SaleSharingOptOutEvidence={contractVersion:exactRoute?"certscore.sale-sharing-opt-out-evidence.v3":redirectedPolicy?"certscore.sale-sharing-opt-out-evidence.v2":"certscore.sale-sharing-opt-out-evidence.v1",policyVersion:config.policyVersion,
+  const redirectedPolicy=config.policyVersion===SALE_SHARING_REDIRECT_POLICY;
+  const packet:SaleSharingOptOutEvidence={contractVersion:redirectedPolicy?"certscore.sale-sharing-opt-out-evidence.v2":"certscore.sale-sharing-opt-out-evidence.v1",policyVersion:config.policyVersion,
     scanId:config.scanId,parentDispatchSha256:input.parentDispatchSha256,targetUrl:config.exactTargetUrl,documentToken:null,
-    ...(redirectedPolicy?{actionTargetUrl:null,tlsValidated:false,...(exactRoute?{exactRouteAuthorization:config.exactRouteAuthorization,exactRouteProof:null}:{redirectAuthorization:config.redirectAuthorization,redirectProof:null})}:{}),
+    ...(redirectedPolicy?{actionTargetUrl:null,tlsValidated:false,redirectAuthorization:config.redirectAuthorization,redirectProof:null}:{}),
     startedAt:new Date(started).toISOString(),completedAt:new Date(started).toISOString(),status:"unsupported",recipeVersion:null,provider:null,
     ...(config.controlPolicy?{controlPolicy:config.controlPolicy}:{}),
     actionCount:0,submitted:false,registration:"not_attempted",confirmedAt:null,before:null,after:null,
@@ -40,11 +44,7 @@ export async function runSaleSharingOptOutObserver(input: {
       navigation:{version:"sale_sharing_navigation.v1",targetState:"unobserved",readiness:"unobserved",blockedNavigation:"none",failure:"none"}}};
   const navigation=packet.executionDiagnostics!.navigation!;
   const definitions=KNOWN_CMP_REGISTRY.filter(row=>row.saleSharingOptOut);
-  const timing=exactRoute && definitions.some(row=>row.saleSharingOptOut?.settingsEntrances?.some(entry=>entry.originalTargetUrl===config.exactTargetUrl))
-    ? {version:"sale_sharing_timing.v1" as const,captureMs:captureBudgetMs} as NonNullable<NonNullable<SaleSharingOptOutEvidence["executionDiagnostics"]>["timing"]>
-    : undefined;
-  if(timing)packet.executionDiagnostics!.timing=timing;
-  const offset=()=>Math.min(SALE_SHARING_OPT_OUT_CAPTURE_BUDGET_MS,Math.max(0,Date.now()-started));
+  const offset = () => Math.min(captureBudgetMs, Math.max(0, Date.now() - started));
   const mark=(stage:NonNullable<SaleSharingOptOutEvidence["executionDiagnostics"]>["milestones"][number]["stage"])=>{
     packet.executionDiagnostics!.milestones.push({stage,elapsedMs:Math.min(SALE_SHARING_OPT_OUT_CAPTURE_BUDGET_MS,Date.now()-started)});
   };
@@ -62,18 +62,11 @@ export async function runSaleSharingOptOutObserver(input: {
   try {
     remaining();
     browser??=await chromium.launch({...chromiumLaunchOptions({headless:true}),timeout:remaining()});
-    if(timing)timing.launchMs=offset();
     stage="context_setup";
     remaining(); context=await browser.newContext({...chromiumContextOptions(),...(redirectedPolicy?{ignoreHTTPSErrors:false,serviceWorkers:"block" as const}:{})});remaining();
-    const page=usesGimbalSetupOverlap(config)
-      ? await createGimbalPageWithGuards({context,signal:networkAbort.signal,remaining,
-        installIdentityGuard:()=>installWebBotAuthRoute(context!),
-        installNetworkGuard:()=>installPublicNetworkGuardRoute(context!),
-      })
-      : await (async()=>{
-        await installWebBotAuthRoute(context!);await installPublicNetworkGuardRoute(context!);
-        return context!.newPage();
-      })();
+    await installWebBotAuthRoute(context);
+    await installPublicNetworkGuardRoute(context);
+    const page = await context.newPage();
     page.setDefaultTimeout(remaining());
     await context.route("**/*",async route=>{
       if(route.request().isNavigationRequest() && (route.request().frame()!==page.mainFrame() || (!redirectedPolicy&&route.request().url()!==config.exactTargetUrl))) {
@@ -97,21 +90,18 @@ export async function runSaleSharingOptOutObserver(input: {
       committedLoader??=frame.loaderId;mainFrameId??=frame.id;
     });
     cdp.on("Page.navigatedWithinDocument",({frameId,url})=>{if(frameId===mainFrameId && url!==expectedTarget())changed=true;});
-    if(timing)timing.contextMs=offset();
     stage="navigation";
     // Inspect the committed response before waiting for page scripts. HTTP errors
     // and changed targets must not consume the remainder of the action budget.
-    if(timing)timing.navigationMs=offset();
     const navigationAllowance=boundControls?remaining()-submissionReserveMs-250-100:remaining();
     if(navigationAllowance<=0)throw new Error("insufficient_capture_budget");
     const response=await page.goto(config.exactTargetUrl,{waitUntil:"commit",timeout:navigationAllowance});
-    if(timing)timing.commitMs=offset();
     if(!response)throw new Error("document_response_missing");
     navigation.responseStatus=response.status();
     navigation.targetState=page.url()===config.exactTargetUrl?"exact":"different";
     if(response.status()>=400)throw new Error("document_http_error");
     if(page.url()!==expectedTarget()||redirectedPolicy&&!redirectGuard?.actionTarget())throw new Error("document_target_mismatch");
-    if(redirectedPolicy){packet.actionTargetUrl=expectedTarget();if(exactRoute)packet.exactRouteProof=redirectGuard!.routeProof();else packet.redirectProof=redirectGuard!.proof();packet.tlsValidated=true;}
+    if(redirectedPolicy){packet.actionTargetUrl=expectedTarget();packet.redirectProof=redirectGuard!.proof();packet.tlsValidated=true;}
     stage="document_binding";
     const bound=async()=>{
       remaining();
@@ -122,25 +112,17 @@ export async function runSaleSharingOptOutObserver(input: {
       if(changed||!committedLoader||page.url()!==expectedTarget()||frame.url!==expectedTarget()||frame.loaderId!==committedLoader)throw new Error("document_changed");
     };
     await bound();
-    // Settings authority is source-specific, v3-only and requires the complete
-    // retained route. Direct visits to either destination gain no new actions.
-    const recipes=definitions.map(row=>{
-      const recipe=row.saleSharingOptOut!;
-      const settings=exactRoute && packet.exactRouteProof?.hops.length
-        ? recipe.settingsEntrances?.find(entry=>entry.originalTargetUrl===config.exactTargetUrl && entry.actionTargetUrl===expectedTarget())
-        : undefined;
-      return {...recipe,settings,entranceSelector:[recipe.entranceSelector,boundControls&&recipe.entranceSelector==="button.ot-sdk-show-settings"?"a.ot-sdk-show-settings, button#onetrust-pc-btn-handler":undefined,settings?.buttonSelector,settings?.anchorSelector].filter(Boolean).join(", ")};
+    const recipes = definitions.map(row => {
+      const recipe = row.saleSharingOptOut!;
+      return {
+        ...recipe,
+        entranceSelector: boundControls && recipe.entranceSelector === "button.ot-sdk-show-settings"
+          ? "button.ot-sdk-show-settings, a.ot-sdk-show-settings, button#onetrust-pc-btn-handler"
+          : recipe.entranceSelector,
+      };
     });
-    stage="navigation";
-    if(recipes.some(recipe=>recipe.settings)){
-      const ready=await waitForSaleSharingSettingsDocument(page,recipes,deadline-submissionReserveMs-250-100,expectedTarget(),config.exactTargetUrl);
-      if(timing){timing.readinessMs=offset();timing.readiness=ready.diagnostics;}
-      if(!ready.state){
-        await bound();
-        throw new Error(ready.diagnostics.reason==="cutoff"?"settings_readiness_cutoff":"settings_readiness_incomplete");
-      }
-      navigation.readiness=ready.state;
-    }else if(boundControls){
+    stage = "navigation";
+    if (boundControls) {
       // Preserve all existing action/post-confirmation reserves. Readiness may
       // finish before unrelated deferred scripts, or after DCL for a late CMP.
       const cutoff=deadline-submissionReserveMs-250-100;
@@ -151,7 +133,6 @@ export async function runSaleSharingOptOutObserver(input: {
       navigation.readiness=ready.state;
     }else{
       navigation.readiness=await waitForSaleSharingDocument(page,recipes,remaining());
-      if(timing)timing.readinessMs=offset();
     }
     stage="document_binding";
     await bound();packet.documentToken=committedLoader!;mark("usable_document");
@@ -216,34 +197,20 @@ export async function runSaleSharingOptOutObserver(input: {
     stage="choice_action";
     const dialog=page.locator(recipe.dialogSelector);
     if(await dialog.count()!==1 || !await dialog.isVisible()){
-      let entrance=page.locator(boundControls?recipe.entranceSelector:definition.saleSharingOptOut!.entranceSelector),settingsSelected=false;
+      let entrance=page.locator(boundControls?recipe.entranceSelector:definition.saleSharingOptOut!.entranceSelector);
       // Select the explicit banner path once. An unsafe or generic banner
       // control must never trigger a fallback click on a footer control.
       if(boundControls&&definition.saleSharingOptOut!.entranceSelector==="button.ot-sdk-show-settings"){
         const bannerEntrance=page.locator('button#onetrust-pc-btn-handler');
         if(await bannerEntrance.count()>0)entrance=bannerEntrance;
       }
-      if(timing)timing.entrance="explicit";
-      if(recipe.settings){
-        const primary=page.locator(recipe.settings.buttonSelector);
-        const anchor=recipe.settings.anchorSelector?page.locator(recipe.settings.anchorSelector):undefined;
-        // Choose once before any click. A present but unsafe/hidden/duplicate
-        // native control must not cause an anchor fallback or a second attempt.
-        if(await primary.count()>0){entrance=primary;settingsSelected=true;if(timing)timing.entrance="native_settings";}
-        else if(anchor && await anchor.count()>0){entrance=anchor;settingsSelected=true;if(timing)timing.entrance="anchor_settings";}
-      }
-      if(settingsSelected)packet.recipeVersion=recipe.settings!.version;
-      const entranceSafe=settingsSelected
-        ? await safeSaleSharingSettingsEntrance(entrance,recipe.settings!,remaining())
-        : await safeControl(entrance,false);
-      if(timing)timing.entranceMs=offset();
-      if(!entranceSafe){packet.limitations.push("privacy_choice_entrance_not_actionable");return finish();}
+      if(!await safeControl(entrance,false)){packet.limitations.push("privacy_choice_entrance_not_actionable");return finish();}
       await bound();if(remaining()<submissionReserveMs+250)throw new Error("insufficient_capture_budget");
       await dispatchLocatorClickWithVerifiedGeometry(entrance,remaining()-submissionReserveMs,()=>{
         if(remaining()<=submissionReserveMs)throw new Error("insufficient_capture_budget");
         if(changed||page.url()!==expectedTarget())throw new Error("document_changed");
       },{onDispatchCommitted:()=>{packet.actionCount++;}});await bound();
-    }else if(timing){timing.entrance="visible_dialog";timing.entranceMs=offset();}
+    }
     if(await dialog.count()!==1 || !await dialog.isVisible() || await dialog.locator('input:not([type="hidden"]), textarea, select, form').count()){
       packet.limitations.push("unsupported_preference_fields_or_dialog");return finish();
     }
@@ -295,13 +262,13 @@ export async function runSaleSharingOptOutObserver(input: {
     if(stage==="navigation" || stage==="document_binding"){
       const message=error instanceof Error?error.message:"";
       navigation.failure=message==="document_http_error"?"http_error":message==="document_response_missing"?"response_missing":message==="document_target_mismatch"?"target_mismatch":
-        input.signal?.aborted?"cancelled":expired||Date.now()>=deadline||message==="settings_readiness_cutoff"||message==="explicit_readiness_cutoff"||/deadline|Timeout/.test(message)||error instanceof Error&&error.name==="TimeoutError"?"deadline":
+        input.signal?.aborted?"cancelled":expired||Date.now()>=deadline||message==="explicit_readiness_cutoff"||/deadline|Timeout/.test(message)||error instanceof Error&&error.name==="TimeoutError"?"deadline":
         changed||message==="document_changed"?"document_changed":/net::|dns/i.test(message)?"network_failure":"other";
     }
     packet.executionDiagnostic=describeCaptureFailure(error,stage);
     packet.status="limited";packet.captureComplete=false;packet.requests=[];
     const budgetExpired=expired || Date.now()>=deadline || (error instanceof Error && (error.name === "TimeoutError" || error.message==="navigation_readiness_deadline"));
-    const failureCode=error instanceof Error && (["insufficient_capture_budget","document_response_missing","document_http_error","document_target_mismatch","settings_readiness_cutoff","settings_readiness_incomplete"].includes(error.message)||/^explicit_readiness_(cutoff|probe_budget|check_limit|document_changed|ambiguous_recipe)$/.test(error.message))?error.message:`${stage}_failed`;
+    const failureCode=error instanceof Error && (["insufficient_capture_budget","document_response_missing","document_http_error","document_target_mismatch"].includes(error.message)||/^explicit_readiness_(cutoff|probe_budget|check_limit|document_changed|ambiguous_recipe)$/.test(error.message))?error.message:`${stage}_failed`;
     packet.limitations.push(changed?"document_changed":input.signal?.aborted?"observation_cancelled":budgetExpired?`${stage}_budget_exhausted`:failureCode);
     if(changed){packet.registration=packet.submitted?"unconfirmed":"not_attempted";packet.confirmedAt=null;packet.before=null;packet.after=null;packet.documentToken=null;delete packet.entranceControl;}
   }finally{clearTimeout(timer);networkAbort.abort();input.signal?.removeEventListener("abort",cancel);let cleanupTimer:ReturnType<typeof setTimeout>|undefined;

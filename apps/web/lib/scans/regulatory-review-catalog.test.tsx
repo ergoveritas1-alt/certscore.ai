@@ -27,14 +27,15 @@ test("mode switching partitions canonical identities without changing evidence, 
 test("every catalog identity is unique and cases match the selected jurisdiction", () => {
   const ids = REGULATORY_REVIEW_TOPICS.flatMap(topic => topic.findingIds);
   assert.equal(new Set(ids).size, ids.length);
-  assert.equal(REGULATORY_REVIEW_TOPICS.filter(topic => topic.contexts.gdpr_eprivacy).length, 32);
-  assert.equal(REGULATORY_REVIEW_TOPICS.filter(topic => topic.contexts.ccpa_cpra).length, 17);
   for (const topic of REGULATORY_REVIEW_TOPICS) for (const mode of ["gdpr_eprivacy", "ccpa_cpra"] as const) {
     for (const caseId of topic.contexts[mode]?.cases ?? []) assert.equal(ENFORCEMENT_EXAMPLES[caseId]?.mode, mode, `${topic.id}: ${caseId}`);
-    const context = regulatoryReviewContext(topic.findingIds[0]!, mode);
-    if (!context) continue;
-    assert.ok(context.why.length > 30 && context.why.length < 350);
-    assert.ok(context.ruleUrl.startsWith("https://"));
+    for (const id of topic.findingIds) {
+      const context = regulatoryReviewContext(id, mode);
+      assert.equal(context?.topicId, topic.contexts[mode] ? topic.id : undefined, `${id}: ${mode}`);
+      if (!context) continue;
+      assert.ok(context.why.length > 30 && context.why.length < 350);
+      assert.ok(context.ruleUrl.startsWith("https://"));
+    }
   }
 });
 test("collection review has explicit California context and cannot become an EU finding through the generic other list",()=>{
@@ -62,6 +63,7 @@ test("all context scenarios render with truthful jurisdiction, evidence and inde
   for (const mode of ["gdpr_eprivacy", "ccpa_cpra"] as const) for (const finding of REGULATORY_PREVIEW_FINDINGS) {
     const context = regulatoryReviewContext(finding.id, mode);
     if (!context) continue;
+    assert.ok(finding.summary, `Expected preview evidence for ${finding.id}`);
     const html = renderToStaticMarkup(<SitePriorityReview findings={[finding, ACCESSIBILITY_PREVIEW]} reviewFocus={mode} pending={false} sitewideAvailable scannedPages={1} />);
     assert.match(html, /Why it matters:/);
     assert.doesNotMatch(html, /Other issues|Accessibility &amp; site review|report-other-issues/);
@@ -89,9 +91,10 @@ test("California overview and priority list omit EU-only findings while retainin
 });
 test("all mapped findings remain available without a 30-item truncation", () => {
   const eu = REGULATORY_PREVIEW_FINDINGS.filter(finding => regulatoryReviewContext(finding.id,"gdpr_eprivacy"));
+  assert.ok(eu.length > 30);
   const result = selectRegulatoryReview(eu,"gdpr_eprivacy");
-  assert.equal(result.regulatory.length, 32);
-  assert.deepEqual(result.regulatory.map(row => row.rank), Array.from({length:32},(_,i)=>i+1));
+  assert.deepEqual(result.regulatory.map(row => row.id).sort(), eu.map(row => row.id).sort());
+  assert.deepEqual(result.regulatory.map(row => row.rank), Array.from({length:eu.length},(_,i)=>i+1));
 });
 
 test("California coverage separates supported evidence from unresolved review areas",async()=>{

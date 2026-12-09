@@ -218,6 +218,9 @@ export async function runFullSitePage(event: unknown, options: { s3Client?: S3Cl
       ],
     });
     if (packet.collectionSurfaces) packet.collectionSurfaces.sourceSizeBytes = Buffer.byteLength(evidenceBody);
+    if ("fullSiteCrossPageReject" in visit.evidence && visit.evidence.fullSiteCrossPageReject) {
+      packet.crossPageRejectRecorded = true;
+    }
     if (visit.evidence.runtimeEvidenceGraph) {
       const graph = visit.evidence.runtimeEvidenceGraph;
       packet.runtimeGraph = { sourceSizeBytes: Buffer.byteLength(evidenceBody), sha256: graph.sourceHash, nodeCount: graph.nodes.length, edgeCount: graph.edges.length };

@@ -31,9 +31,9 @@ Reviewed every main detailed-evidence section against the 47-measure v2 dashboar
 
 ### Consent choices update — December 4, 2026
 
-Future CertScore.ai scans can confirm a saved Reject choice on supported Klaro 0.7.22 local-storage setups when an authorized first-layer click causes the bound Klaro manager to newly save a complete refusal and the scanner verifies the readback. The released image confirmed saves under CertScore.ai’s configured key and an unrelated custom key. An existing denial, a repair write, or a mixed or incomplete decision stays unverified. Standard cookie-backed confirmation passed. [PR #242](https://github.com/ergoveritas1-alt/certscore.ai/pull/242) · [Verified AWS release receipt](releases/2026-12-04-klaro-reject-release-receipt.md)
+Future CertScore.ai scans can confirm a saved Reject choice on supported Klaro 0.7.22 local-storage setups when an authorized first-layer click causes the bound Klaro manager to newly save a complete refusal and the scanner verifies the readback. The released image confirmed saves under CertScore.ai’s configured key and an unrelated custom key. An existing denial, a repair write, or a mixed or incomplete decision stays unverified. Standard cookie-backed confirmation passed. [PR #242](https://github.com/ergoveritas1-alt/certscore.ai/pull/242) · [Verified AWS release receipt](../../artifacts/klaro-aws-release-20261204/production-release-receipt.json)
 
-The retained historical scan still records **eight completed Reject clicks and zero verified saves**.
+The retained historical scan `405f4589-326d-47f2-9b2d-951aefa8e466` still records **eight completed Reject clicks and zero verified saves**. [Retained scan evidence](../../artifacts/klaro-reject-runtime-20261203/receipt.json)
 
 ### Consent journey coverage — December 6, 2026
 

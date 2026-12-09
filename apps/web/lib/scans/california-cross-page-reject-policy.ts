@@ -26,6 +26,30 @@ export function readVerifiedCrossPageRejectReturn({ receipt, url }: CaliforniaCr
   return { evidence: result.evidence, returned, reject, rejectAttempt, retained, targetSha256 };
 }
 
+export function readVerifiedCrossPageRejectActivity(source: CaliforniaCrossPageRejectSource, scanId: string) {
+  const verified = readVerifiedCrossPageRejectReturn(source, scanId);
+  if (!verified) return;
+  const { returned, retained } = verified;
+  const start = returned.navigationStartedAtMs;
+  const end = returned.observedUntilMs;
+  const origin = new URL(source.url).origin;
+  const { requests, storageCapturedAtMs: snapshot } = retained;
+  if (requests.length && returned.networkCapture !== "complete" ||
+      new Set(requests.map(row => row.requestId)).size !== requests.length ||
+      requests.some(row => {
+        if (!URL.canParse(row.sanitizedUrl)) return true;
+        const request = new URL(row.sanitizedUrl);
+        return request.protocol !== "https:" || request.username || request.password || request.search || request.hash || row.inFlightAtRefusalRegistration ||
+          row.rootStartedAtMs !== row.startedAtMs || row.startedAtMs < start ||
+          row.completedAtMs === undefined || row.completedAtMs < row.startedAtMs || row.completedAtMs > end ||
+          request.origin === origin && !returned.requests.some(sample => sample.path === request.pathname && sample.method === row.method &&
+            sample.status === row.httpStatus && sample.startedAtMs === row.startedAtMs && sample.completion === "finished");
+      }) ||
+      (snapshot === undefined ? retained.cookies.length > 0 : snapshot < start + returned.requestedWindowMs || snapshot > end) ||
+      retained.cookies.some(cookie => cookie.storageType !== "cookie")) return;
+  return verified;
+}
+
 export function readCaliforniaRejectReturnMismatch(source: CaliforniaCrossPageRejectSource | undefined, scanId: string) {
   if (!source) return;
   const verified = readVerifiedCrossPageRejectReturn(source, scanId);

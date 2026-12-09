@@ -3629,7 +3629,6 @@ test("handler exposes bounded Lambda scan tuning for quality and speed A/B runs"
     {
       actionFinalSettleMs: 1500,
       consentFlowScreenshotMode: "auto",
-      evidenceDiagnosticMode: "off",
       preConsentScreenshotMode: "always",
       preConsentScreenshotTimeoutMs: 1500,
       preConsentVisualFallbackDeadlineMs: 9000,
@@ -3645,7 +3644,6 @@ test("handler exposes bounded Lambda scan tuning for quality and speed A/B runs"
     {
       actionFinalSettleMs: 350,
       consentFlowScreenshotMode: "none",
-      evidenceDiagnosticMode: "off",
       preConsentScreenshotMode: "always",
       preConsentScreenshotTimeoutMs: 500,
       preConsentVisualFallbackDeadlineMs: 15000,
@@ -3673,7 +3671,7 @@ test("handler exposes bounded Lambda scan tuning for quality and speed A/B runs"
     {
       actionFinalSettleMs: 350,
       consentFlowScreenshotMode: "none",
-      evidenceDiagnosticMode: "webmd",
+
       preConsentScreenshotMode: "selective",
       preConsentScreenshotTimeoutMs: 15000,
       preConsentVisualFallbackDeadlineMs: 15000,
@@ -3699,7 +3697,7 @@ test("handler parses bounded per-dispatch Lambda debug overrides", () => {
       ],
       scenarioConcurrency: 9,
       scenarioResourceMode: "cmp_safe",
-      strongEvidenceMode: "webmd"
+
     }
   }));
 
@@ -3714,9 +3712,9 @@ test("handler parses bounded per-dispatch Lambda debug overrides", () => {
     ],
     scenarioConcurrency: 4,
     scenarioResourceMode: "cmp_safe",
-    strongEvidenceMode: "webmd"
+
   });
-  assert.equal(parsed.strongEvidenceMode, "webmd");
+  assert.equal("strongEvidenceMode" in parsed, false);
 });
 
 test("handler keeps Lambda scan modules browser-isolated for runtime stability", async () => {

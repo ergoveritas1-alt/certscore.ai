@@ -186,11 +186,19 @@ export const postAcceptWithdrawalSchema = z.object({
   endedAtMs: withdrawalTime.optional(),
   windowMs: z.union([z.literal(8000), z.literal(10000)]).optional(),
   terminalDecision: z.enum(["denied", "granted", "mixed"]).optional(),
+  unclassifiedJsonRequests: z.number().int().positive().max(24).optional(),
+  unclassifiedJsonResources: z.array(z.string().regex(/^[a-z][a-z_-]{0,47}\.json$/i)).max(24).optional(),
+  fixtureAnalyticsReadback: z.object({
+    accepted: z.object({ cookie: z.literal(true), manager: z.literal(true) }).strict(),
+    saved: z.object({ cookie: z.literal(false), manager: z.literal(false) }).strict(),
+    terminal: z.object({ cookie: z.boolean().nullable(), manager: z.boolean().nullable() }).strict().optional(),
+  }).strict().optional(),
   extensionReason: z.enum(["late_activity", "awaiting_response"]).optional(),
   requests: z.array(z.object({
     resource: z.string().url().max(500),
     purpose: z.enum(["advertising", "analytics", "session_replay"]),
     method: z.string().max(16),
+    simulated: z.literal(true).optional(),
     startedAtMs: withdrawalTime,
     httpStatus: z.number().int().min(100).max(599).optional(),
     awaitingResponseAtEnd: z.boolean(),
@@ -199,9 +207,13 @@ export const postAcceptWithdrawalSchema = z.object({
   const { startedAtMs, savedAtMs, confirmedAtMs, endedAtMs, windowMs } = value;
   const valid = startedAtMs !== undefined && savedAtMs !== undefined && confirmedAtMs !== undefined &&
     endedAtMs !== undefined && startedAtMs <= savedAtMs && savedAtMs <= confirmedAtMs && confirmedAtMs <= endedAtMs;
-  if ((value.status === "completed" && (!valid || !windowMs || endedAtMs - confirmedAtMs !== windowMs ||
+  if ((value.unclassifiedJsonResources?.length ?? 0) > (value.unclassifiedJsonRequests ?? 0) ||
+      (value.unclassifiedJsonRequests !== undefined && !valid) || (value.status === "completed" && (!valid || !windowMs || endedAtMs - confirmedAtMs !== windowMs ||
       value.terminalDecision !== "denied" || !value.cmp || value.reason)) ||
       (value.status !== "completed" && !value.reason) ||
+      (value.fixtureAnalyticsReadback !== undefined && (!valid || value.cmp !== "klaro" ||
+        (value.status === "completed" && (value.fixtureAnalyticsReadback.terminal?.cookie !== false ||
+          value.fixtureAnalyticsReadback.terminal.manager !== false)))) ||
       value.requests.some(row => !valid || row.startedAtMs < confirmedAtMs || row.startedAtMs > endedAtMs)) {
     context.addIssue({ code: z.ZodIssueCode.custom, message: "Withdrawal requires a verified, ordered observation window." });
   }

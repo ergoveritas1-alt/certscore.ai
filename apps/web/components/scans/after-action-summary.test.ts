@@ -15,7 +15,7 @@ for (const action of ["accept", "reject"] as const) {
       })), requestIds: ["one", "two", "three"],
     } };
     const summary = afterClickSummary(projection, action);
-    assert.match(summary, /8.02s.*3 requests were retained and 2 main-document storage writes were observed\./);
+    assert.match(summary, /8\.02 s.*3 requests were retained and 2 main-document storage writes were observed\./);
     assert.doesNotMatch(summary, /logger|87d898e4|customer_identifier/);
     assert.equal(alternateSummary(projection, action), summary);
     assert.equal(afterClickCoverage(projection, action), "complete");

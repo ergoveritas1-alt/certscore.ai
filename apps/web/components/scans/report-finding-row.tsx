@@ -129,22 +129,14 @@ export function EvidenceTools({
   );
 }
 
-export function FindingRow({ finding, dense = false, priority = false, showFullSummary = false, pages, observations, affectedPageReportHref, idPrefix = "", reviewFocus = "gdpr_eprivacy" }: {
-  reviewFocus?: ReportReviewFocus;
-  finding: ShadowFinding;
-  dense?: boolean;
-  priority?: boolean;
-  showFullSummary?: boolean;
-  pages?: SitePriorityFinding["pages"];
-  observations?: SitePriorityFinding["observations"];
-  affectedPageReportHref?: (page: SitePriorityFinding["pages"][number]) => string;
-  idPrefix?: string;
-}) {
+export function FindingRow({ finding, dense = false, priority = false, showFullSummary = false, pages, observations, idPrefix = "", reviewFocus = "gdpr_eprivacy" }: { reviewFocus?: ReportReviewFocus; finding: ShadowFinding; dense?: boolean; priority?: boolean; showFullSummary?: boolean; pages?: Array<{id: string; url: string; homepage: boolean}>; observations?: SitePriorityFinding["observations"]; idPrefix?: string }) {
   const detailsRef = useRef<HTMLDetailsElement>(null);
   const combinedOptOut = finding.id === "california_privacy_choice_not_observed" && Boolean(finding.evidenceJson.combinedGpcAssessment);
   const context = priority ? regulatoryReviewContext(finding.id, reviewFocus, combinedOptOut) : null;
   const applicability = priority ? findingApplicabilityContext(finding.id, reviewFocus, finding.evidenceJson.presentationGroup) : null;
-  const mappedReferences = context ? regulatoryFindingReferences(context.rule) : [];
+  const collectionUnderGpc = finding.id === "california_collection_review" && finding.title.endsWith("under GPC");
+  const mappedReferences = context ? regulatoryFindingReferences(collectionUnderGpc
+    ? "CCPA §1798.120; regulation §7025" : context.rule) : [];
   const regulatoryReferences = !mappedReferences.length && applicability?.citationRule
     ? regulatoryFindingReferences(applicability.citationRule) : mappedReferences;
   const references = regulatoryReferences.length || !priority
@@ -158,7 +150,7 @@ export function FindingRow({ finding, dense = false, priority = false, showFullS
   const prioritySummary = <>
     <FindingReferenceLine references={references.slice(0, 2)} scope={applicability?.scopeCheck ?? ""} />
     {!dense ? <p className={`mt-0.5 text-xs leading-5 text-zinc-600 ${showFullSummary ? "" : "line-clamp-3 group-has-[>details[open]]/priority-finding:line-clamp-none"}`}>{formatRetainedReportTiming(readerSummary)}</p> : null}
-    {why ? <p className={`mt-1 max-w-3xl text-zinc-700 ${combinedOptOut ? "text-xs leading-5" : "text-sm leading-5"}`}><span className="font-semibold text-zinc-900">Why it matters: </span>{why}</p> : null}
+    {why ? <p className="mt-1 max-w-3xl text-xs leading-5 text-zinc-600"><span className="font-semibold text-zinc-900">Why it matters: </span>{why}</p> : null}
   </>;
   const detailsContent = (
       <div className={`${dense ? "pl-0 sm:pl-11" : priority ? "px-3 sm:pl-16 sm:pr-4" : "pl-0 sm:pl-12"} pb-6`}>
@@ -188,7 +180,7 @@ export function FindingRow({ finding, dense = false, priority = false, showFullS
           </details> : null}
           {pages?.length ? <details className="group/finding-disclosure">
             <FindingDisclosureSummary>Affected pages</FindingDisclosureSummary>
-            <ul className="max-h-36 space-y-1 overflow-auto pb-4 pt-1 text-sm">{pages.map(page => <li key={page.id}><a className="break-all text-sky-700 underline" href={affectedPageReportHref?.(page) ?? page.url} target={affectedPageReportHref ? undefined : "_blank"} rel="noreferrer">{page.url}</a>{page.homepage ? " · Starting page" : ""}</li>)}</ul>
+            <ul className="max-h-36 space-y-1 overflow-auto pb-4 pt-1 text-sm">{pages.map(page => <li key={page.id}><a className="break-all text-sky-700 underline" href={page.url} target="_blank" rel="noreferrer">{page.url}</a>{page.homepage ? " · Starting page" : ""}</li>)}</ul>
           </details> : null}
         </div> : null}
         {observations?.length ? <div className="mb-4 space-y-3">{observations.map(observation => <section key={JSON.stringify([observation.id, observation.pages.map(page => page.id).sort(), observation.summary])} className="border-l-2 border-sky-300 pl-3">

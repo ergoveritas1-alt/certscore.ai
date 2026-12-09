@@ -71,6 +71,7 @@ async function JourneyPages({ report, pages, journey }: {
       const page = starting ? null : await loadCrawlPageView(report.scan.id, scope.id).catch(() => null);
       const actions = starting ? report.actionInventories : page?.actionInventories;
       const withdrawal = starting ? report.withdrawal : page?.withdrawal;
+      const withdrawalInventory = starting ? report.withdrawalInventory : page?.withdrawalInventory;
       const later = journey === "later-reject" ? page?.laterRejectReturn
         : journey === "later-withdrawal" ? page?.laterWithdrawalReturn : undefined;
       const crossPage = journey === "reject-cross-page"
@@ -78,7 +79,7 @@ async function JourneyPages({ report, pages, journey }: {
         : undefined;
       const crossPageEvidence = crossPage?.status === "observed" ? crossPage.evidence : undefined;
       const inventory = journey === "accept" || journey === "reject" ? actions?.[journey]?.inventory
-        : journey === "withdrawal" && withdrawal?.itemCount != null ? starting ? report.withdrawalInventory : page?.withdrawalInventory
+        : journey === "withdrawal" ? (withdrawal?.itemCount != null || withdrawalInventory?.resources.length ? withdrawalInventory : undefined)
         : journey === "gpc" ? starting ? report.gpcResourceInventory?.inventory : (page?.gpcResourceInventory ?? page?.gpcRequestInventory)?.inventory
         : journey === "reject-cross-page" ? starting ? report.rejectJourneys?.inventory : page?.crossPageRejectInventory
         : later ? laterReturnInventory(scope.id, later) : undefined;

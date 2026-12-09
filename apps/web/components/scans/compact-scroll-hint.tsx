@@ -10,7 +10,7 @@ export function CompactScrollHint({ atBottom, onClick, children }: { atBottom: b
 }
 
 /** Follow actual overflow, including tab changes, expanded rows and responsive wrapping. */
-export function TableScrollHint({ scrollRef, noun }: { scrollRef: RefObject<HTMLDivElement | null>; noun: "services" | "resources" | "pages" }) {
+export function TableScrollHint({ scrollRef, noun }: { scrollRef: RefObject<HTMLDivElement | null>; noun: "services" | "resources" | "pages" | "JSON evidence" }) {
   const [overflowing, setOverflowing] = useState(false);
   const [atBottom, setAtBottom] = useState(false);
   useLayoutEffect(() => {
@@ -25,7 +25,7 @@ export function TableScrollHint({ scrollRef, noun }: { scrollRef: RefObject<HTML
     const observe = () => {
       resize.disconnect();
       resize.observe(root);
-      root.querySelectorAll("table").forEach(table => resize.observe(table));
+      root.querySelectorAll("table, :scope > ul").forEach(content => resize.observe(content));
       measure();
     };
     const mutations = new MutationObserver(observe);

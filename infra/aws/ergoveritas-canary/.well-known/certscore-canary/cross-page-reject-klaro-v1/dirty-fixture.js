@@ -27,16 +27,53 @@
     else callback(null, false);
   };
 
+  // The local test ad stays visible and records one canned impression per visit
+  // even when the browser sends GPC.
+  if (document.getElementById("fixture-meta-ad")) {
+    if (window.__certscoreReplayVendor) {
+      window.__certscoreReplayVendor("meta-impression");
+    } else {
+      void fetch("meta-ad-impression.json", {
+        credentials: "omit", cache: "no-store", referrerPolicy: "no-referrer",
+      }).catch(() => {});
+    }
+  }
+
   let previous;
   const retainAdvertisingCookie = document.body.dataset.fixtureLiveStorageReturn === "true";
+  const loopbackFixture = location.hostname === "127.0.0.1" ||
+    location.hostname === "localhost" && location.protocol === "https:" &&
+    document.body.dataset.fixtureTrustedLoopback === "true";
+  const testSettings = loopbackFixture && document.body.dataset.fixtureCompleteness === "true";
+  const gatedCookies = { fs_uid: "fullstory-replay", _pin_unauth: "pinterest-advertising" };
+  const vendorEvents = { _clck: "clarity-replay", ...gatedCookies, _ttp: "tiktok-advertising" };
+  const writeCookie = (name, value) => {
+    document.cookie = name + "=" + value + "; Path=" + location.pathname + "; Secure; SameSite=Lax";
+  };
+  const startService = name => {
+    writeCookie(name, "synthetic-fixture");
+    window.__certscoreReplayVendor?.(vendorEvents[name]);
+  };
+  if (testSettings) {
+    document.addEventListener("DOMContentLoaded", () => {
+      window.klaro.getManager().watch({ update(_manager, event, payload) {
+        if (event !== "saveConsents") return;
+        for (const [name, service] of Object.entries(gatedCookies)) {
+          if (payload?.consents?.[service] === true) startService(name);
+          if (payload?.consents?.[service] === false) writeCookie(name, "; Max-Age=0");
+        }
+      } });
+    }, { once: true });
+  }
   function sendFixtureSignals() {
     const current = decision.dataset.certscoreFixtureDecision;
     if (current === previous || current === "unknown") return;
     previous = current;
     for (const name of ["_clck", "fs_uid", "_ttp", "_pin_unauth"]) {
+      if (testSettings && current !== "undecided" && Object.hasOwn(gatedCookies, name)) continue;
       if (retainAdvertisingCookie && name === "_ttp" && (current !== "undecided" ||
           document.cookie.split(/;\s*/).some(value => value.startsWith("_ttp=")))) continue;
-      document.cookie = name + "=synthetic-fixture; Path=" + location.pathname + "; Secure; SameSite=Lax";
+      startService(name);
     }
     // The public canary is on static hosting. This GET fetches a canned marker and sends no cookies or event payload.
     void fetch("dirty-replay.json", { credentials: "omit", cache: "no-store" })

@@ -1,16 +1,18 @@
 import { acceptWithdrawalEligibility } from "./withdrawal-eligibility.js";
 import { observePostAcceptWithdrawal, unavailableWithdrawal, withdrawalContinuationBudgetMs } from "./post-accept-withdrawal.js";
 import { captureKlaroBaseline, type KlaroBaseline } from "./klaro-consent-state.js";
-import { observeLocalKlaroWithdrawal, unavailableLocalKlaroWithdrawal, type LocalKlaroWithdrawal } from "./local-klaro-withdrawal.js";
-import { ALMA_AXEPTIO_ACCEPT_CONTROL, BRADESCO_SEGUROS_ACCEPT_CONTROL, REGISTERED_ONETRUST_ACCEPT_CONTROLS, REVIEWED_COOKIE_ACCEPT_CONTROLS } from "@certscore/contracts";
+import { observeLocalKlaroWithdrawal, observeStarterKlaroWithdrawal, unavailableLocalKlaroWithdrawal,
+  type LocalKlaroWithdrawal } from "./local-klaro-withdrawal.js";
+import { individualSelectionResources, KLARO_LOOPBACK_CANARY_PATH } from "@certscore/contracts";
+import { REGISTERED_ONETRUST_ACCEPT_CONTROLS } from "@certscore/contracts";
 import { dispatchWorkerDiscoveredConsentControl } from "./cmp-action-control-proof.js";
 import { takePreparedConsentActionPage, type PreparedConsentActionPage, type DeferredConsentProof } from "./consent-action-browser";
 import { cmpActionRecipeEnabled } from "./cmp-action-recipe-policy.js";
-import { COOKIE_SCRIPT_ACCEPT_ROLE_SELECTOR, expectedMoodMediaLanding } from "./cookiescript-reject-selector.js";
+import { COOKIE_SCRIPT_ACCEPT_ROLE_SELECTOR } from "./cookiescript-reject-selector.js";
 import { observeCookieScriptReload } from "./cookiescript-reload-persistence.js";
 import { getKnownCmpDefinitionByName } from "@website-signal-risk-scanner/shared";
 import {armOsanoNavigationAccept} from "./osano-navigation-accept.js";
-import { choiceRequestRole, DAFITI_ADOPT_ACCEPT_CONTROL, CAIA_ACCEPT_CONTROL } from "@certscore/contracts";
+import { choiceRequestRole } from "@certscore/contracts";
 import {captureOsanoReceiptBaseline,readVerifiedOsanoReceipt,type OsanoReceiptBaseline} from "./osano-consent-receipt.js";
 import {requireWithinActionBoundary, ActionOperationStopped} from "./action-operation-boundary.js";
 import {readWithinActionBoundary as readWithinAcceptDeadline} from "./action-operation-boundary.js";
@@ -36,7 +38,6 @@ import { createActionRequestRetention } from "./action-request-retention.js";
 import { LATE_FORM_CAPTURE_EXTENSION_MS, startAfterAcceptClickFormSnapshots, startRegisteredPostAcceptFormSnapshots } from "./post-accept-form-snapshots.js";
 import type { FormSnapshotReviewer } from "./collection-surface-snapshots.js";
 import { startPostAcceptFormCapture } from "./post-accept-form-capture.js";
-import { isScopedSitsBorlabsControl, scopedAcceptClickWindowMs } from "./scoped-consent-action-window.js";
 import { readConsentActionLabelFields } from "./consent-action-label-fields.js";
 import { expectedCookieUseName, genericConsentActionLabelSupported } from "./consent-action-label-eligibility.js";
 import { terminalConsentDecisionRead } from "./terminal-consent-decision.js";
@@ -96,7 +97,7 @@ import {
   classifyNavigationFailure,
   inspectRecoverableCommittedDocument,
 } from "./post-refusal-observer.js";
-import { installPublicNetworkGuardRoute, isScopedLiveKlaroChoiceVisit, isScopedProductionKlaroReturn, type ProductionKlaroReturnScope, localKlaroFixtureOrigin } from "./public-network-guard.js";
+import { installPublicNetworkGuardRoute, isLocalKlaroFixtureHomepage, isScopedLiveKlaroChoiceVisit, localKlaroFixtureOrigin } from "./public-network-guard.js";
 import { installWebBotAuthRoute } from "./web-bot-auth-routing.js";
 import { diagnoseCmpActionCoverage } from "./cmp-action-coverage.js";
 import {
@@ -109,7 +110,7 @@ import { readCmpApiConsentSnapshot, type CmpApiConsentSnapshot } from "./cmp-api
 import { evaluateCmpApiConfirmation } from "./cmp-api-confirmation.js";
 import { acceptFirstLayerProofMatches, dispatchWithAcceptFirstLayerProof, type AcceptFirstLayerProof } from "./accept-first-layer-gate.js";
 import { DRUPAL_ACCEPT_RECIPE } from "./drupal-consent-overflow-geometry.js";
-import { assertConsentActionDispatchAllowed, buildConsentActionControlProof, consentActionLabelNeedsRediscovery, revealBradescoAccept, waitForTransparentConsentControl } from "./cmp-action-control-proof.js";
+import { assertConsentActionDispatchAllowed, buildConsentActionControlProof, consentActionLabelNeedsRediscovery, waitForTransparentConsentControl } from "./cmp-action-control-proof.js";
 import { captureCookieYesConfirmationBaseline, matchingStateWriteTime, readActionStateWrites, verifiedCanonicalStateWrite, verifiedCookieDecision, verifiedChangedOneTrustDecision, type SemanticState } from "./consent-action-semantic-state.js";
 import {
   captureConsentControlGeometry,
@@ -223,12 +224,12 @@ export interface PostAcceptObserverInput {
   requireWithdrawalActivity?: boolean;
   /** Existing Accept lane entry points enable the bounded same-session continuation. */
   observeWithdrawal?: boolean;
+  localKlaroStarterWithdrawal?: boolean;
   onWithdrawalReady?: () => void;
   withdrawalDeadlineAtMs?: number;
   /** Transfer saved state in memory after a completed loopback withdrawal. */
   onLocalKlaroWithdrawalState?: (state: Awaited<ReturnType<BrowserContext["storageState"]>>) => void;
   localLiveKlaroChoiceScanId?: string;
-  productionKlaroReturn?: ProductionKlaroReturnScope;
   /** Bounded operational diagnostics; never consent evidence. */
   onDiagnosticStage?: (stage: string) => void;
   formSnapshotReviewer?: FormSnapshotReviewer;
@@ -249,6 +250,7 @@ export interface PostAcceptObserverInput {
    */
   /** Child crawl actions may only operate on their admitted exact document. */
   crawlPageExactUrl?: string;
+  localSyntheticCollectorScanId?: string;
   allowCanonicalAcceptDiscovery?: boolean;
   /** Default-off exact-element proof/dispatch hardening for paired calibration. */
   boundControlDispatch?: boolean;
@@ -903,19 +905,10 @@ export async function runPostAcceptObserver(
       }
       return proof;
     }) : initialFirstLayerProof;
-    const adopt = DAFITI_ADOPT_ACCEPT_CONTROL;
-    const dafitiApex = "https://dafiti.com.br/";
     const workerDiscovery = Boolean(input.onWorkerDiscoveredClick) && !firstLayerProof;
     stage("target_binding");
     if (input.interactionAuthorization.kind === "scan_target_resolution") {
       const resolutionStartedAtMs = Date.now();
-      // The reviewed AdOpt control lives on the exact www homepage. An apex
-      // document can commit before that redirect, so keep the original
-      // resolution deadline while waiting for the registered destination.
-      const expectedDafitiLanding = workerDiscovery && input.allowCanonicalAcceptDiscovery && input.url === dafitiApex
-        ? adopt.targetUrl : undefined;
-      const expectedLanding = expectedMoodMediaLanding(input.url, firstLayerProof?.exactSelector, firstLayerProof?.documentSha256)
-        ?? expectedDafitiLanding;
       const redirectCount = Math.max(0, mainNavigationRequestCount - 1);
       const exactServerCommit = committedConsentServerRedirect({
         page, response: navigationResponse, requestedUrl: input.url, redirectCount, signal: effectiveSignal,
@@ -925,11 +918,11 @@ export async function runPostAcceptObserver(
         page,
         remainingResultBudgetMs(input.interactionAuthorization.resolutionTimeoutMs),
         effectiveSignal,
-        expectedLanding,
+        undefined,
         workerDiscovery ? () => mainNavigationRequestCount > 1 && latestMainNavigationUrl !== input.url
           ? latestMainNavigationUrl : undefined : undefined,
       );
-      const resolution = settled && (!expectedLanding || page.url() === expectedLanding)
+      const resolution = settled
         ? await bindPostRefusalBrowserResolvedExactTarget({
             durationMs: Date.now() - resolutionStartedAtMs,
             finalUrl: page.url(),
@@ -1007,49 +1000,7 @@ export async function runPostAcceptObserver(
       firstLayerProof.documentSha256 === hashValue(normalizeTargetUrl(authorizedExactTargetUrl)) &&
       acceptFirstLayerProofMatches(firstLayerProof, authorizationScanId, input.url, resolverStartedAtMs)
       ? recipes.find(recipe => recipe.recipeId === DRUPAL_ACCEPT_RECIPE) : undefined;
-    const workerAdopt = workerDiscovery && input.allowCanonicalAcceptDiscovery &&
-      authorizedExactTargetUrl === adopt.targetUrl && page.url() === adopt.targetUrl &&
-      (input.url === adopt.targetUrl || input.url === dafitiApex);
-    const passiveAdopt = firstLayerProof?.exactSelector === adopt.controlSelector &&
-      firstLayerProof.geometrySha256 && firstLayerProof.labelSha256 === hashValue(adopt.label) &&
-      authorizedExactTargetUrl === adopt.targetUrl && firstLayerProof.documentSha256 === hashValue(adopt.targetUrl) &&
-      acceptFirstLayerProofMatches(firstLayerProof, authorizationScanId, input.url, resolverStartedAtMs);
-    const exactAdoptRecipe: PostAcceptActionRecipe | undefined = passiveAdopt || workerAdopt ? {
-        artifactVersion: "certscore.post_accept_action_recipe.v1",
-        recipeId: adopt.recipeId, resolverMethod: "canonical_consent_control_registry_recipe",
-        controlSelector: adopt.controlSelector, controlExpectedNormalizedLabel: adopt.label.toLowerCase(),
-        bannerSelector: adopt.bannerSelector,
-        confirmation: {kind: "canonical_accept_transition", controlSelector: adopt.controlSelector, bannerSelector: adopt.bannerSelector},
-      }
-      : undefined;
-    const caia = CAIA_ACCEPT_CONTROL;
-    const exactCaiaRecipe: PostAcceptActionRecipe | undefined = firstLayerProof?.exactSelector === caia.controlSelector &&
-      firstLayerProof.geometrySha256 && firstLayerProof.labelSha256 === hashValue(caia.label) &&
-      authorizedExactTargetUrl === caia.targetUrl && firstLayerProof.documentSha256 === hashValue(caia.targetUrl) &&
-      acceptFirstLayerProofMatches(firstLayerProof, authorizationScanId, input.url, resolverStartedAtMs)
-      ? {
-        artifactVersion: "certscore.post_accept_action_recipe.v1",
-        recipeId: caia.recipeId, resolverMethod: "canonical_consent_control_registry_recipe",
-        controlSelector: caia.controlSelector, controlExpectedNormalizedLabel: caia.label.toLowerCase(),
-        bannerSelector: caia.bannerSelector,
-        confirmation: {kind:"cmp_cookie_values_equal", cookies:[{
-          name:caia.cookieName, expectedValue:caia.grantedValue, path:"/", domain:new URL(caia.targetUrl).hostname,
-        }]},
-      }
-      : undefined;
-    const reviewedScope = workerDiscovery && input.allowCanonicalAcceptDiscovery
-      ? [ALMA_AXEPTIO_ACCEPT_CONTROL, BRADESCO_SEGUROS_ACCEPT_CONTROL].find(scope =>
-        input.url === scope.requestedUrl && authorizedExactTargetUrl === scope.documentUrl && page!.url() === scope.documentUrl)
-      : undefined;
-    const reviewedRecipe: PostAcceptActionRecipe | undefined = reviewedScope ? {
-      artifactVersion: "certscore.post_accept_action_recipe.v1",
-      recipeId: reviewedScope.recipeId, resolverMethod: "canonical_consent_control_registry_recipe",
-      controlSelector: reviewedScope.controlSelector, controlExpectedNormalizedLabel: normalizeAcceptControlLabel(reviewedScope.label),
-      bannerSelector: reviewedScope.bannerSelector,
-      confirmation: {kind: "canonical_accept_transition", controlSelector: reviewedScope.controlSelector, bannerSelector: reviewedScope.bannerSelector},
-    } : undefined;
-    const exactNativeRecipe = exactCookieScriptRecipe ?? exactOneTrustRecipe ?? exactDrupalRecipe ??
-      exactAdoptRecipe ?? exactCaiaRecipe ?? reviewedRecipe;
+    const exactNativeRecipe = exactCookieScriptRecipe ?? exactOneTrustRecipe ?? exactDrupalRecipe;
     const exactActionDeadline = firstLayerProof && (exactNativeRecipe || exactCookieInformation)
       ? firstLayerProof.expiresAtMs : Infinity;
     const searchDeadline = Math.min(resolverStartedAtMs + remainingResultBudgetMs(actionSearchTimeoutMs), exactActionDeadline);
@@ -1193,27 +1144,23 @@ export async function runPostAcceptObserver(
           !authorizedExactTargetUrl || page?.url() !== authorizedExactTargetUrl) return recipe;
       const registered = REGISTERED_ONETRUST_ACCEPT_CONTROLS.find(scope =>
         normalizeAcceptControlLabel(scope.label) === recipe.controlExpectedNormalizedLabel &&
-        (!("documentUrl" in scope) || scope.documentUrl === authorizedExactTargetUrl));
+        !("documentUrl" in scope));
       const named = registered && recipes.find(candidate => candidate.recipeId === registered.recipeId &&
         candidate.cmpId === registered.cmpId && candidate.controlSelector === registered.controlSelector);
       return named ? {...named, controlExpectedNormalizedLabel: recipe.controlExpectedNormalizedLabel} : recipe;
     };
     const nativeSelectorFor = (recipe: PostAcceptActionRecipe) => firstLayerProof?.exactSelector ??
-      (workerDiscovery && (recipe.recipeId === adopt.recipeId || recipe.recipeId === reviewedRecipe?.recipeId ||
-        REGISTERED_ONETRUST_ACCEPT_CONTROLS.some(scope => scope.recipeId === recipe.recipeId &&
-          scope.cmpId === recipe.cmpId && scope.controlSelector === recipe.controlSelector))
+      (workerDiscovery && REGISTERED_ONETRUST_ACCEPT_CONTROLS.some(scope => !("documentUrl" in scope) && scope.recipeId === recipe.recipeId &&
+          scope.cmpId === recipe.cmpId && scope.controlSelector === recipe.controlSelector)
         ? recipe.controlSelector : undefined);
     selectedRecipe = workerRecipe(resolution);
     // A generated generic recipe retains its selected geometry label. Reject
     // observation-only semantics before baseline/proof work, using the same
     // final failure as live proof. Do not turn it into a missing-control retry.
-    const reviewedCookieChoice = Boolean(input.onWorkerDiscoveredClick) && !firstLayerProof &&
-      REVIEWED_COOKIE_ACCEPT_CONTROLS.some(scope => scope.documentUrl === page?.url() &&
-        normalizeAcceptControlLabel(scope.label) === selectedRecipe?.controlExpectedNormalizedLabel);
     const expectedName = expectedCookieUseName(selectedRecipe.controlExpectedNormalizedLabel);
     const explicitCookieUse = expectedName && resolution.scope === page &&
       (await resolution.control.getAttribute("aria-label", { timeout: 150 }).catch(() => null))?.trim().toLowerCase() === expectedName;
-    if (selectedRecipe.recipeId.startsWith("canonical-control:accept:") && !reviewedCookieChoice && !explicitCookieUse &&
+    if (selectedRecipe.recipeId.startsWith("canonical-control:accept:") && !explicitCookieUse &&
       selectedRecipe.controlExpectedNormalizedLabel !== undefined &&
       (!authorizedExactTargetUrl || normalizeTargetUrl(page.url()) === normalizeTargetUrl(authorizedExactTargetUrl)) &&
       !genericConsentActionLabelSupported(selectedRecipe.controlExpectedNormalizedLabel, "accept")) {
@@ -1235,7 +1182,7 @@ export async function runPostAcceptObserver(
       isRegisteredLoadingConsentRecipe(selectedRecipe, "accept");
     const exactOneTrustBaseline = resolvedExactOneTrust
       ? readWithinAcceptDeadline(
-          () => readCaptureConfirmationBaseline(context!, page!, page!, selectedRecipe!.confirmation,
+          () => readCaptureConfirmationBaseline(context!, page!, page!, selectedRecipe!,
             resolvedControl, confirmationDiagnostic.reason),
           undefined, exactActionDeadline, effectiveSignal,
         ).catch(() => undefined)
@@ -1387,7 +1334,7 @@ export async function runPostAcceptObserver(
     }
 
     stage("confirmation_baseline");
-    const baseline = () => captureConfirmationBaseline(context!, page!, confirmationScope, selectedRecipe!.confirmation, control, confirmationDiagnostic.reason);
+    const baseline = () => captureConfirmationBaseline(context!, page!, confirmationScope, selectedRecipe!, control, confirmationDiagnostic.reason);
     let confirmationBaseline = exactOneTrustBaseline && control === resolvedControl &&
         confirmationScope === page && selectedRecipe === exactOneTrustRecipe
       ? await exactOneTrustBaseline
@@ -1406,17 +1353,13 @@ export async function runPostAcceptObserver(
       if (reason) limitations.push(reason);
     }
     stage("control_proof");
-    const retrySitsBinding = firstLayerProof && confirmationScope === page &&
-      isScopedSitsBorlabsControl("accept", firstLayerProof.exactSelector, firstLayerProof);
     let proofResolution = await buildConsentActionControlProof({
       bindElement: boundControlDispatch,
       workerDiscovered: !firstLayerProof && Boolean(input.onWorkerDiscoveredClick),
       retryDiscoveredElementRead: !firstLayerProof && Boolean(input.onWorkerDiscoveredClick),
       expectedNativeSelector: nativeSelectorFor(selectedRecipe),
-      ...(retrySitsBinding ? {assertExactElementRetryScope: () => sourceFrameBinding.assertCurrent()} : {}),
       requireDrupalBanner: firstLayerProof?.drupalOverflow,
-      deadlineAtMs: exactCookieScriptRecipe || retrySitsBinding
-        ? Math.min(resultBudgetDeadlineAtMs ?? Infinity, firstLayerProof!.expiresAtMs) : resultBudgetDeadlineAtMs,
+      deadlineAtMs: exactCookieScriptRecipe ? Math.min(resultBudgetDeadlineAtMs ?? Infinity, firstLayerProof!.expiresAtMs) : resultBudgetDeadlineAtMs,
       onLabelInspection: recordResolverSnapshot,
       signal: effectiveSignal,
       action: "accept",
@@ -1440,13 +1383,7 @@ export async function runPostAcceptObserver(
     // A registered button can be replaced between resolution and the first
     // element read. Re-resolve it once in the original bound document and
     // proof window, before any click dispatch.
-    const exactSmartlingHubSpot = firstLayerProof?.exactSelector === "#hs-eu-confirmation-button" &&
-      Boolean(firstLayerProof.geometrySha256) && firstLayerProof.labelSource === "aria_label" &&
-      firstLayerProof.labelSha256 === hashValue("Accept") &&
-      input.url === "https://smartling.com/" && authorizedExactTargetUrl === "https://www.smartling.com/" &&
-      firstLayerProof.documentSha256 === hashValue(authorizedExactTargetUrl) &&
-      confirmationScope === page && selectedRecipe.cmpId === "HubSpot Consent Banner";
-    const retryExactBoundControl = (exactOneTrustRecipe === selectedRecipe || exactSmartlingHubSpot) &&
+    const retryExactBoundControl = exactOneTrustRecipe === selectedRecipe &&
       firstLayerProof !== undefined && proofResolution.status === "label_unverifiable" &&
       (proofResolution.reason === "resolved_control_unavailable" || proofResolution.reason === "resolved_control_detached");
     if (
@@ -1495,7 +1432,6 @@ export async function runPostAcceptObserver(
             actionDiscovery,
             recordResolverSnapshot,
             retryExactBoundControl ? recoveryDeadline : undefined,
-            retryExactBoundControl && exactSmartlingHubSpot,
           );
         if (!retryExactBoundControl && lateResolution.status === "not_found" && input.allowCanonicalAcceptDiscovery && remainingRecoveryBudgetMs() >= 250) {
           lateResolution = await waitForCanonicalAcceptControlRecipe(
@@ -1517,7 +1453,7 @@ export async function runPostAcceptObserver(
           useVerifiedGeometryDispatch = false;
           diagnostics.click.reResolvedBeforeDispatch = true;
           const refreshBaseline = () => captureConfirmationBaseline(
-            context!, page!, confirmationScope, selectedRecipe!.confirmation, control, confirmationDiagnostic.reason,
+            context!, page!, confirmationScope, selectedRecipe!, control, confirmationDiagnostic.reason,
           );
           const refreshedBaseline = retryExactBoundControl
             ? await readWithinAcceptDeadline(refreshBaseline, undefined, recoveryDeadline, effectiveSignal)
@@ -1626,7 +1562,7 @@ export async function runPostAcceptObserver(
         const standardDeadline = Math.min(proofDeadline, recheckStartedAt + 250);
         // A live exact-element read can use the same time already reserved for
         // the click, including its existing absolute and finalization limits.
-        const clickWindowMs = scopedAcceptClickWindowMs(firstLayerProof.exactSelector, firstLayerProof) ?? ACCEPT_EXACT_CLICK_WINDOW_MS;
+        const clickWindowMs = ACCEPT_EXACT_CLICK_WINDOW_MS;
         const availableClickDeadline = Math.min(proofDeadline, recheckStartedAt + clickWindowMs,
           (resultBudgetDeadlineAtMs ?? Infinity) - observationWindowMs - ACCEPT_RESULT_FINALIZATION_RESERVE_MS);
         const deadline = firstLayerProof.exactSelector ? Math.max(standardDeadline, availableClickDeadline) : standardDeadline;
@@ -1664,8 +1600,7 @@ export async function runPostAcceptObserver(
             commit();
             // The exact Borlabs input can finish while a subsequent navigation is still pending.
             // Keep the original-document guard and observation independent of Playwright's navigation wait.
-            const noWaitAfter = isScopedSitsBorlabsControl("accept", firstLayerProof.exactSelector, firstLayerProof);
-            return element.click({ timeout, ...(noWaitAfter ? { noWaitAfter } : {}) });
+            return element.click({ timeout });
           },
         });
       } else if (input.onWorkerDiscoveredClick) {
@@ -2164,11 +2099,8 @@ export async function runPostAcceptObserver(
       const liveCanaryScanId = input.crawlPageExactUrl === input.url && input.interactionAuthorization.kind === "scan_target" &&
         input.interactionAuthorization.normalizedUrl === input.url &&
         isScopedLiveKlaroChoiceVisit(input.url, input.localLiveKlaroChoiceScanId) ? input.localLiveKlaroChoiceScanId : undefined;
-      const production = input.crawlPageExactUrl === input.url && input.interactionAuthorization.kind === "scan_target" &&
-        input.interactionAuthorization.normalizedUrl === input.url && input.productionKlaroReturn?.path === "withdrawal" &&
-        isScopedProductionKlaroReturn(input.url, input.productionKlaroReturn) ? input.productionKlaroReturn : undefined;
       if (input.requireWithdrawalActivity) {
-        const fixtureAnalyticsUrl = production || liveCanaryScanId || (isKlaroLoopbackCanaryPage(input.url) &&
+        const fixtureAnalyticsUrl = liveCanaryScanId || (isKlaroLoopbackCanaryPage(input.url) &&
           new URL(input.url).origin === localKlaroFixtureOrigin())
           ? new URL("analytics.json", input.url).href : undefined;
         const eligibility = acceptWithdrawalEligibility(acceptPacket,
@@ -2180,14 +2112,25 @@ export async function runPostAcceptObserver(
         }
       }
       input.onLocalKlaroWithdrawal(await observeLocalKlaroWithdrawal(page, input.url, effectiveSignal,
-        input.onLocalKlaroWithdrawalState, liveCanaryScanId, production));
+        input.onLocalKlaroWithdrawalState, liveCanaryScanId));
     }
     if (!input.observeWithdrawal || !page) return acceptPacket;
     const finishWithdrawal = (withdrawal: NonNullable<PostAcceptEvidencePacket["withdrawal"]>) =>
       writePacket(postAcceptEvidencePacketSchema.parse({ ...acceptPacket, withdrawal }));
+    const starterFixture = input.localKlaroStarterWithdrawal === true && input.url.startsWith("https:") &&
+      input.interactionAuthorization.kind === "loopback" && isLocalKlaroFixtureHomepage(input.url);
+    const starterCollectionUrls = starterFixture ? Object.keys(individualSelectionResources).map(resource =>
+      new URL(KLARO_LOOPBACK_CANARY_PATH + resource, input.url).href) : undefined;
     const eligibility = acceptWithdrawalEligibility(acceptPacket,
-      retainedWritesAfterAccept.flatMap(row => row.deletion ? [] : [row.classified]));
+      retainedWritesAfterAccept.flatMap(row => row.deletion ? [] : [row.classified]), starterCollectionUrls);
     if (eligibility !== "eligible") return finishWithdrawal(unavailableWithdrawal(eligibility));
+    // Some Accept recipes do not bind their control before dispatch. Their
+    // existing main-frame navigation listener still covers the entire post-click
+    // observation. Bind that same document before issuing a withdrawal action.
+    if (!sourceFrameBinding.boundFrame && !sourceDocumentChanged && page.url() === input.url &&
+        (confirmationScope === page || confirmationScope === page.mainFrame())) {
+      sourceFrameBinding.bind(page, confirmationScope);
+    }
     if (sourceDocumentChanged || page.url() !== input.url || sourceFrameBinding.boundFrame !== page.mainFrame() ||
         !sourceFrameBinding.current) {
       return finishWithdrawal(unavailableWithdrawal("exact_target_unavailable"));
@@ -2200,8 +2143,12 @@ export async function runPostAcceptObserver(
     }
     const withdrawalSignal = AbortSignal.any([sourceFrameBinding.signal, AbortSignal.timeout(remaining),
       ...(input.signal ? [input.signal] : [])]);
+    if (starterFixture && cmp === "klaro") {
+      return finishWithdrawal(await observeStarterKlaroWithdrawal(page, input.url, withdrawalSignal,
+        () => { try { input.onWithdrawalReady?.(); } catch { /* Progress reporting is optional. */ } }));
+    }
     return finishWithdrawal(await observePostAcceptWithdrawal(page, input.url, cmp,
-      withdrawalSignal, input.onWithdrawalReady));
+      withdrawalSignal, input.onWithdrawalReady, input.localSyntheticCollectorScanId));
   } catch (error) {
     if (!(error instanceof ActionOperationStopped)) throw error;
     resultBudgetAbortController.abort(error);
@@ -2307,7 +2254,6 @@ async function waitForDeterministicRecipe(
   // uniqueness sweep. A partial sweep never authorizes dispatch.
   let deadlineAtMs = Date.now() + timeoutMs;
   let prioritizedRecipeId: string | undefined;
-  let scrolledBradescoBanner = false;
   do {
     if (signal?.aborted) return { status: "aborted" };
     const attemptRevision = discovery?.revision ?? 0;
@@ -2417,17 +2363,6 @@ async function waitForDeterministicRecipe(
           if (visible && enabled && expectedLabelPresent) {
             const readiness = retainedReadiness ?? await inspectLocatorConsentReadiness(control, readOptions);
             if (!readiness.scopeInteractive) { scopeNotInteractive = true; continue; }
-            if (recipe.recipeId === BRADESCO_SEGUROS_ACCEPT_CONTROL.recipeId) {
-              const geometry = await readWithinAcceptDeadline(
-                () => revealBradescoAccept(control, !scrolledBradescoBanner && count === 1 && scope === page, deadlineAtMs),
-                {visible: false, moved: false}, deadlineAtMs, signal,
-              );
-              scrolledBradescoBanner ||= geometry.moved;
-              if (!geometry.visible) {
-                viewportPendingRecipeIds.push(recipe.recipeId);
-                continue;
-              }
-            }
             if (locatorActionabilitySupportsVerifiedDispatch(readiness.actionability)) {
               if (outerDeadlineAtMs !== undefined) deadlineAtMs = outerDeadlineAtMs;
               matches.push({ recipe, control, scope });
@@ -2990,10 +2925,11 @@ async function readCaptureConfirmationBaseline(
   context: BrowserContext,
   page: Page,
   confirmationScope: Page | Frame,
-  confirmation: PostAcceptActionRecipe["confirmation"],
+  recipe: PostAcceptActionRecipe,
   control: Locator,
   onDiagnostic?: (reason: import("@certscore/contracts").ConsentConfirmationReason) => void,
 ): Promise<ConfirmationBaseline> {
+  const { confirmation } = recipe;
   if (confirmation.kind === "canonical_accept_transition") {
     const [controlVisible, surfacePresent, bannerStateHash] = await Promise.all([
       locatorIsVisible(page, confirmation.controlSelector, confirmation.controlFrameUrl),
@@ -3013,7 +2949,10 @@ async function readCaptureConfirmationBaseline(
       surfacePresent,
       complianzControlBound: confirmation.controlSelector.includes(".cmplz-") && await isComplianzControl(control),
       klaroBaseline: /#klaro-cookie-notice\b/.test(confirmation.controlSelector)
-        ? await captureKlaroBaseline(control, "accept") : undefined,
+        ? await captureKlaroBaseline(control, "accept")
+        : recipe.cmpId === "Klaro"
+          ? await readWithinAcceptDeadline(() => captureKlaroBaseline(control, "accept"), undefined, Date.now() + 120)
+          : undefined,
       ...(bannerStateHash ? { bannerStateHash } : {}),
       pageUrl: page.url(),
     };
@@ -3811,10 +3750,21 @@ async function installStorageWriteProbe(page: Page) {
       let storageType = "local_storage";
       try { storageType = this === window.sessionStorage ? "session_storage" : "local_storage"; } catch (_) {}
       const result = originalSetItem.call(this, key, value);
-      retain({ storageType, name: String(key).slice(0, 180), value: String(value).length <= 2048 ? String(value) : undefined, observedAtEpochMs: performance.timeOrigin + performance.now() });
+      retain({ storageType, name: String(key).slice(0, 180), value: String(value).length <= 2048 ? String(value) : undefined,
+        documentUrl: location.href.length <= 2048 ? location.href : undefined, observedAtEpochMs: performance.timeOrigin + performance.now() });
       return result;
     };
     const cookieDescriptor = Object.getOwnPropertyDescriptor(Document.prototype, "cookie");
+    const isConfiguredKlaroCookie = (name) => {
+      try {
+        if (window.top !== window || !Object.getOwnPropertyDescriptor(window, "klaro")?.value) return false;
+        const configuration = Object.getOwnPropertyDescriptor(window, "klaroConfig")?.value;
+        if (!configuration || typeof configuration !== "object") return false;
+        const method = Object.getOwnPropertyDescriptor(configuration, "storageMethod")?.value;
+        return (method === undefined || method === "cookie") &&
+          Object.getOwnPropertyDescriptor(configuration, "storageName")?.value === name;
+      } catch { return false; }
+    };
     if (cookieDescriptor && cookieDescriptor.get && cookieDescriptor.set && cookieDescriptor.configurable) {
       Object.defineProperty(Document.prototype, "cookie", {
         configurable: true,
@@ -3830,7 +3780,7 @@ async function installStorageWriteProbe(page: Page) {
           const deletion = maxAge !== undefined ? Number(maxAge) <= 0 : expires !== undefined && Date.parse(expires) <= Date.now();
           retain({ storageType: "cookie", name, deletion, value: cookieValue.length <= 2048 ? cookieValue : undefined,
             ...(name === "klaro" && location.href.length <= 2048 ? { documentUrl: location.href } : {}),
-            ...((/consent|optanon|^cmplz_|^__cmp|^cmapi_|(?:^|[.])notice_(?:gdpr_prefs|preferences)$|(?:^|[.])cmapi_cookie_privacy$/i.test(name) || /^_iub_cs(?:-(?:s)?[0-9]{1,16})?$/i.test(name)) ? {
+            ...((/consent|optanon|^cmplz_|^__cmp|^cmapi_|(?:^|[.])notice_(?:gdpr_prefs|preferences)$|(?:^|[.])cmapi_cookie_privacy$/i.test(name) || /^_iub_cs(?:-(?:s)?[0-9]{1,16})?$/i.test(name) || isConfiguredKlaroCookie(name)) ? {
               cookieAssignment: String(value).length <= 4096 ? String(value) : undefined,
               documentUrl: location.href.length <= 2048 ? location.href : undefined,
             } : {}), observedAtEpochMs: performance.timeOrigin + performance.now() });

@@ -34,5 +34,7 @@ export function findingApplicabilityContext(id: string, focus: ReportReviewFocus
     { label: "US Department of Justice · ADA web accessibility", url: "https://www.ada.gov/resources/web-guidance/" },
     { label: "US Department of Justice · Title II web rule and dates", url: "https://www.ada.gov/resources/2024-03-08-web-rule/" },
   );
-  return { key: entry.key, when: entry.when, checks: entry.checks, scopeCheck: scopeChecks[entry.scope], sources, citationRule: entry.citationRule };
+  return { key: entry.key, when: entry.when, checks: entry.checks,
+    scopeCheck: entry.scopeNote ? `${entry.scopeNote} ${scopeChecks[entry.scope]}` : scopeChecks[entry.scope],
+    sources, citationRule: entry.citationRule };
 }

@@ -212,12 +212,12 @@ test("fingerprinting projection requires retained API access plus a pre-consent 
       eventId: "fingerprint_request_1",
       eventType: "network_request",
       evidenceRefs: [],
-      hostname: "ergoveritas.com",
-      requestUrl: "https://ergoveritas.com/runtime/fingerprint-collect.svg?canvas_hash=secret&webgl_renderer=secret&plugin_count=3",
+      hostname: "example.test",
+      requestUrl: "https://example.test/runtime/fingerprint-collect.svg?canvas_hash=secret&webgl_renderer=secret&plugin_count=3",
       sourceScanner: "pre_consent_runtime",
       thirdParty: false,
       timestampMs: 900,
-      url: "https://ergoveritas.com/runtime/fingerprint-collect.svg?canvas_hash=secret&webgl_renderer=secret&plugin_count=3"
+      url: "https://example.test/runtime/fingerprint-collect.svg?canvas_hash=secret&webgl_renderer=secret&plugin_count=3"
     }],
     runtimeTimeline: [
       ["canvas", "HTMLCanvasElement.toDataURL"],
@@ -233,10 +233,10 @@ test("fingerprinting projection requires retained API access plus a pre-consent 
         label: `Browser API access: ${label}`,
         refId: `browser_api_${index}`
       }],
-      hostname: "ergoveritas.com",
+      hostname: "example.test",
       sourceScanner: "pre_consent_runtime",
       timestampMs: 500 + index,
-      url: "https://ergoveritas.com/"
+      url: "https://example.test/"
     }))
   } as unknown as CanonicalEvidenceBundle;
 
@@ -249,7 +249,7 @@ test("fingerprinting projection requires retained API access plus a pre-consent 
   assert.equal(summary.deviceDataLikeRequests[0]?.requestShape?.includes("secret"), false);
   assert.equal(
     summary.deviceDataLikeRequests[0]?.requestShape,
-    "https://ergoveritas.com/runtime/fingerprint-collect.svg?canvas_hash&plugin_count&webgl_renderer"
+    "https://example.test/runtime/fingerprint-collect.svg?canvas_hash&plugin_count&webgl_renderer"
   );
 });
 
@@ -376,7 +376,7 @@ test("CollectionSurfaceAssessment v1 preserves verified provenance and fails clo
 test("policy/runtime projection persists a linked typed contradiction triplet", async () => {
   const { buildPolicyRuntimeComparisonProjection } = await loadLocalV2DagReport();
   const projection = buildPolicyRuntimeComparisonProjection({
-    privacyPolicyUrls: ["https://ergoveritas.com/privacy.html"],
+    privacyPolicyUrls: ["https://example.test/privacy.html"],
     retainedPrivacyPolicyTextExcerpt:
       "This policy says optional analytics is consent-based and controlled by consent."
   }, [{
@@ -436,7 +436,7 @@ test("policy/runtime projection persists a linked typed contradiction triplet", 
 test("policy/runtime projection accepts an equivalent classified collection endpoint", async () => {
   const { buildPolicyRuntimeComparisonProjection } = await loadLocalV2DagReport();
   const projection = buildPolicyRuntimeComparisonProjection({
-    privacyPolicyUrls: ["https://ergoveritas.com/privacy.html"],
+    privacyPolicyUrls: ["https://example.test/privacy.html"],
     retainedPrivacyPolicyTextExcerpt:
       "This policy says optional analytics is consent-based and controlled by consent."
   }, [{
@@ -1940,7 +1940,7 @@ test("a later placeholder attempt does not override a valid representative scree
         capturedAtMs: 924,
         captureMethod: "primary_viewport_fallback",
         path: "/tmp/screenshot-pre-consent.png",
-        url: "https://ergoveritas.com/canary.html",
+        url: "https://example.test/page.html",
         pagePhase: "dom_content_loaded",
         consentStateAtTime: "pre_consent",
       }],

@@ -9,7 +9,7 @@ type AcceptEvidence = Pick<PostAcceptEvidencePacket, "acceptanceRegistration" | 
   { network: Pick<PostAcceptEvidencePacket["network"], "requests"> };
 
 export function acceptWithdrawalEligibility(packet: AcceptEvidence, positiveWrites: PostAcceptStorageWrite[],
-  fixtureAnalyticsUrl?: string) {
+  fixtureAnalyticsUrls?: string | readonly string[]) {
   if (packet.acceptanceRegistration.status !== "confirmed" || !packet.acceptanceRegistration.acceptanceExercised)
     return "accept_not_verified" as const;
 
@@ -22,7 +22,9 @@ export function acceptWithdrawalEligibility(packet: AcceptEvidence, positiveWrit
     if (root === undefined || root < capture.actionDispatchedAtMs || request.startedAtMs > capture.captureEndedAtMs ||
         status === undefined || status < 200 || status >= 300 || request.choiceRequestRole === "tag_library") return false;
     const collectionType = collectionResourceTypes.has(request.resourceType);
-    if (fixtureAnalyticsUrl && collectionType && request.sanitizedUrl === fixtureAnalyticsUrl) return true;
+    const fixtureCollection = typeof fixtureAnalyticsUrls === "string"
+      ? request.sanitizedUrl === fixtureAnalyticsUrls : fixtureAnalyticsUrls?.includes(request.sanitizedUrl);
+    if (collectionType && fixtureCollection) return true;
     const trackingRole = request.choiceRequestRole === "analytics" || request.choiceRequestRole === "advertising";
     return (trackingRole && (collectionType || request.resourceType === "image")) ||
       (collectionType && request.nonEssential && isWithdrawalTrackingPurpose(request.purpose));

@@ -17,15 +17,15 @@ type TimelinePaths = {
   rejectJourneys?: RejectJourneyReport;
   withdrawal?: WithdrawalPage;
 };
-const titles: Record<FullSiteEvidenceJourney, string> = {
-  "pre-consent": "Pre-consent page event timeline",
-  accept: "Post accept click page event timeline",
-  reject: "Post reject click page event timeline",
-  "reject-cross-page": "Cross-page Reject event timeline",
-  gpc: "GPC page event timeline",
-  withdrawal: "Withdrawal after Accept event timeline",
-  "later-reject": "Later return after Reject event timeline",
-  "later-withdrawal": "Later return after withdrawal event timeline",
+const journeyNames: Record<FullSiteEvidenceJourney, string> = {
+  "pre-consent": "Pre-consent",
+  accept: "Accept",
+  reject: "Same-page Reject",
+  "reject-cross-page": "Cross-page Reject",
+  gpc: "GPC",
+  withdrawal: "Withdrawal after Accept",
+  "later-reject": "Later return after Reject",
+  "later-withdrawal": "Later return after withdrawal",
 };
 
 export function availableReportEvidencePhases({ accept, reject, gpc, rejectJourneys, withdrawal }: TimelinePaths): ReportEvidencePhase[] {
@@ -59,22 +59,15 @@ export function ReportPageEventTimeline({ events, reviewFocus, selectedPhase, on
   const crossPage = mode === "reject-cross-page" ? paths.rejectJourneys : undefined;
   const journey = crossPage?.results[0];
   const visitEvents = mode === "pre-consent" ? events : path?.events ?? [];
-  const labels: Record<ReportEvidencePhase, string> = {
-    "pre-consent": "Pre-consent",
-    accept: "Accept",
-    withdrawal: "Withdrawal after Accept",
-    reject: paths.rejectJourneys ? "Same-page Reject" : "Reject",
-    "reject-cross-page": "Cross-page Reject",
-    gpc: "GPC",
-  };
+  const title = `Consent journey (${journeyNames[mode]}) timeline`;
   const id = useId();
-  return <section id={anchorId} aria-label={titles[mode]} className={embedded ? "border-b border-zinc-200 pb-4" : "my-3 border-y border-zinc-200 bg-white py-2"}>
+  return <section id={anchorId} aria-label={title} className={embedded ? "border-b border-zinc-200 pb-4" : "my-3 border-y border-zinc-200 bg-white py-2"}>
     <div className="flex flex-wrap items-start justify-between gap-2">
-      <h2 className="text-xl font-semibold">{titles[mode]}</h2>
+      <h2 className="text-xl font-semibold">{title}</h2>
       {journeyControls ?? (modes.length > 1 ? <div role="group" aria-label="Page event timeline view" className="ml-auto flex shrink-0 gap-1 max-w-full flex-wrap justify-end">
         {modes.map(value => <button key={value} type="button" aria-pressed={value === mode} aria-controls={id} onClick={() => setSelected(value)}
           className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600 ${value === mode ? "bg-slate-100 text-slate-900" : "text-slate-500 hover:bg-slate-50 hover:text-slate-900"}`}>
-          {labels[value]}
+          {value === "reject" && !paths.rejectJourneys ? "Reject" : journeyNames[value]}
         </button>)}
       </div> : null)}
     </div>

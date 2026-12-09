@@ -26,7 +26,6 @@ export type LocalV2DagLambdaDebugOverrides = {
   preActionObservationMs?: number;
   scenarioConcurrency?: number;
   scenarioResourceMode?: "normal" | "lean" | "cmp_safe";
-  strongEvidenceMode?: "webmd";
 };
 
 export const LOCAL_V2_DAG_LAMBDA_CONSERVATIVE_PRECONSENT_DEFAULTS = {

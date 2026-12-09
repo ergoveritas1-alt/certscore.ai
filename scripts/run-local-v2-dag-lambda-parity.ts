@@ -12,7 +12,9 @@ import { GetObjectCommand, PutObjectCommand, type GetObjectCommandOutput, type P
 import { SendMessageCommand } from "@aws-sdk/client-sqs";
 import { InvokeCommand, type InvokeCommandOutput } from "@aws-sdk/client-lambda";
 import { createLocalGpcAdaptivePair } from "@certscore/scan-core";
-import { isLocalKlaroScanTarget } from "@certscore/scan-core/public-network-guard";
+import { isLocalKlaroScanTarget, isScopedLocalOneTrustRejectReturn } from "@certscore/scan-core/public-network-guard";
+import { isLoopbackPostRefusalTarget } from "@certscore/scan-core/post-refusal-target-authorization";
+import { createOpenAiScreenshotSafetyClassifier, type ScreenshotSafetyClassifier } from "../apps/v2-dag-lambda/src/screenshot-safety";
 import {
   LOCAL_V2_DAG_LAMBDA_DISPATCH_CONTRACT_VERSION,
   LOCAL_V2_DAG_LAMBDA_AWS_REGIONS,
@@ -149,6 +151,7 @@ export class LocalRecursiveLambdaClient {
       s3Client: LocalDiskS3Client;
       sqsClient: LocalCaptureSqsClient;
       workspaceRoot: string;
+      screenshotSafetyClassifier?: ScreenshotSafetyClassifier;
     }
   ) {}
 
@@ -183,6 +186,7 @@ export class LocalRecursiveLambdaClient {
             QueueUrl: "local://certscore-v2-dag-local-parity-results", MessageBody:body})),
         })
       : await handler(payload, {
+      localScreenshotSafetyClassifier: this.input.screenshotSafetyClassifier,
       localGpcAdaptiveParticipant: adaptiveRequested ? this.adaptivePair!.participant(String(payloadRecord.scanId), adaptiveLane!) : undefined,
       lambdaClient: this,
       s3Client: this.input.s3Client,
@@ -253,7 +257,31 @@ async function main() {
   const args = parseArgs(process.argv.slice(2));
   const offlineKlaro = process.env.CERTSCORE_FULL_SITE_CROSS_PAGE_REJECT_SCAN_ID === args.scanId &&
     isLocalKlaroScanTarget(args.targetUrl);
-  if (!offlineKlaro) assertLocalParityPrerequisites(process.env);
+  const offlineFixture = offlineKlaro || isScopedLocalOneTrustRejectReturn(args.targetUrl, args.scanId);
+  const reviewLocalScreenshots = process.env.CERTSCORE_LOCAL_SCREENSHOT_REVIEW === "1" ||
+    (offlineKlaro && process.env.CERTSCORE_LOCAL_KLARO_SCREENSHOT_REVIEW === "1");
+  let screenshotSafetyClassifier: ScreenshotSafetyClassifier | undefined;
+  if (reviewLocalScreenshots) {
+    if (!isLoopbackPostRefusalTarget(args.targetUrl)) {
+      throw new Error("The local screenshot review override requires a loopback scan.");
+    }
+    if (!process.env.OPENAI_API_KEY?.trim()) {
+      throw new Error("Local screenshot safety review requires OPENAI_API_KEY. No workers were started.");
+    }
+    // The browser remains restricted to the fixture origin. Only the server-side
+    // reviewer can send an image to the fixed moderation endpoint.
+    screenshotSafetyClassifier = createOpenAiScreenshotSafetyClassifier({
+      OPENAI_API_KEY: process.env.OPENAI_API_KEY,
+      CERTSCORE_SCREENSHOT_SAFETY_MODEL: process.env.CERTSCORE_SCREENSHOT_SAFETY_MODEL,
+      CERTSCORE_SCREENSHOT_SAFETY_TIMEOUT_MS: process.env.CERTSCORE_SCREENSHOT_SAFETY_TIMEOUT_MS,
+    }, (url, init) => {
+      if (url !== "https://api.openai.com/v1/moderations") {
+        throw new Error("Unexpected local screenshot moderation endpoint.");
+      }
+      return fetch(url, { ...init, redirect: "error" });
+    });
+  }
+  if (!offlineFixture) assertLocalParityPrerequisites(process.env);
   else process.env.OPENAI_API_KEY = "";
   const workspaceRoot = process.cwd();
   const artifactBaseDir = path.resolve(workspaceRoot, args.artifactDir);
@@ -274,6 +302,7 @@ async function main() {
     s3Client,
     sqsClient,
     workspaceRoot,
+    screenshotSafetyClassifier,
   });
   const target = new URL(args.targetUrl);
   const startedAt = Date.now();
@@ -335,7 +364,6 @@ async function main() {
     process.env.CERTSCORE_V2_DAG_LAMBDA_CHROMIUM_SINGLE_PROCESS ??=
       process.platform === "darwin" ? "false" : "true";
     process.env.CERTSCORE_V2_DAG_LAMBDA_CONSENT_FLOW_SCREENSHOT_MODE = "none";
-    process.env.CERTSCORE_V2_DAG_LAMBDA_EVIDENCE_DIAGNOSTIC_MODE = "webmd";
     process.env.CERTSCORE_V2_DAG_LAMBDA_ORCHESTRATION_MODE = "sharded";
     process.env.CERTSCORE_V2_DAG_LAMBDA_PRECONSENT_SCREENSHOT_MODE = "always";
     process.env.CERTSCORE_V2_DAG_LAMBDA_PRECONSENT_SCREENSHOT_TIMEOUT_MS = String(LOCAL_V2_DAG_LAMBDA_DEFAULT_PRECONSENT_SCREENSHOT_TIMEOUT_MS);
@@ -402,7 +430,7 @@ async function main() {
       resultQueueUrl: "local://certscore-v2-dag-local-parity-results",
       scanId: args.scanId,
       scannerRuntime: "certscore-v2-dag-parallel-path",
-      strongEvidenceMode: "webmd",
+
       targetEnvironment: "local",
       targetUrl: args.targetUrl,
       vpcMode: "none"
@@ -592,7 +620,6 @@ export function parseArgs(argv: string[]): Args {
       preActionObservationMs: 5000,
       scenarioConcurrency: 1,
       scenarioResourceMode: "cmp_safe",
-      strongEvidenceMode: "webmd"
     },
     functionName: "certscore-v2-dag-local-lambda",
     gpcConfig: null,
@@ -680,6 +707,7 @@ function printUsage() {
     "",
     "Runs the local/dev v2 DAG Lambda handler in sharded mode without AWS by using local filesystem-backed Lambda, S3, and SQS doubles.",
     "This is an artifact-only/internal-only debug harness; it does not persist production findings.",
+    "Set CERTSCORE_LOCAL_SCREENSHOT_REVIEW=1 to use screenshot moderation on an authorized loopback scan, regardless of CMP.",
     "",
     "Options:",
     "  --target-url <url>       Site to scan. Default: https://www.webmd.com/",

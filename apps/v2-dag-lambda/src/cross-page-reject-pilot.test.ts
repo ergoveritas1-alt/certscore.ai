@@ -47,6 +47,7 @@ function fixtureDocument(input: {
       }, ${scenario === "activity" ? delayedConfirmationMs : 0});` : ""}
     });` : ""}
     ${isA && !returned ? "fetch('baseline').catch(() => {}); localStorage.setItem('before-only', 'initial');" : ""}
+    ${isA && scenario === "quiet" ? "setTimeout(() => history.replaceState({}, '', location.href), 300);" : ""}
     ${isA && returned && scenario === "activity" ? `setTimeout(() => {
       fetch('analytics').then(response => response.json()).catch(() => {});
       localStorage.setItem('optional-analytics', 'fixture');

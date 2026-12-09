@@ -906,7 +906,7 @@ test("verified complete-policy absence projects neutral GDPR Transparency no-mat
     policyDocumentRoles: ["policy_document"],
     policyDocumentSha256: ["a".repeat(64)],
     reasonCodes: ["verified_complete_owned_policy_reviewed", "row_specific_disclosure_not_observed"],
-    sourceUrls: ["https://ergoveritas.com/privacy.html"],
+    sourceUrls: ["https://example.test/privacy.html"],
     status: "not_observed_with_sufficient_coverage",
     topic
   });
@@ -6775,6 +6775,22 @@ test("deriveGdprEprivacyCoveragePolicyOutcomes marks transport-security gaps fro
   assert.equal(outcomes.transport_security_http_redirect?.status, "Gap observed");
   assert.equal(outcomes.transport_security_mixed_content?.status, "Gap observed");
   assert.equal(outcomes.transport_security_form_transport?.status, "Gap observed");
+});
+
+test("an HTTP starting page with no mixed content is not testable for mixed content", () => {
+  const outcomes = deriveGdprEprivacyCoveragePolicyOutcomes({
+    ...completedInputBase,
+    runtimeArtifacts: {
+      transportSecuritySummary: {
+        evidenceRetained: true,
+        finalScheme: "http",
+        pageHttpsObserved: false,
+        mixedContentObserved: false,
+      },
+    },
+  });
+  assert.equal(outcomes.transport_security_mixed_content?.status, "Not testable");
+  assert.match(outcomes.transport_security_mixed_content?.limitation ?? "", /starting page used HTTP/);
 });
 
 test("HTTP redirect policy fails closed for rejected, failed, and legacy boolean-only probes", () => {

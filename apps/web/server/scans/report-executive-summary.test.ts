@@ -14,11 +14,16 @@ import { executiveScoreRingSvg } from "./report-executive-docx";
 test("the reference layout separates the selected priority from all four canonical findings", () => {
   const report = priorityReportFixture(), before = structuredClone(report), summary = reportExecutiveSummary(report);
   assert.equal(summary.priorityCount, 1); assert.equal(summary.findings.length, 4);
-  assert.equal(summary.findings.filter(f => f.priority).length, 1);
-  assert.equal(summary.findings[0]!.id, pdfPriorityReview(report).topIssues[0]!.id);
-  assert.equal(summary.metrics[0]!.value, "1"); assert.match(summary.metrics[0]!.note, /4 report findings/);
+  assert.deepEqual(summary.findings.filter(f => f.priority).map(f => f.id), pdfPriorityReview(report).topIssues.map(f => f.id));
+  const topIssues = summary.metrics.find(metric => metric.label === "Top issues");
+  assert.ok(topIssues);
+  assert.equal(topIssues.value, "1");
+  assert.match(topIssues.note, /4 report findings/);
   assert.ok(!("highlights" in summary), "Export executive pages omit the narrative paragraph; web highlights remain canonical");
-  assert.deepEqual(summary.topics.map(t => t.status), buildReportPdfV2Model(report).topics.map(t => reportStatusLabel(t.status)));
+  assert.deepEqual(
+    Object.fromEntries(summary.topics.map(topic => [topic.title, topic.status])),
+    Object.fromEntries(buildReportPdfV2Model(report).topics.map(topic => [topic.title, reportStatusLabel(topic.status)])),
+  );
   assert.equal(summary.findings.find(f => f.id === "post_accept_consent_dependent_activity")!.status, "For information");
   assert.deepEqual(report, before);
 });
@@ -46,7 +51,7 @@ test("unknown, suppressed and informational evidence cannot become selected prio
   report.projection.unifiedFindings = report.projection.unifiedFindings.map(f => ({ ...f, presentationDecision: { ...f.presentationDecision, status: "suppress" } }));
   const before = structuredClone(report), summary = reportExecutiveSummary(report);
   assert.equal(summary.priorityCount, 0); assert.equal(summary.findings.length, 0);
-  assert.equal(summary.metrics[1]!.value, "Unknown");
+  assert.equal(summary.metrics.find(metric => metric.label === "Before a choice")?.value, "Unknown");
   assert.ok(summary.metrics.every(metric => !metric.attention));
   assert.equal(summary.topics.find(t => t.target === "forms")!.status, "Partial");
   assert.equal(pdfNarrativeFindings(report).length, 0); assert.deepEqual(report, before);

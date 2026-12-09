@@ -1,5 +1,3 @@
-import { cmpCategoryEvidenceTables } from "../../lib/scans/cmp-category-evidence-copy";
-import { cmpServiceComparisonCells, cmpServiceComparisonNotes, cmpServiceSourceLabel } from "../../lib/scans/cmp-service-comparison-copy";
 import { withdrawalAvailabilityLabel } from "../../lib/scans/withdrawal-report";
 import { formatReportSeconds, formatRetainedReportTiming } from "../../lib/scans/report-time";
 import { formatRejectReturnItemDetail, rejectReturnCookieHeading, rejectReturnReadbackLabels } from "../../lib/scans/cross-page-reject-summary";
@@ -7,11 +5,11 @@ import { readAfterRejectScoringAssessment } from "../../lib/scans/after-reject-s
 import {documentChoiceDetails} from './report-document-choice-details';
 import { reportRequestInventory } from "./report-request-inventory";
 import {describeCmpAuditAvailability} from "../../../../packages/certscore-api-contracts/src/cmp-audit-availability";
-import { cmpCookieDeclarationLines, cmpCookieRemainingAfterAccept, cmpDeclarationSourceLabel } from "../../lib/scans/cmp-cookie-declaration-copy";
+import { cmpCookieDeclarationLines, cmpCookieRemainingAfterAccept, cmpDeclarationSourceLabel, cmpServiceSourceLabel } from "../../lib/scans/cmp-cookie-declaration-copy";
 import { REPORT_TRANSPORT_CHECKS } from "../../lib/scans/report-runtime-inventory";
 import { pdfNarrativeFindings } from "./report-pdf-evidence";
 import type { CanonicalReportExport } from "./report-export";
-import type { PdfLine, PdfTableCellLink } from "./report-export-pdf";
+import type { PdfLine } from "./report-export-pdf";
 import { PDF_REPORT_TOPICS, pdfTopicForFinding, pdfTopicForRow, type PdfReportTopic } from "./report-pdf-topics";
 import { wrapPdfText } from "./report-pdf-fonts";
 import { evidenceSectionCounts, cmsEvidenceVersionLabel } from "../../lib/scans/detailed-evidence-presentation";
@@ -35,33 +33,20 @@ const label = (input: string) => input
 const setting = (checked: boolean | null) => checked === null ? "Not captured" : checked ? "On" : "Off";
 
 /** Rows wrap and continue across pages; no retained cell is clipped to a character limit. */
-export function pdfEvidenceTable(id: string, headers: string[], rows: Array<string[] | { cells: string[]; link: PdfTableCellLink }>, widths?: number[]): PdfLine[] {
+export function pdfEvidenceTable(id: string, headers: string[], rows: string[][], widths?: number[]): PdfLine[] {
+  rows=rows.map(row=>row.map(reportStatusLabel));
   if (!rows.length) return [];
   const columnWidths = widths ?? headers.map(() => 512 / headers.length);
   const headerCells = headers.map((header, index) => wrapPdfText(header, columnWidths[index]! - 16, 8, true));
   const result: PdfLine[] = [{ text: headers.join(" | "), kind: "tableHeader", tableId: id,
     cells: headerCells, sourceCells: headers, columnWidths, reservedHeight: Math.max(...headerCells.map(cell => cell.length)) * 11 + 8, gapBefore: 8 }];
-  for (const entry of rows) {
-    const row = (Array.isArray(entry) ? entry : entry.cells).map(reportStatusLabel);
-    const link = Array.isArray(entry) ? undefined : entry.link;
+  for (const row of rows) {
     const wrapped = row.map((cell, index) => wrapPdfText(cell, columnWidths[index]! - 16, 8));
-    let linkLines: { first: number; end: number } | undefined;
-    if (link) {
-      const cell = row[link.column]!;
-      const width = columnWidths[link.column]! - 16;
-      const before = wrapPdfText(cell.slice(0, link.offset).trimEnd(), width, 8);
-      const url = wrapPdfText(link.href, width, 8);
-      const after = wrapPdfText(cell.slice(link.offset + link.href.length).trimStart(), width, 8);
-      wrapped[link.column] = [...before, ...url, ...after];
-      linkLines = { first: before.length, end: before.length + url.length };
-    }
     const count = Math.max(...wrapped.map(cell => cell.length));
     for (let start = 0; start < count; start += 40) {
       const cells = wrapped.map(cell => cell.slice(start, start + 40));
       const height = Math.max(1, ...cells.map(cell => cell.length)) * 11 + 8;
-      result.push({ text: row.join(" | "), kind: "tableRow", tableId: id, cells, columnWidths, sourceCells: start === 0 ? row : undefined,
-        tableRowContinuation: start > 0, reservedHeight: height,
-        ...(link && linkLines ? { cellLink: { ...link, firstLine: linkLines.first - start, endLine: linkLines.end - start } } : {}) });
+      result.push({ text: row.join(" | "), kind: "tableRow", tableId: id, cells, columnWidths, sourceCells: start === 0 ? row : undefined, tableRowContinuation: start > 0, reservedHeight: height });
     }
   }
   if (result[1]) result[0]!.keepWithNextHeight = result[1].reservedHeight;
@@ -91,38 +76,14 @@ export function pdfPolicyEvidenceLines(report: CanonicalReportExport, layout: La
     });
     const missingSupplements = sourceRefs.filter(ref => ref.startsWith("Linked supplement candidate: ")).length;
     return [
-      ...layout.text(retained.recap, 9),
-      ...layout.text("The JSON workpaper includes the full retained passages.", 9),
+      ...layout.text("Retained policy evidence and coverage for the starting-page scan. The JSON workpaper includes full passages.", 9),
       ...sources.flatMap(source => layout.text(`Retained policy source: ${source}`, 9).map(line => ({ ...line, href: source }))),
       ...(missingSupplements ? layout.text(`${missingSupplements} linked supplement ${missingSupplements === 1 ? "candidate needs" : "candidates need"} review.`, 9) : []),
       ...pdfEvidenceTable("policy-disclosures", ["Disclosure", "Status", "Retained evidence"], retained.rows.map(row => {
         const citation = row.evidenceRefs.find(ref => ref.startsWith("Supporting excerpt (")) ??
           row.evidenceRefs.find(ref => ref.startsWith("Related wording (")) ??
           (row.id === "privacy_notice_availability" ? row.evidenceRefs.slice(0, 3).join("\n") : undefined);
-        const isRights = row.id === "data_subject_rights_disclosure";
-        const limit = isRights || row.id === "historical_notice_detected_services" ||
-          row.id === "international_transfers_disclosure" || row.id === "legal_basis_disclosure_observed" ? 1200 : 600;
-        const activityCitations = row.evidenceRefs.filter(ref =>
-          /^Supporting excerpt \(.+\)\. (?:Purpose|Legal basis(?: and stated legitimate interest)?|Stated legitimate interest|Retention|Consent withdrawal) · https?:\/\//.test(ref)).slice(0, 6);
-        const interestAssessments = row.id === "legal_basis_disclosure_observed"
-          ? row.evidenceRefs.filter(ref => ref.startsWith("Legitimate interest unresolved (")).slice(0, 6) : [];
-        const recipientCitations = row.evidenceRefs.filter(ref =>
-          /^Supporting excerpt \(.+\)\. (?:Named recipient|Recipient category|General recipient disclosure): .+ · https?:\/\//.test(ref)).slice(0, 6);
-        const transferCitations = row.id === "international_transfers_disclosure"
-          ? row.evidenceRefs.filter(ref => ref.startsWith("Supporting excerpt (")).slice(0, 2) : [];
-        const excerpts = [...new Set([citation, ...recipientCitations, ...activityCitations, ...transferCitations])].flatMap(ref =>
-          ref ? [ref.length > limit ? `${ref.slice(0, limit - 1)}…` : ref] : []);
-        const rightsAssessments = isRights
-          ? row.evidenceRefs.filter(ref => /^(?:access|rectification|erasure|restriction|objection|portability): /.test(ref))
-          : [];
-        const formAssessments = row.id === "historical_notice_detected_forms"
-          ? row.evidenceRefs.filter(ref => ref.startsWith("Form observation (")) : [];
-        const beforeExcerpts = [row.summary, ...rightsAssessments, ...interestAssessments].filter(Boolean);
-        const cells = [row.title, row.displayStatus, [...beforeExcerpts, ...excerpts, ...formAssessments].join("\n")];
-        const source = isRights ? excerpts[0]?.match(/^((?:Supporting excerpt|Related wording) \([^\n]+?\)\. (?:Consent withdrawal · )?)(https?:\/\/\S+) · \S+ · UTF-16 offsets \d+[–-]\d+: /) : undefined;
-        const [, prefix, href] = source ?? [];
-        if (!prefix || !href || !sources.includes(href)) return cells;
-        return { cells, link: { column: 2, href, offset: [...beforeExcerpts, prefix].join("\n").length } };
+        return [row.title, row.displayStatus, [row.summary, citation && (citation.length > 600 ? `${citation.slice(0, 597)}…` : citation)].filter(Boolean).join("\n")];
       }), [145, 77, 290]),
     ];
   }
@@ -209,7 +170,6 @@ export function appendixEvidenceLines(report: CanonicalReportExport, layout: Lay
   }
 
   const a = sections.consent;
-  if (dossier?.consentChoices) a.push(...layout.text(dossier.consentChoices.text));
   if (cmp) {
     if (cmp.audit.experience?.summary) a.push(...layout.text(formatRetainedReportTiming(cmp.audit.experience.summary)));
     if(cmp.audit.experience?.availability) a.push(layout.heading("Why detailed CMP checks are unavailable"),...layout.text(describeCmpAuditAvailability(cmp.audit.experience.availability)));
@@ -228,17 +188,9 @@ export function appendixEvidenceLines(report: CanonicalReportExport, layout: Lay
             ["Reject", geometry.reject.bounds.join(", "), `${geometry.reject.fillContrast}; ${geometry.reject.outerEmphasisFraction}`],
           ], [90, 242, 180]), ...layout.text(`Capture skew: ${formatReportSeconds(geometry.captureSkewMs)}.`, 8));
       }
-      for (const [index, table] of cmpCategoryEvidenceTables(row).entries()) {
-        a.push(layout.heading(table.title));
-        if ("context" in table && table.context) a.push(...layout.text(table.context, 9));
-        a.push(...pdfEvidenceTable(`cmp-categories-${row.id}-${index}`, table.columns, table.rows));
-      }
+      if (inventory?.categories?.length) a.push(...chart("Captured category settings", distribution(inventory.categories.map(item => setting(item.checked)))),
+        ...pdfEvidenceTable(`cmp-categories-${row.id}`, ["Category", "Captured setting"], inventory.categories.map(item => [item.name, setting(item.checked)])));
       if (inventory?.privacyChoices?.length) a.push(...pdfEvidenceTable(`cmp-choices-${row.id}`, ["Privacy choice", "Availability", "Captured setting"], inventory.privacyChoices.map(item => [item.label, item.enabled ? "Enabled" : "Inactive", setting(item.checked)]), [256, 128, 128]));
-      if (support.serviceComparison) a.push(
-        ...pdfEvidenceTable(`cmp-service-comparison-${row.id}`, ["Observed service or provider", "Request evidence", "CMP comparison"],
-          support.serviceComparison.rows.map(cmpServiceComparisonCells), [92, 135, 285]),
-        ...cmpServiceComparisonNotes(support.serviceComparison).flatMap(note => layout.text(note, 9)),
-      );
       if (inventory?.services?.length) a.push(...pdfEvidenceTable(`cmp-services-${row.id}`, ["CMP service", "Identification source", "Evidence reference"], inventory.services.map(item => [item.name, cmpServiceSourceLabel[item.source], value(item.sourceRef)]), [192, 160, 160]));
       for (const disclosure of inventory?.serviceDisclosures ?? []) a.push(...layout.text(`Named-service disclosure: ${disclosure.excerpt}`, 9));
       if (inventory?.declarations?.length) a.push(...pdfEvidenceTable(`cmp-declarations-${row.id}`, ["Cookie / pattern and source", "CMP-stated purpose", "CMP-stated duration / observed time remaining"], inventory.declarations.map(item => [`${item.name} · ${cmpDeclarationSourceLabel[item.source]}`,
@@ -441,6 +393,23 @@ export function pdfCrossPageRejectEvidence(report: CanonicalReportExport, layout
       { ...layout.heading(rejectReturnCookieHeading(report.reviewFocus)), keepWithNextHeight: 80 },
       ...pdfEvidenceTable("cross-page-review-cookies", ["Audited page", "Cookie", "Provider", "Purpose"], reviewCookies, [220, 82, 130, 80]),
     ] : []),
+  ];
+}
+
+function pdfIndividualSelection(report: CanonicalReportExport, layout: Layout): PdfLine[] {
+  const selection = report.siteAssessment?.individualSelection;
+  if (!selection) return [];
+  const heading = layout.heading("Individual selection");
+  if (selection.status === "unavailable") return [heading, ...layout.text("Starting page. Individual selection could not be verified.")];
+  const { analyticsRequestCount, unexpectedAdvertisingRequestCount } = selection;
+  return [
+    heading,
+    ...layout.text("Starting page. Verified saved choice. Analytics on, Advertising off."),
+    ...layout.text(`${analyticsRequestCount} successful analytics ${analyticsRequestCount === 1 ? "request" : "requests"} and ${unexpectedAdvertisingRequestCount} unexpected advertising ${unexpectedAdvertisingRequestCount === 1 ? "request" : "requests"} in ${formatReportSeconds(selection.observationMs)}.`),
+    ...pdfEvidenceTable("individual-selection-requests", ["Resource", "Purpose", "HTTP status", "After verification"],
+      selection.requests.map(request => [
+        request.resource, label(request.purpose), String(request.httpStatus), `${request.afterVerificationMs} ms`,
+      ]), [240, 100, 70, 102]),
   ];
 }
 

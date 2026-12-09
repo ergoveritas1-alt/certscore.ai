@@ -1,5 +1,5 @@
 import type { Locator } from "playwright";
-import { cmpVisibleInventorySchema, cookieDisclosureColumn } from "@certscore/contracts";
+import { cmpVisibleDisclosureColumn, cmpVisibleInventorySchema } from "@certscore/contracts";
 
 /** Read only inside the already verified panel. No fetch, SDK calls, scroll,
  * deeper navigation or cookie-purpose inference. Shadow DOM is traversed by
@@ -13,13 +13,13 @@ export function projectVisibleCmpInventoryRead(raw:ReturnType<typeof readVisible
   let unresolvedRecords = raw.unresolvedRecords;
   for (const record of raw.records) {
     const fields = record.fields.flatMap(field => {
-      const column = cookieDisclosureColumn(field.label);
+      const column = cmpVisibleDisclosureColumn(field.label);
       return column ? [{label: field.label, value: column === "cookieName" && field.code !== undefined ? field.code : field.value, column}] : [];
     });
-    if (!fields.some(field => field.column === "cookieName" || field.column === "provider")) continue;
+    if (!fields.some(field => field.column === "cookieName" || field.column === "serviceName" || field.column === "provider")) continue;
     if (fields.some(field => field.column === "cookieName" && !/^[A-Za-z0-9_.$:#*+\-\[\]]{1,160}$/.test(field.value.trim()) ||
-        field.column === "provider" && /[@=?#]/.test(field.value))) { unresolvedRecords++; continue; }
-    if (fields.length > 4 || new Set(fields.map(field => field.column)).size !== fields.length) { unresolvedRecords++; continue; }
+        (field.column === "provider" || field.column === "serviceName") && /[@=?#]/.test(field.value))) { unresolvedRecords++; continue; }
+    if (new Set(fields.map(field => field.column)).size !== fields.length) { unresolvedRecords++; continue; }
     records.push({ref: record.ref, fields});
   }
   return cmpVisibleInventorySchema.parse({version: "cmp_visible_inventory.v1", records, truncated: raw.truncated,

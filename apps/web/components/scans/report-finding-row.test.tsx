@@ -7,6 +7,7 @@ import { SitePriorityReview } from "./site-priority-review";
 import { FindingRow as AlternateFindingRow } from "../scanso2/report-finding-row";
 import { evidenceRowAnchor, findingEvidenceAnchor } from "../../lib/scans/report-evidence-navigation";
 import { REGULATORY_PREVIEW_FINDINGS, ACCESSIBILITY_PREVIEW } from "../../app/dev-fixtures/regulatory-review/preview-data";
+import { withdrawalFindingId } from "../../lib/scans/withdrawal-report";
 
 test("a top issue orders affected pages and items, recommended fixes, then JSON evidence", () => {
   const page = { id: "home", url: "https://example.com/", homepage: true };
@@ -123,13 +124,42 @@ test("technical references require a supported mapping in the selected mode or a
     renderToStaticMarkup(<FindingRow priority reviewFocus={reviewFocus} finding={{ ...finding, focus: "", vendors: [] }} />);
   assert.match(render(transport, "gdpr_eprivacy"), /<button[^>]*>GDPR Art\. 32<\/button>/);
   assert.doesNotMatch(render(transport, "ccpa_cpra"), /Relevant law|GDPR Art\. 32/);
-  assert.doesNotMatch(render(collection, "ccpa_cpra"), /Relevant law/);
-  assert.match(render(collection, "ccpa_cpra"), /Related guidance · California collection review/);
+  const gpcCollection = render({ ...collection, title: "Non-essential activity under GPC" }, "ccpa_cpra");
+  assert.match(gpcCollection, /Relevant law[\s\S]*CCPA §1798\.120[\s\S]*11 CCR §7025/);
+  assert.match(gpcCollection, /people may still be tracked after opting out/);
+  const rejectCollection = render({ ...collection, title: "Non-essential activity after Reject click" }, "ccpa_cpra");
+  assert.doesNotMatch(rejectCollection, /Relevant law|§7025/);
   assert.match(render(ACCESSIBILITY_PREVIEW, "ccpa_cpra"), /Relevant standard[\s\S]*WCAG SC 1\.4\.3[\s\S]*WCAG22\/#contrast-minimum/);
   assert.doesNotMatch(render({ ...ACCESSIBILITY_PREVIEW, evidenceJson: { presentationGroup: "accessibility" } }, "gdpr_eprivacy"), /Relevant standard/);
 });
 
 type SiteFinding = (typeof REGULATORY_PREVIEW_FINDINGS)[number];
+
+test("the withdrawal finding links to Article 7(3) in GDPR review", () => {
+  const finding = { ...REGULATORY_PREVIEW_FINDINGS[0]!, id: withdrawalFindingId, title: "Consent withdrawal was reversed", focus: "", vendors: [] };
+  const eu = renderToStaticMarkup(<FindingRow priority reviewFocus="gdpr_eprivacy" finding={finding} />);
+  const ca = renderToStaticMarkup(<FindingRow priority reviewFocus="ccpa_cpra" finding={finding} />);
+  assert.match(eu, /Relevant law[\s\S]*GDPR Art\. 7\(3\)[\s\S]*eur-lex\.europa\.eu\/eli\/reg\/2016\/679\/oj\/eng#art_7/);
+  assert.doesNotMatch(ca, /Relevant law|GDPR Art\. 7\(3\)/);
+});
+
+test("California priority findings show reviewed provisions and explain the scope of a Reject mismatch", () => {
+  const render = (id: string, reviewFocus: "ccpa_cpra" | "gdpr_eprivacy" = "ccpa_cpra") =>
+    renderToStaticMarkup(<FindingRow priority reviewFocus={reviewFocus} finding={{
+      ...REGULATORY_PREVIEW_FINDINGS[0]!, id, focus: "", vendors: [],
+    }} />);
+  const mismatchId = "california_cross_page_reject_return_mismatch";
+  const mismatch = render(mismatchId);
+  assert.match(mismatch, /Relevant law[\s\S]*CCPA §1798\.120[\s\S]*11 CCR §7026/);
+  assert.match(mismatch, /Confirm that the tested Reject control communicates a California sale or sharing opt-out/);
+  assert.doesNotMatch(render(mismatchId, "gdpr_eprivacy"), /CCPA §1798\.120|11 CCR §7026/);
+
+  const policyDate = render("california_policy_revision_date_review");
+  assert.match(policyDate, /CCPA §1798\.130\(a\)\(5\)[\s\S]*11 CCR §7011\(e\)\(4\)/);
+  assert.match(policyDate, /20260101_ccpa_statute\.pdf#page=14/);
+  assert.match(policyDate, /ccpa_statute_eff_20260101\.pdf#page=24/);
+  assert.match(render("california_personal_data_transport_security"), /California Civil Code §1798\.100\(e\)/);
+});
 
 test("California collection evidence links identify the visits behind the finding", () => {
   const id = "california_collection_review";

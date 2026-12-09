@@ -44,11 +44,6 @@ const slowControls = [
     "button.iubenda-cs-accept-btn", "ACCETTA E CONTINUA", 10_000),
 ];
 
-// The retained ActiveCampaign worker bound the exact control, then exhausted
-// its 500 ms click window. Use more of the existing proof window for this input.
-const activeCampaignAccept = verifiedControl("accept", ["https://activecampaign.com/"],
-  "https://www.activecampaign.com/", "#onetrust-accept-btn-handler", "Accept All", 1_500);
-
 type RetainedBinding = {
   requestedTargetSha256?: string;
   documentSha256?: string;
@@ -64,16 +59,7 @@ function matchesVerifiedControl(control: typeof slowControls[number], action: Ac
     control.label === binding.labelSha256 && control.requestedTargets.includes(binding.requestedTargetSha256));
 }
 
-/** A longer release requires a fresh qualification tied to the exact retained
- * document, selector and label. All live recheck and action constraints apply. */
+/** Historical proof readers verify the original site-scoped expiry bound. */
 export function scopedConsentActionWindowMs(action: Action, selector: unknown, binding?: RetainedBinding): number | undefined {
   return slowControls.find(control => matchesVerifiedControl(control, action, selector, binding))?.windowMs;
-}
-
-export function isScopedSitsBorlabsControl(action: Action, selector: unknown, binding?: RetainedBinding): boolean {
-  return sitsBorlabsControls.some(control => matchesVerifiedControl(control, action, selector, binding));
-}
-
-export function scopedAcceptClickWindowMs(selector: unknown, binding?: RetainedBinding): number | undefined {
-  return matchesVerifiedControl(activeCampaignAccept, "accept", selector, binding) ? activeCampaignAccept.windowMs : undefined;
 }

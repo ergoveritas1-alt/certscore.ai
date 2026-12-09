@@ -1,5 +1,5 @@
 import type { KlaroLocalSave } from "./klaro-local-reject-state.js";
-import { captureKlaroConfiguration, decodeKlaroServiceDecision, type KlaroBaseline } from "./klaro-consent-state.js";
+import { captureKlaroConfiguration, captureRenderedKlaroStorage, decodeKlaroServiceDecision, findKlaroConsentCookie, renderedKlaroStorageDecision, type KlaroBaseline } from "./klaro-consent-state.js";
 import {receiptCaptureToken,retainReceiptWrites,retainReceiptCookies} from './consent-receipt-capture.js';
 import { verifyLegacyCookieYesReceipt, legacyCookieYesIdentity, type CookieYesLegacyBaseline } from "./cookieyes-legacy-consent-state.js";
 import { cookieYesLegacyConfigurationSchema } from "@certscore/contracts";
@@ -302,7 +302,21 @@ export async function verifiedCanonicalStateWrite(input: {
       }
     }
   }
-  const klaro = input.klaroBaseline;
+  const baseline = input.klaroBaseline;
+  if (baseline && "storageKey" in baseline && input.scope.url() === baseline.documentUrl) {
+    const write = writes.filter(row => row.storageType === "local_storage" && row.name === baseline.storageKey &&
+      row.documentUrl === baseline.documentUrl).at(-1);
+    if (write?.value && write.value !== baseline.priorValue) {
+      const current = await captureRenderedKlaroStorage(input.scope).catch(() => undefined);
+      if (current?.documentUrl === baseline.documentUrl && current.configuration.timeOrigin === baseline.timeOrigin &&
+          current.configuration.storageKey === baseline.storageKey && current.value === write.value &&
+          JSON.stringify(current.configuration.services) === JSON.stringify(baseline.services)) {
+        const decision = renderedKlaroStorageDecision(current);
+        if (decision) states.push({ key: "klaro", stateHash: sha256(write.value), decision, observedAtEpochMs: write.observedAtEpochMs });
+      }
+    }
+  }
+  const klaro = baseline && !("storageKey" in baseline) ? baseline : undefined;
   const local = klaro?.localStorage;
   const save = "klaroLocalSave" in snapshot ? snapshot.klaroLocalSave : undefined;
   const priorLocalDecision = local && klaro.priorValue !== undefined
@@ -324,8 +338,7 @@ export async function verifiedCanonicalStateWrite(input: {
     cookieRead = input.context.cookies(klaro.documentUrl);
     const [current, cookies] = await Promise.all([captureKlaroConfiguration(input.scope, true).catch(() => undefined), cookieRead]);
     retainReceiptCookies(receiptCaptureToken(input.scope), cookies, klaroCookieName);
-    const matching = cookies.filter(cookie => cookie.name === klaroCookieName);
-    const cookie = matching[0];
+    const cookie = findKlaroConsentCookie(cookies, klaro.documentUrl, klaro);
     const cookiePath = klaro.cookiePath ?? "/";
     const scopedWrite = klaro.cookieName || klaro.cookiePath;
     const originHost = new URL(klaro.documentUrl).hostname;
@@ -340,9 +353,7 @@ export async function verifiedCanonicalStateWrite(input: {
     );
     if (current?.timeOrigin === klaro.timeOrigin && current.cookieName === klaro.cookieName &&
         current.cookiePath === klaro.cookiePath && JSON.stringify(current.services) === JSON.stringify(klaro.services) &&
-        input.scope.url() === klaro.documentUrl && matching.length === 1 && cookie && matchingScopedWrite &&
-        cookie.domain === originHost && cookie.path === cookiePath &&
-        !cookie.httpOnly && !cookie.partitionKey && cookie.value === klaroWrite.value) {
+        input.scope.url() === klaro.documentUrl && cookie && matchingScopedWrite && cookie.value === klaroWrite.value) {
       const decision = decodeKlaroServiceDecision(cookie.value, klaro);
       if (decision) states.push({ key: "klaro", stateHash: sha256(cookie.value), decision,
         observedAtEpochMs: klaroWrite.observedAtEpochMs });

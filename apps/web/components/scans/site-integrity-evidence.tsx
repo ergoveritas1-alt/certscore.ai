@@ -63,10 +63,10 @@ export function SiteIntegrityEvidence({ finding, sampleNotice }: { finding?: Sit
   return <section id="site-integrity-evidence" aria-label="Site integrity" className="border-b border-r border-zinc-200 bg-white">
     <details className="group/site-integrity">
       <EvidenceSectionHeader title="Site integrity"
-        recap={`${totals.count === null ? "Hidden" : `${totals.lowerBound ? "≥" : ""}${totals.count} hidden`} links · ${findings.length} ${findings.length === 1 ? "page" : "pages"}`}
+        recap={`${totals.count === null ? "Hidden" : `${totals.count} hidden`} links · ${findings.length} ${findings.length === 1 ? "page" : "pages"}`}
         badge={findings.length ? <EvidenceHeaderStatus rows={[{status: "Partial concern", priority: high ? "high" : undefined}]} /> : null} />
     <div className="grid grid-cols-3 divide-x divide-zinc-200 border-y border-zinc-200 bg-zinc-50/60">
-      {[{ label: "Link occurrences", value: totals.count === null ? "—" : `${totals.lowerBound ? "≥" : ""}${totals.count}` }, { label: "Affected pages", value: findings.length }, { label: "Destination domains", value: destinations.length }].map(metric => <div key={metric.label} className="px-4 py-3 sm:px-5"><p className="text-xl font-semibold tabular-nums text-zinc-950">{metric.value}</p><p className="mt-0.5 text-xs text-zinc-500">{metric.label}</p></div>)}
+      {[{ label: "Link occurrences", value: totals.count ?? "—" }, { label: "Affected pages", value: findings.length }, { label: "Destination domains", value: destinations.length }].map(metric => <div key={metric.label} className="px-4 py-3 sm:px-5"><p className="text-xl font-semibold tabular-nums text-zinc-950">{metric.value}</p><p className="mt-0.5 text-xs text-zinc-500">{metric.label}</p></div>)}
     </div>
     <div className="px-4 py-4 sm:px-5">
       {sampleNotice ? <p className="mb-3 rounded-md bg-zinc-50 p-3 text-xs text-zinc-600">Sample data · {sampleNotice}</p> : null}

@@ -15,12 +15,7 @@ export const RESOLVED_SCAN_TARGET_AUTHORIZATION_ID =
 const LUCID_OSANO_LOGIN_TARGET = "https://lucid.app/users/login";
 const LUCID_OSANO_LOGIN_DOCUMENT = `${LUCID_OSANO_LOGIN_TARGET}#/login`;
 
-/** The retained Lucid login evidence binds this one fragment to its committed
- * server route. Other fragments still fail exact target authorization. */
-export function reviewedWorkerDiscoveredTarget(url: string): string {
-  return url === LUCID_OSANO_LOGIN_DOCUMENT ? LUCID_OSANO_LOGIN_TARGET : url;
-}
-
+/** Validates exact frame binding in retained worker click receipts. */
 export function workerDiscoveredFrameMatchesTarget(proof: {
   authorizedTargetSha256?: string;
   frameIdentitySha256?: string;
@@ -32,7 +27,7 @@ export function workerDiscoveredFrameMatchesTarget(proof: {
       frameIdentitySha256 === hashExactTarget(LUCID_OSANO_LOGIN_DOCUMENT)));
 }
 
-/** Verify the reviewed OneTrust routes allowed to use independent necessary-only dispatch. */
+/** Checks site-scoped proof carried by historical necessary-only click receipts. */
 export function isReviewedWorkerNecessaryOnlyRejectProof(requestedUrl: string, proof: ConsentActionControlProof): boolean {
   if (proof.actionSemantics === "canonical_necessary_only_recipe" && isReviewedCookieRejectProof(requestedUrl, proof)) return true;
   if (proof.action !== "reject" || proof.actionSemantics !== "canonical_necessary_only_recipe" ||

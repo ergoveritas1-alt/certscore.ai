@@ -28,6 +28,7 @@ export function FullSiteSelectedPage({ page, url, focus }: {
     adTechDetails: projectAdTechRequestDetails(page.evidenceReport, focus) }) : null;
   const identity = {scanId:page.assessment?.scanId ?? page.timeline.pageId, documentUrl:page.url, sourceHash:page.assessment?.sourceHash};
   const rejectJourneys = page.fullSiteCrossPageReject ? { results: [page.fullSiteCrossPageReject], missing: 0,
+    servicesByScan: { [page.fullSiteCrossPageReject.scanId]: page.crossPageRejectServices ?? [] },
     inventory: page.crossPageRejectInventory, reviewCookies: page.crossPageReviewCookies } : undefined;
   return <DiscoveredPageEvidenceScope><ReportInventoryNavigation><main className="mx-auto max-w-[1500px] px-4 py-4 text-zinc-900 sm:px-6">
     <div className="flex flex-wrap items-center gap-2">

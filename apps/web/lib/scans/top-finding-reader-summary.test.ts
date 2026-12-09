@@ -2,6 +2,20 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { topFindingReaderSummary } from "./top-finding-reader-summary";
 
+test("pre-consent cookie findings name classified items and distinguish sightings from writes", () => {
+  const copy = topFindingReaderSummary({
+    id: "regulatory_gap__gdpr_eprivacy__pre_consent_cookies_storage",
+    title: "Non-essential storage timing review",
+    summary: "Non-essential storage appeared before consent.",
+    evidenceJson: { criticalEvidence: [{ rowId: "pre_consent_cookies_storage", retainedEvidence: {
+      preConsentStorageAssessmentStatus: "snapshot_presence_only",
+      eligiblePreconsentCookieStorageRows: [{ name: "_clck", storageType: "cookie", firstObservedMs: 1722 }],
+    } }] },
+  });
+  assert.match(copy, /before consent, including _clck \(1\.722 s\)/);
+  assert.match(copy, /the write times are unknown/);
+});
+
 test("specific post-Reject activity stays specific and unchanged", () => {
   const summary = "9 non-essential HubSpot and LinkedIn requests were observed 0.16–1.23 s after confirmed Reject.";
   assert.equal(topFindingReaderSummary({ id: "regulatory_gap__gdpr_eprivacy__post_reject_tracking_reduction", title: "HubSpot and LinkedIn activity after Reject", summary }), summary);

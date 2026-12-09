@@ -1,10 +1,10 @@
 import React from "react";
-import type { HistoricalPrivacyNoticeReportEvidence } from "../../server/scans/privacy-notice-report-evidence";
+import type { HistoricalPrivacyNoticeReportEvidence } from "../../server/scans/local-historical-privacy-notice";
 import { HISTORICAL_POLICY_SOURCE_ANCHOR } from "../../lib/scans/report-evidence-navigation";
 import { EvidenceJumpLink } from "./evidence-jump-link";
 import { EvidenceToolDisclosure } from "./report-finding-row";
 
-import { CHECK_LABELS, TOPICS, historicalNoticeRecipientLabel, historicalPrivacyNoticePassageMap, verifiedDocument, type CheckId, type TopicId } from "../../lib/scans/historical-privacy-notice-rows";
+import { CHECK_LABELS, TOPICS, historicalPrivacyNoticePassageMap, verifiedDocument, type CheckId, type TopicId } from "../../lib/scans/historical-privacy-notice-rows";
 
 function formCoverageLabel(status: string) {
   return status === "not_observed" ? "no forms observed" : status === "observed" ? "forms observed" : status.replaceAll("_", " ");
@@ -28,7 +28,6 @@ function NoticeSources({ evidence }: { evidence: HistoricalPrivacyNoticeReportEv
       </li>)}
     </ul>
     {evidence.coverageIssues.includes("policy_lane_coverage_unverified") ? <p>Policy capture coverage could not be verified.</p> : null}
-    {evidence.coverageIssues.includes("notice_report_excerpt_limit") ? <p>Some excerpts exceeded the report evidence limit.</p> : null}
     {evidence.unresolvedSupplementCandidates.length ? <details>
       <summary className="cursor-pointer font-medium text-zinc-900">{evidence.unresolvedSupplementCandidates.length} linked supplement candidates need review</summary>
       <ul className="mt-2 space-y-1 break-all">
@@ -41,7 +40,7 @@ function NoticeSources({ evidence }: { evidence: HistoricalPrivacyNoticeReportEv
 export function HistoricalPrivacyNoticeRowDetails({ topic, evidence }: { topic: TopicId; evidence: HistoricalPrivacyNoticeReportEvidence }) {
   if (topic === "source") return <NoticeSources evidence={evidence} />;
   const checks: readonly CheckId[] = TOPICS[topic].checks;
-  const rows = checks.flatMap(check => evidence.results[check] ?? []);
+  const rows = checks.flatMap(check => evidence.results[check]);
   const unavailable = rows.some(answer => answer.status === "artifact_unavailable");
   const hasPassages = rows.some(answer => answer.passages.some(passage => verifiedDocument(evidence, passage.documentId)));
   const refs = [...new Set(rows.flatMap(answer => answer.evidenceRefs ?? []))];
@@ -54,7 +53,7 @@ export function HistoricalPrivacyNoticeRowDetails({ topic, evidence }: { topic: 
     {topic === "recipients" ? <p>{evidence.recipientComparisonScope}</p> : null}
     {dpoAddresses.length ? <p>DPO contact in the notice <span className="font-medium">{dpoAddresses.join(", ")}</span></p> : null}
     {checks.map(check => {
-      const answers = evidence.results[check] ?? [];
+      const answers = evidence.results[check];
       const supported = answers.filter(answer => answer.status === "passage_supported").map(answer => answer.subject);
       const notes = new Map<string, string[]>();
       for (const answer of answers) {
@@ -87,22 +86,18 @@ export function historicalPrivacyNoticePassages(topic: TopicId, evidence: Histor
   return <>
     {documents.map(id => {
       const document = verifiedDocument(evidence, id)!;
-      const sourceUrl = document.finalUrl ?? document.sourceUrl;
       return <section key={id} className="space-y-3" aria-label="Verified notice source">
-        <p className="break-all text-sm font-medium text-zinc-900">{(topic === "transfers" || topic === "recipients" || topic === "legalBasis" || topic === "rights") && /^https?:\/\//i.test(sourceUrl)
-          ? <a className="text-sky-700 underline" href={sourceUrl} target="_blank" rel="noopener noreferrer">{sourceUrl}</a>
-          : sourceUrl}</p>
+        <p className="break-all text-sm font-medium text-zinc-900">{document.finalUrl ?? document.sourceUrl}</p>
         <p className="break-all text-xs text-zinc-600">
           {document.retrievedAt ? <>Captured <time dateTime={document.retrievedAt}>{document.retrievedAt}</time> · </> : null}
           {document.artifact?.id ?? id}
         </p>
         {[...passages.entries()].filter(([, entry]) => entry.passage.documentId === id)
           .sort(([, left], [, right]) => Number(Boolean(right.supported.size)) - Number(Boolean(left.supported.size)) || left.passage.start - right.passage.start)
-          .map(([key, { passage, supported, related, statedInterest }]) => <figure key={key} className="space-y-2 border-t border-zinc-200 py-3">
+          .map(([key, { passage, supported, related }]) => <figure key={key} className="space-y-2 border-t border-zinc-200 py-3">
             <figcaption className="break-words text-xs text-zinc-600">
               {passage.section ? <p className="font-semibold text-zinc-900">{passage.section}</p> : null}
-              {supported.size ? <p>{statedInterest ? "Legal basis and stated legitimate interest for " : "Supports "}{[...supported].join(", ")}</p> : null}
-              {supported.size && passage.recipient ? <p>{historicalNoticeRecipientLabel(passage)}</p> : null}
+              {supported.size ? <p>Supports {[...supported].join(", ")}</p> : null}
               {related.size ? <p>Related wording for {[...related].join(", ")}</p> : null}
               <p>UTF-16 offsets {passage.start}–{passage.end} (end exclusive)</p>
             </figcaption>

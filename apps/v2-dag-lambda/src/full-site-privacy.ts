@@ -10,9 +10,10 @@ import { z } from "zod";
 import {
   buildPostActionObservationDispatchConfigs, CROSS_PAGE_REJECT_PILOT_BUDGET_MS, CROSS_PAGE_REJECT_PILOT_VERSION, crossPageRejectEvidenceForScan,
   ERGOVERITAS_CROSS_PAGE_REJECT_ROOT, ERGOVERITAS_HOMEPAGE_REJECT_PAGE, ERGOVERITAS_KLARO_CANARY_ROOT, KLARO_LOOPBACK_CANARY_PATH, KLARO_LOOPBACK_CONSENT_COOKIE, ergoVeritasCrossPageRejectRootFor, isErgoVeritasCrossPageRejectPair,
-  ergoVeritasProductionLaterReturns, isErgoVeritasProductionScanId, localKlaroRejectReturnSchema, ergoVeritasProductionRejectTarget, ergoVeritasKlaroRejectTarget, isErgoVeritasKlaroCanaryPage, isKlaroLoopbackCanaryPage, klaroLoopbackRejectTarget,
+  ergoVeritasKlaroAuditRejectTarget, ergoVeritasProductionLaterReturns, isErgoVeritasProductionScanId, localKlaroRejectReturnSchema, ergoVeritasProductionRejectTarget, ergoVeritasKlaroRejectTarget, isErgoVeritasKlaroCanaryPage, isKlaroLoopbackCanaryPage, klaroLoopbackRejectTarget,
   ERGOVERITAS_NESTED_REJECT_ORIGIN, isErgoVeritasKlaroChoiceCanaryPage,
-  isLocalKlaroRejectReturnPage, type CanonicalEvidenceBundle, type FullSiteCrossPageReject, type LocalKlaroRejectReturn, type LocalRejectReturn,
+  SAME_ORIGIN_CROSS_PAGE_REJECT_POLICY, isExactHttpsCrossPageRejectPair,
+  isLocalKlaroRejectReturnPage, localDirtyCookieServiceIds, type CanonicalEvidenceBundle, type FullSiteCrossPageReject, type LocalKlaroRejectReturn, type LocalRejectReturn,
 } from "@certscore/contracts";
 import {
   assertPublicNetworkUrl, buildCanonicalPostAcceptActionRecipes, buildCanonicalPostRefusalActionRecipes,
@@ -22,11 +23,12 @@ import {
 } from "@certscore/scan-core";
 import { crawlDisplayUrl, crawlExclusion, getCrawlerProductToken, getCrawlerUserAgent, parseCrawlRobots, robotsAllows, type RobotsPolicy } from "@website-signal-risk-scanner/shared";
 import { buildLocalV2DagLambdaLaneRun } from "./handler";
-import { isLocalKlaroFixtureHomepage, isLocalErgoVeritasHomepage, isLocalErgoVeritasHomepageReject, isScopedLocalOneTrustRejectReturn, isScopedLiveKlaroChoiceVisit, isScopedProductionKlaroReturn, type ProductionKlaroReturnScope } from "@certscore/scan-core/public-network-guard";
+import { isLocalKlaroFixtureHomepage, isLocalErgoVeritasHomepage, isLocalErgoVeritasHomepageReject, isScopedLocalOneTrustRejectReturn, isScopedLiveKlaroChoiceVisit, isScopedProductionKlaroReturn, localLiveKlaroAuditRejectEnabled, type ProductionKlaroReturnScope } from "@certscore/scan-core/public-network-guard";
 import { localOneTrustRejectCookie, runLocalOneTrustRejectReturn } from "@certscore/scan-core/local-onetrust-reject-return";
 import { runLocalKlaroIndividualSelection } from "@certscore/scan-core/local-klaro-individual-selection";
 import { claimLocalIndividualSelection, claimLocalLaterReturn, isSelectedLocalLaterReturn } from "./local-full-site-later-return";
 import { claimProductionLaterReturn, loadProductionErgoVeritasGrant } from "./ergoveritas-production-journeys";
+import { localCrossPageRejectTarget, withCrawlRejectRoute } from "@certscore/scan-core/public-network-guard";
 import { createOpenAiScreenshotSafetyClassifier } from "./screenshot-safety";
 
 export const FULL_SITE_PRIVACY_LANE = "certscore.full-site-privacy-lane.v1";
@@ -72,6 +74,16 @@ const localKlaroAcceptRecipe = {
     expectedValue: encodeURIComponent(JSON.stringify({ "fixture-analytics": true })),
   }] },
 } satisfies PostAcceptActionRecipe;
+const localKlaroDirtyCookieControlsAcceptRecipe = {
+  ...localKlaroAcceptRecipe,
+  recipeId: "local-klaro-dirty-cookie-controls-accept-v1",
+  confirmation: { kind: "cmp_cookie_values_equal", cookies: [{
+    name: KLARO_LOOPBACK_CONSENT_COOKIE, path: "/",
+    expectedValue: encodeURIComponent(JSON.stringify(Object.fromEntries(
+      ["fixture-analytics", ...localDirtyCookieServiceIds].map(id => [id, true]),
+    ))),
+  }] },
+} satisfies PostAcceptActionRecipe;
 const localOneTrustRejectRecipe = {
   artifactVersion: "certscore.post_refusal_action_recipe.v1",
   recipeId: "local-onetrust-return-reject-v1",
@@ -85,15 +97,14 @@ const localOneTrustRejectRecipe = {
 } satisfies PostRefusalObserverInput["recipe"];
 const maxBytes = 32 * 1024 * 1024;
 const digest = (value: Buffer) => createHash("sha256").update(value).digest("hex");
-const canaryOrigin = new URL(ERGOVERITAS_CROSS_PAGE_REJECT_ROOT).origin;
 
-export function fullSiteCrossPageRejectEnabled(scanId: string, url: string) {
-  if (!z.string().uuid().safeParse(scanId).success || process.env.CERTSCORE_FULL_SITE_CROSS_PAGE_REJECT_SCAN_ID !== scanId ||
+export function fullSiteCrossPageRejectEnabled(scanId: string, url: string, execution: "aws" | "local" = "aws") {
+  if (execution !== "local" || !z.string().uuid().safeParse(scanId).success || process.env.CERTSCORE_FULL_SITE_CROSS_PAGE_REJECT_SCAN_ID !== scanId ||
       !URL.canParse(url)) return false;
   const origin = new URL(url).origin;
+  if (ergoVeritasKlaroAuditRejectTarget(url)) return localLiveKlaroAuditRejectEnabled();
   return isLocalKlaroFixtureHomepage(url) || isLocalErgoVeritasHomepage(url) || origin === localKlaroFixtureOrigin() && isKlaroLoopbackCanaryPage(url) ||
-    localLiveKlaroEnabled() && isErgoVeritasKlaroCanaryPage(url) ||
-    origin === canaryOrigin && process.env.CERTSCORE_ERGOVERITAS_CROSS_PAGE_REJECT_CANARY === "1";
+    localLiveKlaroEnabled() && isErgoVeritasKlaroCanaryPage(url);
 }
 
 function artifactParentPrefix(job: Job) {
@@ -197,13 +208,17 @@ export async function collectSitePrivacyLane(input: unknown, withdrawal?: {
       recipeSetId: config.resolver.recipeSetId, runtimeGraph: { scanId: job.attemptId, mode: "project" as const }
     };
     if (job.lane === "accept") {
-      const recipes = withdrawal ? [localKlaroAcceptRecipe] : buildCanonicalPostAcceptActionRecipes();
+      const dirtyCookieControls = loopback && job.parentScanId === process.env.CERTSCORE_LOCAL_KLARO_DIRTY_COOKIE_CONTROLS_SCAN_ID &&
+        job.finalUrl === new URL(KLARO_LOOPBACK_CANARY_PATH + "dirty.html", job.finalUrl).href;
+      const recipes = withdrawal ? [dirtyCookieControls ? localKlaroDirtyCookieControlsAcceptRecipe : localKlaroAcceptRecipe]
+        : buildCanonicalPostAcceptActionRecipes();
       let withdrawalReceipt: Parameters<WithdrawalReceiver>[0] | undefined;
       let savedState: Parameters<NonNullable<PostAcceptObserverInput["onLocalKlaroWithdrawalState"]>>[0] | undefined;
       const packet = await runPostAcceptObserver({
         ...common, recipe: recipes[0]!, recipeCandidates: recipes,
         allowCanonicalAcceptDiscovery: !withdrawal, formSnapshotReviewer: createOpenAiScreenshotSafetyClassifier(),
         observeWithdrawal: !withdrawal,
+        localSyntheticCollectorScanId: job.parentScanId,
         withdrawalDeadlineAtMs: job.deadline,
         ...(withdrawal ? {
           onLocalKlaroWithdrawal: withdrawal.receive ? receipt => {
@@ -374,27 +389,30 @@ export async function runFullSiteCrossPageRejectLane(
   const productionRejectUrl = execution === "aws" ? ergoVeritasProductionRejectTarget(input.url) : undefined;
   const productionGrant = productionRejectUrl
     ? await loadProductionErgoVeritasGrant(input.parentScanId, input.region, signal) : undefined;
-  if (!productionGrant && !fullSiteCrossPageRejectEnabled(input.parentScanId, input.url)) return;
   const { parentScanId, pageId, attemptId, url, finalUrl, region, configurationHash, profile, waitMode, deadline } = input;
+  const scopedTarget = execution === "local" && finalUrl ? localCrossPageRejectTarget(parentScanId, finalUrl) : undefined;
+  if (!productionGrant && !scopedTarget && !fullSiteCrossPageRejectEnabled(parentScanId, url, execution)) return;
   const binding = { scanId: attemptId, auditedUrl: crawlDisplayUrl(finalUrl ?? url) };
   const unavailable = (reason: Extract<FullSiteCrossPageReject["result"], { status: "unavailable" }>["reason"]): FullSiteCrossPageReject =>
     ({ ...binding, result: { status: "unavailable", reason } });
   const fixtureOrigin = execution === "local" ? localKlaroFixtureOrigin() : undefined;
   const publicRoot = ergoVeritasCrossPageRejectRootFor(url);
   const localRejectUrl = execution === "local"
-    ? localLiveKlaroEnabled() ? (isLocalErgoVeritasHomepageReject(url, ERGOVERITAS_HOMEPAGE_REJECT_PAGE, parentScanId)
-      ? ERGOVERITAS_HOMEPAGE_REJECT_PAGE : ergoVeritasKlaroRejectTarget(url))
-      : fixtureOrigin && new URL(url).origin === fixtureOrigin ? klaroLoopbackRejectTarget(url) : undefined
+    ? (localLiveKlaroAuditRejectEnabled() ? ergoVeritasKlaroAuditRejectTarget(url) : undefined) ??
+      (localLiveKlaroEnabled() ? (isLocalErgoVeritasHomepageReject(url, ERGOVERITAS_HOMEPAGE_REJECT_PAGE, parentScanId)
+        ? ERGOVERITAS_HOMEPAGE_REJECT_PAGE : ergoVeritasKlaroRejectTarget(url))
+        : fixtureOrigin && new URL(url).origin === fixtureOrigin ? klaroLoopbackRejectTarget(url) : undefined)
     : undefined;
-  const rejectUrl = (productionGrant && productionRejectUrl) ?? localRejectUrl ?? (publicRoot && publicRoot + "reject.html");
+  const rejectUrl = (productionGrant && productionRejectUrl) ?? scopedTarget ?? localRejectUrl ?? (publicRoot && publicRoot + "reject.html");
   if (!rejectUrl) return unavailable("no_approved_route");
-  if (!input.baselineVerified || finalUrl !== url) return unavailable("baseline_unverified");
+  if (!input.baselineVerified || !finalUrl || (scopedTarget
+    ? new URL(url).origin !== new URL(finalUrl).origin : finalUrl !== url)) return unavailable("baseline_unverified");
   const remaining = deadline - Date.now();
   if (signal.aborted || remaining < CROSS_PAGE_REJECT_PILOT_BUDGET_MS) return unavailable("deadline");
   const laneSignal = AbortSignal.any([signal, AbortSignal.timeout(remaining)]);
   let admitted: boolean;
   try {
-    admitted = await admitsPair(url, rejectUrl, laneSignal);
+    admitted = await admitsPair(finalUrl, rejectUrl, laneSignal);
   } catch {
     return unavailable(laneSignal.aborted ? "deadline" : "crawl_policy");
   }
@@ -422,7 +440,10 @@ export async function runFullSiteCrossPageRejectLane(
       const captureNestedIframe = !!captureCrossOriginIframe && parentScanId === process.env.CERTSCORE_LOCAL_NESTED_IFRAME_SCAN_ID;
       const captureLiveNestedIframe = localLiveKlaroEnabled() && isErgoVeritasKlaroChoiceCanaryPage(finalUrl) &&
         parentScanId === process.env.CERTSCORE_LOCAL_ERGOVERITAS_NESTED_SCAN_ID;
-      packet = await runCrossPageRejectPilot({ contractVersion: CROSS_PAGE_REJECT_PILOT_VERSION,
+      packet = scopedTarget ? await runCrossPageRejectPilot({
+        contractVersion: CROSS_PAGE_REJECT_PILOT_VERSION, routePolicy: SAME_ORIGIN_CROSS_PAGE_REJECT_POLICY,
+        scanId: job.attemptId, localScopeScanId: parentScanId, auditedUrl: job.finalUrl, rejectUrl: job.rejectUrl,
+      }, laneSignal) : await runCrossPageRejectPilot({ contractVersion: CROSS_PAGE_REJECT_PILOT_VERSION,
         scanId: job.attemptId, auditedUrl: job.finalUrl, rejectUrl: job.rejectUrl,
         ...(captureLiveNestedIframe ? { fixtureResourceOrigin: ERGOVERITAS_NESTED_REJECT_ORIGIN,
           captureCrossOriginAnalytics: true, captureNestedIframeAnalytics: true,
@@ -445,14 +466,25 @@ export async function runFullSiteCrossPageRejectLane(
   }
 }
 
+function runWithDiscoveredRejectRoute<T>(scanId: string, finalUrl: string | null, inventory: {
+  links: string[]; consentChoiceLink?: string;
+} | undefined, eligible: boolean, run: () => Promise<T>) {
+  const target = inventory?.consentChoiceLink;
+  if (eligible && finalUrl && target && inventory.links.includes(target) && isExactHttpsCrossPageRejectPair(finalUrl, target) &&
+      !crawlExclusion(target, [new URL(finalUrl).hostname])) {
+    return withCrawlRejectRoute(scanId, finalUrl, target, run);
+  }
+  return run();
+}
+
 export async function runHomepageCrossPageRejectLane(
-  input: Omit<CrossPageAdmission, "pageId" | "attemptId" | "configurationHash" | "waitMode"> & { configurationHash: string | undefined },
+  input: Omit<CrossPageAdmission, "pageId" | "attemptId" | "configurationHash" | "waitMode"> & { configurationHash: string | undefined; inventory?: { links: string[]; consentChoiceLink?: string } },
   signal: AbortSignal,
   execution: "aws" | "local" = "aws",
 ) {
   const waitMode = (["fast", "full"] as const).find(mode =>
     inventoryHash(inventoryConfiguration(input.region, input.profile, mode)) === input.configurationHash);
-  return runFullSiteCrossPageRejectLane({ ...input, pageId: input.parentScanId, attemptId: input.parentScanId,
+  const run = () => runFullSiteCrossPageRejectLane({ ...input, pageId: input.parentScanId, attemptId: input.parentScanId,
     baselineVerified: input.baselineVerified && waitMode !== undefined,
     configurationHash: input.configurationHash ?? "", waitMode: waitMode ?? "fast" }, async (auditedUrl, rejectUrl, laneSignal) => {
     if (!publicNetworkGuardEnabled()) return false;
@@ -488,6 +520,14 @@ export async function runHomepageCrossPageRejectLane(
     const policy = parseCrawlRobots(Buffer.concat(chunks).toString("utf8"), getCrawlerProductToken());
     return !policy.crawlDelaySeconds && robotsAllows(auditedUrl, policy) && robotsAllows(rejectUrl, policy);
   }, signal, execution);
+  return runWithDiscoveredRejectRoute(input.parentScanId, input.finalUrl, input.inventory,
+    execution === "local" && input.baselineVerified && !!waitMode, run);
+}
+
+export async function runHomepageIndividualSelection(scanId: string, url: string, signal: AbortSignal) {
+  if (!isLocalKlaroFixtureHomepage(url) || scanId !== process.env.CERTSCORE_LOCAL_INDIVIDUAL_SELECTION_SCAN_ID ||
+      signal.aborted || !await claimLocalIndividualSelection(scanId)) return;
+  return runLocalKlaroIndividualSelection(url, signal);
 }
 
 export async function runHomepageIndividualSelection(scanId: string, url: string, signal: AbortSignal) {
@@ -569,12 +609,11 @@ export async function runPageWithPrivacy(grant: Grant, outDir: string, signal: A
     grant.url === ergoVeritasProductionLaterReturns.withdrawal)
     ? await loadProductionErgoVeritasGrant(grant.scanId, grant.region, signal)
     : undefined;
-  const crossPageReject = (fullSiteCrossPageRejectEnabled(grant.scanId, grant.url) ||
-    (!local && ergoVeritasProductionRejectTarget(grant.url)))
-    ? runFullSiteCrossPageRejectLane({ ...grant.configuration, ...binding, url: grant.url, region: grant.region,
+  const runReturn = () => runFullSiteCrossPageRejectLane({ ...grant.configuration, ...binding, url: grant.url, region: grant.region,
       bucket: grant.bucket, baselineVerified, deadline },
-      (auditedUrl, rejectUrl) => !grant.robots.crawlDelaySeconds && allowed(auditedUrl) && allowed(rejectUrl), signal, local ? "local" : "aws")
-    : undefined;
+      (auditedUrl, rejectUrl) => !grant.robots.crawlDelaySeconds && allowed(auditedUrl) && allowed(rejectUrl), signal, local ? "local" : "aws");
+  const crossPageReject = runWithDiscoveredRejectRoute(grant.scanId, finalUrl, bundle.resourceInventoryContext,
+    local && baselineVerified, runReturn);
   if (baselineVerified && finalUrl) {
     await Promise.all(lanes.map(async lane => {
       try {

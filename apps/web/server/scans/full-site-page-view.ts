@@ -36,7 +36,7 @@ import { projectVerifiedPostAcceptForms } from "../../lib/scans/post-accept-form
 import type { CollectionSurfaceTableRow } from "../../lib/scans/collection-surface-table-row";
 import { withFormDestinationEvidence } from "../../lib/scans/form-destination-evidence";
 
-import { projectCrossPageRejectInventory } from "../../lib/scans/cross-page-reject-inventory";
+import { projectCrossPageRejectInventory, projectCrossPageRejectServices } from "../../lib/scans/cross-page-reject-inventory";
 
 export { loadReportScopePages } from "./full-site-reject-evidence";
 
@@ -44,7 +44,11 @@ export async function loadReportRejectJourneys(input: Parameters<typeof loadVeri
   const report = await loadVerifiedRejectJourneys(input);
   if (!report) return;
   const { starting, results, missing } = report;
-  return { results: results.map(presentRejectJourney), missing, inventory: starting ? projectCrossPageRejectInventory(starting) : undefined };
+  return {
+    results: results.map(presentRejectJourney), missing,
+    servicesByScan: Object.fromEntries(results.map(journey => [journey.scanId, projectCrossPageRejectServices(journey)])),
+    inventory: starting ? projectCrossPageRejectInventory(starting) : undefined,
+  };
 }
 
 export async function loadCrawlPageView(scanId: string, pageId: string) {
@@ -175,6 +179,7 @@ export async function projectCrawlPageView(evidence: Record<string, unknown>, vi
     formRows: formObservations, formsLimited:forms?.coverage.status !== "complete", afterAcceptLimited:afterAccept.limited,
     ...(fullSiteCrossPageReject ? { fullSiteCrossPageReject: presentRejectJourney(fullSiteCrossPageReject),
       crossPageRejectInventory: projectCrossPageRejectInventory(fullSiteCrossPageReject),
+      crossPageRejectServices: projectCrossPageRejectServices(fullSiteCrossPageReject),
       crossPageReviewCookies: projection.crossPageReviewCookies } : {}),
     startedAt:visit.startedAt, completedAt:visit.completedAt};
 }

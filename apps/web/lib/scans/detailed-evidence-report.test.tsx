@@ -121,7 +121,8 @@ test("report and focused exports retain the 13 CMP outcomes, comparisons and sha
   assert.equal(raw.status, "Review recommended");
   assert.deepEqual(raw.supportingEvidence?.cookieComparison?.unmatchedNames, ["cookie_a", "cookie_b"]);
   assert.deepEqual(raw.supportingEvidence?.inventory, report.cmpAudit!.rows.find(row => row.id === "found_not_declared")!.supportingEvidence!.inventory);
-  const section = rebuilt.detailedEvidence!.sections[0]!;
+  const section = rebuilt.detailedEvidence?.sections.find(item => item.id === "cmp");
+  assert.ok(section);
   assert.equal(section.title, "CMP details");
   assert.equal(section.displayStatus, "Review");
   assert.deepEqual(section.counts, { checks: 13, review: 1, limited: 11, observed: 1, unsupported: 0 });
@@ -169,7 +170,7 @@ test("CMS export preserves existing version/advisory evidence and omits document
   assert.equal(output.cmsSecurity.sourceHash, report.cmsSecurity!.sourceHash);
   assert.equal(output.cmsSecurity.detections[0].version, "6.8.3");
   assert.equal(output.cmsSecurity.advisories.length, report.cmsSecurity!.assessment.matches.length);
-  assert.equal(output.detailedEvidence.sections[0].title, "Tech stack observed");
+  assert.equal(output.detailedEvidence.sections.find((section: { id: string }) => section.id === "cms")?.title, "Tech stack observed");
   assert.doesNotMatch(JSON.stringify(output), /private-document-token|documentToken/);
   const wrong = structuredClone(report); wrong.cmsSecurity!.scanId = "other-scan";
   assert.equal(buildDetailedEvidenceExport(wrong).cmsSecurity, null);
@@ -187,8 +188,9 @@ test("technology inventory survives focused API pagination without adding findin
   const rebuilt = reconstructReportEvidencePages([{ ...page, entries: page.entries.map(entry => ({ ...entry, value: entry.value })) }]);
   assert.equal(rebuilt.cmsSecurity?.technologyInventory?.detections[0]?.name, "Cloudflare");
   assert.equal(rebuilt.cmsSecurity?.technologyInventory?.signals[0]?.sourceRef, "response-1");
-  assert.equal(rebuilt.detailedEvidence?.sections[0]?.displayStatus, null);
-  assert.equal(rebuilt.detailedEvidence?.sections[0]?.rows.length, cms.assessment.matches.length);
+  const cmsSection = rebuilt.detailedEvidence?.sections.find(section => section.id === "cms");
+  assert.equal(cmsSection?.displayStatus, null);
+  assert.equal(cmsSection?.rows.length, cms.assessment.matches.length);
   assert.deepEqual(report.findings, findings);
 });
 test("missing CMP and CMS evidence stays limited or unavailable and creates no findings", () => {
@@ -196,7 +198,7 @@ test("missing CMP and CMS evidence stays limited or unavailable and creates no f
   const before = structuredClone(report.findings);
   const output = buildDetailedEvidenceExport(report);
   assert.equal(output.cmpAudit.rows.filter(row => row.status === "Not assessed").length, 13);
-  assert.equal(output.detailedEvidence.sections[0]?.displayStatus, "Limited");
+  assert.equal(output.detailedEvidence.sections.find(section => section.id === "cmp")?.displayStatus, "Limited");
   assert.equal(output.cmsSecurity, null);
   assert.deepEqual(report.findings, before);
 });
@@ -212,9 +214,9 @@ test("API correction steps match the rendered retained-checklist guidance", () =
   report.consentRows.push({ id: "post_reject_tracking_reduction", title: "Tracking after refusal", status: "Potential gap", summary: "Retained requests", correctionSteps: [], evidenceJson: {}, canonicalEvidenceJson });
   Object.assign(report.cmpAudit!.rows.find(row => row.id === "implementation")!, { status: "Review recommended", sourceIds: ["post_reject_tracking_reduction"] });
   const output = buildDetailedEvidenceExport(report);
-  const steps = output.detailedEvidence.sections[0]!.rows.find(row => row.id === "implementation")!.correctionSteps;
+  const steps = output.detailedEvidence.sections.find(section => section.id === "cmp")?.rows.find(row => row.id === "implementation")?.correctionSteps;
   const html = renderToStaticMarkup(<RegulatoryChecklistCorrectionSteps jsonPayload={canonicalEvidenceJson} />);
-  assert.ok(steps.length > 0);
+  assert.ok(steps?.length);
   for (const step of steps) assert.ok(html.includes(step));
 });
 test("CMP request support rejects query values instead of exposing them", () => {
@@ -228,7 +230,7 @@ test("scanner integration support remains independent of a CMP feature assessmen
   const output = buildDetailedEvidenceExport(report);
   assert.equal(output.cmpAudit.inspectionSupport?.state, "unsupported");
   assert.equal(output.cmpAudit.rows.find(row => row.id === "services")!.status, "Not assessed");
-  assert.equal(output.detailedEvidence.sections[0]!.counts.unsupported, 0);
+  assert.equal(output.detailedEvidence.sections.find(section => section.id === "cmp")?.counts.unsupported, 0);
 });
 
 test("California privacy review share website/export headers and retain verified controls, candidates and passages", async () => {
@@ -254,16 +256,18 @@ test("California privacy review share website/export headers and retain verified
   assert.deepEqual(rebuilt.privacyAuditEvidence, report.privacyAuditEvidence);
   const section = rebuilt.detailedEvidence!.sections.find(section => section.id === "privacy")!;
   assert.equal(section.displayStatus, "Review");
-  assert.deepEqual(section.rows.map(row => row.status), ["Observed", "Needs review", "Retained"]);
-  assert.equal(section.rows[1]!.displayStatus, "Review");
-  assert.equal(section.rows[0]!.source.field, "privacyAuditEvidence.controls");
-  assert.equal(section.rows[2]!.source.field, "privacyAuditEvidence.notices");
+  assert.deepEqual(section.rows.map(row => row.status).sort(), ["Needs review", "Observed", "Retained"]);
+  const candidate = section.rows.find(row => row.source.field === "privacyAuditEvidence.controlCandidates");
+  assert.equal(candidate?.status, "Needs review");
+  assert.equal(candidate?.displayStatus, "Review");
+  assert.equal(section.rows.find(row => row.source.field === "privacyAuditEvidence.controls")?.status, "Observed");
+  assert.equal(section.rows.find(row => row.source.field === "privacyAuditEvidence.notices")?.status, "Retained");
   assert.equal(section.title, "California privacy review");
   assert.equal(section.recap, "1 choice · 1 notice");
   const html = renderToStaticMarkup(<EvidenceDirectory report={report} />);
   assert.ok(html.includes("View California assessment"));
   assert.ok(html.includes(report.privacyAuditEvidence.notices[0]!.passages[0]!.excerpt));
-  assert.match(section.rows[1]!.summary!, /visibility not verified/);
+  assert.match(candidate?.summary ?? "", /visibility not verified/);
   assert.ok(selection.selection.fields.includes("privacyAuditEvidence"));
   assert.deepEqual(report, before);
   report.reviewFocus = "gdpr_eprivacy";

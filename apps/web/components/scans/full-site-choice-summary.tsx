@@ -35,12 +35,16 @@ export function FullSiteChoiceSummary({ focus, inventory, coverage, activity, re
       result.label = result.unit = "Flagged items after Reject";
       result.caption = undefined;
     }
-    return { ...result, state: metric?.partialPages ? "partial" as const : result.state, breakdown: metric?.breakdown };
+    return { ...result, state: metric?.partialPages ? "partial" as const : result.state, breakdown: metric?.breakdown, services: metric?.services };
   });
+  const gpcCounts = activity?.gpc.breakdown;
   const gpc = tile("gpc", "GPC enabled", activity?.gpc.measuredPages ? activity.gpc.classifiedRequests : null,
-    coverage && `Classified tracking requests · ${coverage.gpcDelivered} delivered · ${coverage.visibleGpcAcknowledgments} acknowledged`);
+    gpcCounts ? `${gpcCounts.nonEssential} non-essential tracking ${gpcCounts.nonEssential === 1 ? "request was" : "requests were"} observed while Global Privacy Control was enabled.${gpcCounts.review ? ` ${gpcCounts.review} ${gpcCounts.review === 1 ? "request needs" : "requests need"} classification review.` : ""}`
+      : undefined);
   gpc.breakdown = activity?.gpc.breakdown;
-  if (gpc.breakdown) gpc.notes = ["Non-essential counts tracking requests with collection evidence. Review counts other requests attributed to advertising, marketing, analytics or session replay."];
+  if (coverage && coverage.gpcDelivered > 0) gpc.notes = [
+    `The browser signal reached ${coverage.gpcDelivered} ${coverage.gpcDelivered === 1 ? "page" : "pages"}. ${coverage.visibleGpcAcknowledgments === 0 ? "None showed a visible acknowledgment." : `${coverage.visibleGpcAcknowledgments} showed a visible acknowledgment.`}`,
+  ];
   const formTile: ConsentTrackingTile = {
     ...tile("forms", "Forms", formsLimited && !forms ? null : forms, formsLimited ? "Partial coverage" : undefined),
     evidence: "forms",
@@ -54,9 +58,9 @@ export function FullSiteChoiceSummary({ focus, inventory, coverage, activity, re
   const baseline = preliminary && !metrics ? {
     ...before, state: "partial" as const, metrics: preliminary,
     notes: preliminary.flatMap(metric => metric.note ? [metric.note] : []),
-  } : { ...before, breakdown, metrics };
+  } : { ...before, breakdown, metrics, services: inventory?.nonEssentialServiceNames };
   return <div className="space-y-2">
-    <ConsentTrackingSummary crawl rejectJourneys={rejectJourneys} withdrawal={withdrawal} laterRejectReturns={laterRejectReturns}
+    <ConsentTrackingSummary crawl siteOverview showCrossPageStatus={Boolean(coverage)} rejectJourneys={rejectJourneys} withdrawal={withdrawal} laterRejectReturns={laterRejectReturns}
       laterWithdrawalReturns={laterWithdrawalReturns} tiles={[baseline, ...actions,
     ...(ca ? [gpc, formTile, optOut ?? tile("opt-out", "After Opt-out")] : [
       { ...tile("services", "Services pre-consent", inventory?.identifiedServices), services: inventory?.identifiedServiceNames },

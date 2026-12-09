@@ -330,10 +330,10 @@ test("RegulatoryChecklistEvidenceDetails shows each projected cookie first-obser
         retainedEvidence: {
           preConsentStorageAssessment: {
             evidenceRows: [{
-              domain: "ergoveritas.com",
+              domain: "example.test",
               essentiality: "non_essential",
               firstObservedMs: 2_625,
-              name: "_ga_CANARY",
+              name: "_ga_FIXTURE",
               timingEvidence: "periodic_preconsent_snapshot"
             }],
             status: "classified_nonessential_observed"
@@ -344,7 +344,7 @@ test("RegulatoryChecklistEvidenceDetails shows each projected cookie first-obser
     })
   );
 
-  assert.match(html, /_ga_CANARY \(ergoveritas\.com\) non-essential, present in a check performed before consent, first seen at 2\.625 s\./);
+  assert.match(html, /_ga_FIXTURE \(example\.test\) non-essential, present in a check performed before consent, first seen at 2\.625 s\./);
   assert.match(html, /Full evidence JSON/);
   assert.match(html, /&quot;firstObservedMs&quot;:2625/);
 });

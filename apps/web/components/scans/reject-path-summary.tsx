@@ -1,4 +1,5 @@
 import React, { type ReactNode } from "react";
+import { VendorBrandLogo } from "./vendor-brand-chip";
 
 const format = (count: number) => count.toLocaleString("en-US");
 const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
@@ -53,6 +54,21 @@ export function RejectPathSummary({ caption, count, breakdown, facts, showUnavai
 }
 
 type EvidenceChip = { key: string; label: string; icon?: ReactNode; detail?: string };
+
+export function IdentifiedServiceChips({ services, sharedServices, emptyMessage }: {
+  services?: readonly string[]; sharedServices?: readonly string[]; emptyMessage?: string;
+}) {
+  if (!services?.length && emptyMessage) return <div>
+    <h5 className="font-semibold text-slate-800">Identified services</h5>
+    <p className="mt-1">{emptyMessage}</p>
+  </div>;
+  return <ConsentEvidenceChips label="Identified services" items={services?.map(service => ({
+    key: service,
+    label: service,
+    icon: <VendorBrandLogo label={service} bundledOnly className="mt-0.5 !h-4 !w-4" />,
+    detail: sharedServices?.includes(service) ? "also seen before" : undefined,
+  }))} />;
+}
 
 export function ConsentEvidenceChips({ label, items }: { label: string; items?: readonly EvidenceChip[] }) {
   if (!items?.length) return null;

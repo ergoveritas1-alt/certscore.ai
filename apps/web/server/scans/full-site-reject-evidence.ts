@@ -31,14 +31,22 @@ export async function loadVerifiedRejectJourneys(input: {
 }) {
   const starting = fullSiteCrossPageRejectForScan(input.startingEvidence, input.scanId, crawlDisplayUrl(input.startingUrl));
   const candidates = input.additionalPages?.filter(page => page.status === "completed" && page.source !== "homepage") ?? [];
-  if (!starting && !candidates.some(page => ergoVeritasCrossPageRejectRootFor(page.url) ||
-      isErgoVeritasKlaroCanaryPage(page.url) || isKlaroLoopbackCanaryPage(page.url))) return;
-  const additional = await Promise.allSettled(candidates.map(async page => {
+  const indexed = candidates.length ? await query<{ id: string }>(
+    "select id from full_site_pages where scan_id=$1 and status='completed' and observation_json->>'crossPageRejectRecorded'='true'",
+    [input.scanId],
+  ) : undefined;
+  const recorded = new Set(indexed?.rows.map(row => row.id));
+  const eligible = candidates.filter(page => starting || recorded.has(page.id) || ergoVeritasCrossPageRejectRootFor(page.url) ||
+    isErgoVeritasKlaroCanaryPage(page.url) || isKlaroLoopbackCanaryPage(page.url));
+  if (!starting && !eligible.length) return;
+  const additional = await Promise.allSettled(eligible.map(async page => {
     const capture = await loadFullSiteGraphContext(input.scanId, page.id);
     if (!capture || capture.status !== "completed") return;
     const { observation } = capture;
     if (!observation.finalUrl ||
-      crawlDisplayUrl(observation.requestedUrl) !== page.url || observation.finalUrl !== page.url ||
+      crawlDisplayUrl(observation.requestedUrl) !== page.url ||
+      (observation.finalUrl !== page.url && (!recorded.has(page.id) ||
+        new URL(observation.finalUrl).origin !== new URL(page.url).origin)) ||
       !capture.evidence || typeof capture.evidence !== "object") return;
     const journey = fullSiteCrossPageRejectForScan(
       (capture.evidence as Record<string, unknown>).fullSiteCrossPageReject, observation.attemptId, observation.finalUrl,

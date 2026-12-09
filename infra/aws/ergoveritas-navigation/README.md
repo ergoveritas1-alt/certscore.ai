@@ -11,6 +11,14 @@ The directory retains `noindex, noarchive`, while allowing link following.
 Fixture runtime behavior remains unchanged. One legacy sample's broken policy
 link now targets the existing `policy/broad-baseline.html`.
 
+The two consent canary links use separate root sections that sort before the
+other homepage URLs. The site's `ergoveritas-pretty-urls` CloudFront function
+redirects them on the same hostname to the existing `clean.html` and
+`dirty.html` audit pages. Publish the function from the ErgoVeritas AWS static
+site repository before publishing the homepage snippet. Use
+`--homepage-only` for the homepage update. Start from the audit's direct
+`starter.html` URL for the local journey checks that require exact URLs.
+
 Deploy through the existing AWS S3/CloudFront topology:
 
 ```sh

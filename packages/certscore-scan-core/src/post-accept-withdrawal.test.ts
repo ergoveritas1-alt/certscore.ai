@@ -13,6 +13,7 @@ test("withdrawal reopens preferences, verifies Reject and observes only post-wit
       const collector = "https://www.google-analytics.com/g/collect";
       await page.route("**/*", route => {
         if (route.request().url().startsWith(collector)) return route.fulfill({ status: 204, headers: { "access-control-allow-origin": "*" } });
+        if (new URL(route.request().url()).pathname === "/events.json") return route.fulfill({ json: { ok: true } });
         if (route.request().url() !== url) return route.abort();
         return route.fulfill({ contentType: "text/html", body: `
           ${variant === "missing" ? "" : '<button type="button" id="ot-sdk-btn">Cookie settings</button>'}
@@ -33,7 +34,7 @@ test("withdrawal reopens preferences, verifies Reject and observes only post-wit
             panel.querySelector("button").addEventListener("click", () => {
               read(false);
               panel.hidden = true;
-              ${variant === "tracked" ? `setTimeout(() => fetch("${collector}?tid=G-TEST&en=page_view"), 375);` : ""}
+              ${variant === "tracked" ? `setTimeout(() => { fetch("${collector}?tid=G-TEST&en=page_view"); fetch("/events.json?visit=private"); }, 375);` : ""}
             });
             fetch("${collector}?tid=G-TEST&en=page_view");
           </script>` });
@@ -51,6 +52,8 @@ test("withdrawal reopens preferences, verifies Reject and observes only post-wit
         assert.equal(receipt.terminalDecision, "denied");
         assert.equal(receipt.windowMs, 8_000);
         assert.equal(ready, 1);
+        assert.equal(receipt.unclassifiedJsonRequests ?? 0, variant === "tracked" ? 1 : 0);
+        assert.deepEqual(receipt.unclassifiedJsonResources ?? [], variant === "tracked" ? ["events.json"] : []);
         assert.deepEqual(receipt.requests.map(({ resource, httpStatus }) => ({ resource, httpStatus })),
           variant === "tracked" ? [{ resource: collector, httpStatus: 204 }] : []);
       }

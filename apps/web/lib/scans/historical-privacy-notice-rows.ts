@@ -1,16 +1,9 @@
-import type { HistoricalPrivacyNoticeReportEvidence } from "../../server/scans/privacy-notice-report-evidence";
+import type { HistoricalPrivacyNoticeReportEvidence } from "../../server/scans/local-historical-privacy-notice";
 import type { ShadowEvidenceRow } from "../../components/scans/report-lab/shadow-report-data";
-import type { CollectionSurfaceTableRow } from "./collection-surface-table-row";
 
 export type CheckId = keyof HistoricalPrivacyNoticeReportEvidence["results"];
-type Answer = NonNullable<HistoricalPrivacyNoticeReportEvidence["results"][CheckId]>[number];
+type Answer = HistoricalPrivacyNoticeReportEvidence["results"][CheckId][number];
 type Passage = Answer["passages"][number];
-export const NOTICE_ACTIVITY_TOPIC_LABELS = { purpose: "Purpose", legal_basis: "Legal basis", retention: "Retention", recipient: "Recipient", legitimate_interest: "Stated legitimate interest" };
-const RECIPIENT_LABELS = { named: "Named recipient", category: "Recipient category", general: "General recipient disclosure" };
-
-export function historicalNoticeRecipientLabel(passage: Passage) {
-  return passage.recipient ? `${RECIPIENT_LABELS[passage.recipient.kind]}: ${passage.recipient.label}` : undefined;
-}
 type Topic = {
   ids: readonly string[];
   title: string;
@@ -39,12 +32,6 @@ export const TOPICS = {
     limited: "Some retention periods or criteria are linked to activities. Other wording is unresolved.",
     unconfirmed: "A retention period or criterion could not be linked to an activity in the saved notice.",
   },
-  transfers: {
-    ids: ["international_transfers_disclosure"], title: "International transfer disclosure", checks: ["international_transfers"],
-    observed: "The governing privacy notice describes international transfers. See the quoted wording for destinations, safeguards, and conditions.",
-    limited: "The governing privacy notice describes possible international transfers and refers to safeguards in general terms.",
-    unconfirmed: "The original governing privacy notice text could not be verified for this scan.",
-  },
   controller: {
     ids: ["controller_contact_disclosure"], title: "Controller and contact details", checks: ["controller_details"],
     observed: "The notice identifies the controller and gives contact details.",
@@ -59,9 +46,9 @@ export const TOPICS = {
   },
   recipients: {
     ids: ["recipients_vendor_categories_disclosure"], title: "Recipients and vendor categories", checks: ["recipients"],
-    observed: "The notice identifies recipients or recipient categories for specific activities.",
-    limited: "The notice describes recipients or recipient categories. Some activity links or roles need review.",
-    unconfirmed: "Recipient disclosures could not be confirmed from the saved notice.",
+    observed: "The notice names recipients or categories and explains their role.",
+    limited: "The notice names some recipients. Other roles or activities remain unresolved.",
+    unconfirmed: "Recipient roles could not be confirmed from the saved notice.",
   },
   rights: {
     ids: ["data_subject_rights_disclosure"], title: "Privacy rights", checks: ["individual_rights", "consent_withdrawal"],
@@ -108,7 +95,6 @@ export const CHECK_LABELS = {
   "legitimate_interests": "Legitimate interests",
   "consent_withdrawal": "Consent withdrawal",
   "complaint_right": "Complaint right",
-  "international_transfers": "International transfers",
 } satisfies Record<CheckId, string>;
 
 export type TopicId = keyof typeof TOPICS;
@@ -119,53 +105,11 @@ export function verifiedDocument(evidence: HistoricalPrivacyNoticeReportEvidence
   return evidence.documents.find(document => document.id === documentId && document.textVerified && document.applicable);
 }
 
-export function historicalFormNoticeDisclosure(evidence: HistoricalPrivacyNoticeReportEvidence | undefined, row: CollectionSurfaceTableRow) {
-  if (!evidence || row.form.pageUrl !== evidence.startingPageUrl) return undefined;
-  const answers = evidence.results.detected_forms.filter(answer => answer.evidenceRefs?.[0] === row.id &&
-    row.form.evidenceRefs.some(ref => answer.evidenceRefs?.slice(1).includes(ref.refId)));
-  if (answers.length !== 1) return undefined;
-  const answer = answers[0]!;
-  const sources = answer.status === "passage_supported" ? answer.passages.flatMap(passage => {
-    const document = verifiedDocument(evidence, passage.documentId);
-    return document?.artifact ? [{ passage, sourceUrl: document.finalUrl ?? document.sourceUrl, artifactId: document.artifact.id }] : [];
-  }) : [];
-  return {
-    sources,
-    label: sources.length ? "Explained in notice" : answer.status === "artifact_unavailable" ? "Notice unavailable" : "Form-to-notice match unresolved",
-    reason: answer.status === "passage_supported" && !sources.length ? "The supporting passage could not be verified in the saved notice." : answer.reason,
-  };
-}
-
-type ServiceNoticeDisclosure =
-  | { status: "supported"; passage: Passage; sourceUrl: string; artifactId: string }
-  | { status: "unresolved" | "unavailable"; reason: string };
-
-/** Reuse the notice assessment for this exact canonical product. */
-export function historicalServiceNoticeDisclosure(
-  evidence: HistoricalPrivacyNoticeReportEvidence | undefined,
-  product: string,
-): ServiceNoticeDisclosure | undefined {
-  const answers = evidence?.results.detected_services.filter(answer => answer.subject === product);
-  if (!evidence || !answers?.length) return undefined;
-  for (const answer of answers) {
-    if (answer.status !== "passage_supported") continue;
-    for (const passage of answer.passages) {
-      const document = verifiedDocument(evidence, passage.documentId);
-      if (document?.artifact) return { status: "supported", passage,
-        sourceUrl: document.finalUrl ?? document.sourceUrl, artifactId: document.artifact.id };
-    }
-  }
-  const answer = answers.find(answer => answer.status === "ambiguous_association") ?? answers[0]!;
-  return answer.status === "artifact_unavailable" ? { status: "unavailable", reason: answer.reason }
-    : { status: "unresolved", reason: answer.status === "passage_supported"
-      ? "The supporting passage could not be verified in the saved notice." : answer.reason };
-}
-
 function replayRow(topicId: TopicId, evidence: HistoricalPrivacyNoticeReportEvidence, legacyId: string | undefined): PolicyRow {
   const topic: Topic = TOPICS[topicId];
   const id = topicId === "source" ? TOPICS.source.ids[0] : legacyId ?? topic.ids[0]!;
   const governing = verifiedDocument(evidence, evidence.governingDocumentId ?? "");
-  const answers = topic.checks.flatMap(check => evidence.results[check] ?? []);
+  const answers = topic.checks.flatMap(check => evidence.results[check]);
   let status: ShadowEvidenceRow["status"];
   let summary: string;
   if (topicId === "source") {
@@ -177,37 +121,13 @@ function replayRow(topicId: TopicId, evidence: HistoricalPrivacyNoticeReportEvid
       answer.passages.some(passage => verifiedDocument(evidence, passage.documentId)));
     // Customer-specific requirements that were never enabled and activities
     // without established applicability do not lower a positive disclosure.
-    const unresolved = answers.some(answer => !["passage_supported", "no_applicable_activity_established", "reviewer_input_required"].includes(answer.status) ||
-      (topicId === "recipients" && answer.passages.some(passage => passage.recipient?.kind === "general")));
+    const unresolved = answers.some(answer => !["passage_supported", "no_applicable_activity_established", "reviewer_input_required"].includes(answer.status));
     status = supported ? unresolved ? "Limited" : "Observed"
       : answers.length && answers.every(answer => answer.status === "not_observed_with_sufficient_coverage") ? "Not observed"
       : "Not confirmed";
     summary = status === "Observed" ? topic.observed : status === "Limited" ? topic.limited
       : status === "Not observed" ? "No matching wording was found within the covered notice text."
-      : topicId !== "transfers" && answers.length && answers.every(answer => answer.status === "artifact_unavailable") ? "" : topic.unconfirmed;
-    if (topicId === "rights") {
-      const rights = evidence.results.individual_rights;
-      const supportedRights = rights.filter(answer => answer.status === "passage_supported" &&
-        answer.passages.some(passage => verifiedDocument(evidence, passage.documentId)));
-      const route = supportedRights.flatMap(answer => answer.passages).find(passage =>
-        passage.rightsRequest && verifiedDocument(evidence, passage.documentId))?.rightsRequest;
-      if (route?.handling === "phone_call_forwarded_to_business") {
-        summary = `The notice directs access, correction, and deletion requests to ${route.email}. For phone-call requests, it asks for the number called and the approximate date and time, and says it forwards the request to the business that made or received the call.`;
-      } else if (status === "Limited" && supportedRights.length > 0 && supportedRights.length < rights.length) {
-        summary = `Retained wording supports ${supportedRights.length} of ${rights.length} individual rights. The other rights could not be confirmed from the retained notice.`;
-      }
-      const withdrawalPassages = evidence.results.consent_withdrawal.filter(answer => answer.status === "passage_supported")
-        .flatMap(answer => answer.passages).filter(passage => verifiedDocument(evidence, passage.documentId));
-      const signupPassages = evidence.results.detected_forms.filter(answer => answer.status === "passage_supported" && answer.evidenceRefs?.length)
-        .flatMap(answer => answer.passages).filter(passage => passage.activityTopic === "legal_basis");
-      if (withdrawalPassages.some(passage => passage.activityTopic === "legal_basis" &&
-          signupPassages.some(signup => signup.documentId === passage.documentId && signup.start === passage.start && signup.end === passage.end))) {
-        summary += " The scan captured newsletter signup forms. Use of the newsletter withdrawal route was not observed.";
-      }
-      if (withdrawalPassages.some(passage => /\bInsert link to cookie banner\b/i.test(passage.text))) {
-        summary += " The notice contains a cookie-banner link placeholder.";
-      }
-    }
+      : answers.length && answers.every(answer => answer.status === "artifact_unavailable") ? "" : topic.unconfirmed;
     if ((topicId === "services" || topicId === "forms") && answers.length &&
         answers.every(answer => answer.status === "no_applicable_activity_established")) {
       summary = topicId === "services" ? "No applicable service could be established from the retained inventory."
@@ -227,10 +147,6 @@ export function historicalPrivacyNoticeRows(
   if (!evidence) return [...original];
   const byLegacyId = new Map<string, TopicId>(topicIds.flatMap(topic => TOPICS[topic].ids.map(id => [id, topic] as const)));
   const seen = new Set<TopicId>(["source"]);
-  if (!evidence.results.international_transfers?.length) {
-    byLegacyId.delete(TOPICS.transfers.ids[0]);
-    seen.add("transfers");
-  }
   const rows = [replayRow("source", evidence, undefined)];
   for (const row of original) {
     const topic = byLegacyId.get(row.id);
@@ -245,26 +161,20 @@ export function historicalPrivacyNoticeRows(
 
 export function historicalPrivacyNoticePassageMap(topic: TopicId, evidence: HistoricalPrivacyNoticeReportEvidence) {
   const checks: readonly CheckId[] = TOPICS[topic].checks;
-  const passages = new Map<string, { passage: Passage; supported: Set<string>; related: Set<string>; withdrawal: boolean; statedInterest: boolean }>();
-  const add = (passage: Passage, subject: string, positive: boolean, withdrawal = false) => {
+  const answers = checks.flatMap(check => evidence.results[check]);
+  const passages = new Map<string, { passage: Passage; supported: Set<string>; related: Set<string> }>();
+  const add = (passage: Passage, subject: string, positive: boolean) => {
     if (!verifiedDocument(evidence, passage.documentId)) return;
     const key = `${passage.documentId}:${passage.start}:${passage.end}`;
-    const entry = passages.get(key) ?? { passage, supported: new Set<string>(), related: new Set<string>(), withdrawal: false, statedInterest: false };
+    const entry = passages.get(key) ?? { passage, supported: new Set<string>(), related: new Set<string>() };
     (positive ? entry.supported : entry.related).add(subject);
-    entry.withdrawal ||= positive && withdrawal;
-    entry.statedInterest ||= positive && passage.activityTopic === "legitimate_interest";
     passages.set(key, entry);
   };
-  for (const check of checks) for (const answer of evidence.results[check] ?? []) for (const passage of answer.passages) {
-    add(passage, answer.subject, answer.status === "passage_supported", check === "consent_withdrawal");
+  for (const answer of answers) for (const passage of answer.passages) {
+    add(passage, answer.subject, answer.status === "passage_supported");
   }
   if (topic === "dpo") for (const contact of evidence.dpoContacts) {
     add(contact.passage, "DPO contact in the notice", true);
-  }
-  if (topic === "legalBasis") for (const entry of passages.values()) {
-    if (entry.passage.activityTopic === "legal_basis") {
-      for (const subject of entry.supported) entry.related.delete(subject);
-    }
   }
   return passages;
 }
@@ -274,7 +184,6 @@ export function historicalPrivacyNoticeEvidenceRefs(topic: TopicId, evidence: Hi
   if (topic === "source") {
     return [...evidence.documents.flatMap(doc => [
       `${doc.finalUrl ?? doc.sourceUrl} · ${doc.textVerified ? "Verified text artifact" : "Artifact unavailable"}`,
-      ...(doc.id === evidence.governingDocumentId ? [`Governing notice: ${doc.finalUrl ?? doc.sourceUrl}`] : []),
       ...(doc.artifact ? [`Artifact: ${doc.artifact.id} · SHA-256 ${doc.artifact.sha256}`] : []),
       ...(doc.retrievedAt ? [`Retrieved: ${doc.retrievedAt}`] : []),
       ...(doc.textCoverage === "truncated" ? ["Retained notice text was truncated."] : []),
@@ -283,31 +192,13 @@ export function historicalPrivacyNoticeEvidenceRefs(topic: TopicId, evidence: Hi
   }
   const checks: readonly CheckId[] = TOPICS[topic].checks;
   const refs = new Set<string>();
-  const mapped = [...historicalPrivacyNoticePassageMap(topic, evidence).values()];
-  if (topic === "recipients") mapped.sort((a, b) => Number(Boolean(b.passage.recipient)) - Number(Boolean(a.passage.recipient)));
-  for (const { passage, supported, related, withdrawal, statedInterest } of mapped) {
+  for (const { passage, supported, related } of historicalPrivacyNoticePassageMap(topic, evidence).values()) {
     const document = verifiedDocument(evidence, passage.documentId)!;
     const binding = document.artifact?.id ?? document.id;
-    const source = `${document.finalUrl ?? document.sourceUrl} · ${binding} · UTF-16 offsets ${passage.start}–${passage.end}: ${passage.text}`;
-    if (supported.size) {
-      const label = historicalNoticeRecipientLabel(passage) ??
-        (withdrawal ? CHECK_LABELS.consent_withdrawal
-          : statedInterest && passage.activityTopic === "legal_basis" ? "Legal basis and stated legitimate interest"
-          : passage.activityTopic && NOTICE_ACTIVITY_TOPIC_LABELS[passage.activityTopic]);
-      const activity = label ? `${label} · ` : "";
-      refs.add(`Supporting excerpt (${[...supported].join(", ")}). ${activity}${source}`);
-    }
-    if (related.size) refs.add(`Related wording (${[...related].join(", ")}). ${source}`);
+    refs.add(`${supported.size ? "Supporting excerpt" : "Related wording"} (${[...supported, ...related].join(", ")}). ${document.finalUrl ?? document.sourceUrl} · ${binding} · UTF-16 offsets ${passage.start}–${passage.end}: ${passage.text}`);
   }
-  for (const check of checks) for (const answer of evidence.results[check] ?? []) {
-    if (check === "detected_forms" && answer.evidenceRefs?.length) {
-      const status = answer.status === "passage_supported" ? "Explained in notice" :
-        answer.status === "artifact_unavailable" ? "Notice unavailable" : "Form-to-notice match unresolved";
-      refs.add(`Form observation (${answer.subject}) · ${status} · ${evidence.startingPageUrl} · ${answer.evidenceRefs.join(" · ")} · ${answer.reason}`);
-    } else if (check === "legitimate_interests" && answer.status === "ambiguous_association" &&
-      answer.passages.some(passage => passage.activityTopic === "legal_basis" && verifiedDocument(evidence, passage.documentId))) {
-      refs.add(`Legitimate interest unresolved (${answer.subject}). ${answer.reason}`);
-    } else if (answer.status !== "passage_supported") refs.add(`${answer.subject}: ${answer.reason}`);
+  for (const check of checks) for (const answer of evidence.results[check]) {
+    if (answer.status !== "passage_supported") refs.add(`${answer.subject}: ${answer.reason}`);
     for (const reference of answer.evidenceRefs ?? []) refs.add(reference);
   }
   return [...refs];

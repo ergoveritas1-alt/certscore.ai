@@ -72,59 +72,6 @@ const cmpCookieDeclarationMatchSchema = z.discriminatedUnion("status", [
   }).strict(),
 ]);
 
-const cmpServiceDeclarationSchema = z.object({
-  name: z.string().min(1).max(240),
-  source: z.enum(["cmp_api_inventory", "labelled_control", "cmp_named_disclosure", "cmp_visible_inventory", "cmp_loaded_inventory"]),
-  ref: z.string().min(1).max(240),
-}).strict();
-
-const cmpServiceComparisonSchema = z.object({
-  pageUrl: z.string().url().max(1800).refine(value => !/[?#]/.test(value)),
-  phase: z.literal("before_choice"),
-  visitRelation: z.enum(["separate_visits", "same_page_visit_unverified"]),
-  cmp: z.string().min(1).max(120),
-  inventory: z.enum(["captured_sample", "unavailable"]),
-  omittedServiceCount: z.number().int().nonnegative(),
-  rows: z.array(z.object({
-    service: z.string().min(1).max(240),
-    requestHost: z.string().regex(/^[a-z0-9.-]{1,253}$/),
-    requestRef: z.string().regex(/^networkEvent:[a-zA-Z0-9_-]{1,100}$/),
-    observationRef: z.string().regex(/^normalizedVendorObservation:[a-zA-Z0-9_-]{1,100}$/),
-    requestKind: z.enum(["script", "other"]),
-    match: z.discriminatedUnion("status", [
-      z.object({
-        status: z.literal("matched"),
-        basis: z.literal("canonical_product_and_request_endpoint"),
-        endpointRule: z.string().regex(/^[a-z0-9_:-]{1,120}$/),
-        declaration: cmpServiceDeclarationSchema,
-        processingDescriptionStatus: z.literal("not_captured"),
-      }).strict(),
-      z.object({
-        status: z.literal("provider_only"),
-        basis: z.literal("canonical_provider"),
-        candidates: z.array(cmpServiceDeclarationSchema).min(1).max(3),
-      }).strict(),
-      z.object({ status: z.literal("unresolved") }).strict(),
-    ]),
-  }).strict()).min(1).max(16),
-}).strict();
-
-const categoryCapture = {
-  visit: z.enum(["initial_visit", "separate_preference_visit"]),
-  phase: z.enum(["before_choice", "after_opening_preferences", "unknown"]),
-  page: z.string().url().max(1800),
-};
-const cmpCategoryEvidenceSchema = z.array(z.discriminatedUnion("kind", [
-  z.object({ ...categoryCapture, kind: z.literal("configured"),
-    sourceRef: z.enum(["CanonicalEvidenceBundle.json#cmpBasicEvidence.configuredCategories", "CanonicalEvidenceBundle.json#cmpPreferencesEvidence.configuredCategories"]),
-    names: z.array(z.string().min(1).max(240)).min(1).max(64),
-  }).strict(),
-  z.object({ ...categoryCapture, kind: z.literal("visible_controls"),
-    sourceRef: z.enum(["CanonicalEvidenceBundle.json#cmpBasicEvidence.controls", "CanonicalEvidenceBundle.json#cmpPreferencesEvidence.controls"]),
-    controls: z.array(z.object({ name: z.string().min(1).max(240), enabled: z.boolean(), checked: z.boolean().nullable() }).strict()).min(1).max(100),
-  }).strict(),
-])).min(1).max(4);
-
 export const publicCmpAuditSchema = z.object({
   version: z.enum(["cmp_audit_report.v1", "cmp_audit_report.v2", "cmp_audit_report.v3"]), scanId: z.string(), scope: z.literal("starting_page"),
   assessmentSourceHash: z.string().nullable(),
@@ -148,7 +95,6 @@ export const publicCmpAuditSchema = z.object({
     limitation: z.object({ group: z.enum(["preferences", "actions", "visual"]), code: ref }).strict().optional(),
     detail: text.optional(), sourceIds: z.array(ref).max(30), evidenceAnchor: ref.optional(),
     supportingEvidence: z.object({
-      serviceComparison: cmpServiceComparisonSchema.optional(),
       prominence: z.object({ accept: consentControlMeasurementSchema, reject: consentControlMeasurementSchema, captureSkewMs: count }).strict().optional(),
       requests: z.array(z.object({ hostname: ref, path: ref.refine(value => !/[?#]/.test(value), "Request evidence must omit query and fragment values"), vendor: text, category: text, msAfterReject: count }).strict()).max(100).optional(),
       inventory: z.object({
@@ -160,7 +106,6 @@ export const publicCmpAuditSchema = z.object({
         expiries: z.array(observedCookieExpirySchema).max(4).optional(),
         privacyChoices: z.array(z.object({label:z.string().min(1).max(240),enabled:z.boolean(),checked:z.boolean().nullable()}).strict()).min(1).max(100).optional(),
         categories: z.array(z.object({ name: z.string().min(1).max(240), checked: z.boolean().nullable() }).strict()).max(100).optional(),
-        categoryEvidence: cmpCategoryEvidenceSchema.optional(),
         services: z.array(z.object({ name: z.string().min(1).max(240), source: z.enum(["cmp_api_inventory", "labelled_control", "cmp_named_disclosure", "cmp_visible_inventory", "cmp_loaded_inventory"]), sourceRef: z.string().max(120).optional() }).strict()).max(100).optional(),
         serviceDisclosures: z.array(z.object({ version: z.literal("cmp_named_partner_disclosure.v1"), excerpt: z.string().min(1).max(600), names: z.array(z.string().min(1).max(80)).min(1).max(20) }).strict()).max(1).optional(),
         declarations: z.array(z.object({ name: z.string().min(1).max(160), purpose: z.string().max(240), duration: z.string().max(240), source: z.enum(["cmp_visible_inventory", "cmp_api_inventory", "cmp_loaded_inventory"]), inferredPurpose: z.object({ category: z.string().min(1).max(80), basis: z.literal("canonical_cookie_registry.v1") }).strict().optional(), observedExpiry: observedCookieExpirySchema.optional() }).strict().refine(row => !row.observedExpiry || (row.observedExpiry.name === row.name && row.observedExpiry.visit === "Accept"), "Observed expiry requires an exact cookie-name and capture match")).max(100).optional(),
@@ -176,13 +121,9 @@ export const publicCmpAuditSchema = z.object({
 }).strict().superRefine((audit, context) => {
   for (const row of audit.rows) {
     const inventory = row.supportingEvidence?.inventory;
-    if (row.supportingEvidence?.serviceComparison && row.id !== "services")
-      context.addIssue({ code: z.ZodIssueCode.custom, message: "Service comparisons belong to the CMP services row." });
     const comparison = row.supportingEvidence?.cookieComparison;
     if (comparison && (comparison.possibleTemplateNameCount ?? 0) > comparison.unmatchedNameCount)
       context.addIssue({ code: z.ZodIssueCode.custom, message: "Possible template candidates are a subset of unverified matches." });
-    if (inventory?.categoryEvidence && row.id !== "categories")
-      context.addIssue({ code: z.ZodIssueCode.custom, message: "Category evidence belongs to the CMP categories row." });
     if (inventory?.privacyChoices && (row.id !== "categories" || row.status !== "Partially assessed"))
       context.addIssue({code:z.ZodIssueCode.custom,message:"Linked privacy choices retain their separate partial scope."});
     if ((inventory?.consentStorage && row.id !== "consent_record") || (inventory?.choiceActivity && row.id !== "implementation") ||

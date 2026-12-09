@@ -10,7 +10,7 @@ const path = {coverage:"complete" as const,clockLabel:"Times from confirmed Acce
 test("timeline defaults to pre-consent and only offers available retained action views", () => {
   for (const accept of [null,path]) for (const reject of [null,path]) {
     const html=renderToStaticMarkup(<ReportPageEventTimeline events={[]} accept={accept} reject={reject}/>);
-    assert.match(html, /Pre-consent page event timeline/);
+    assert.match(html, /Consent journey \(Pre-consent\) timeline/);
     assert.equal(html.includes(">Accept</button>"),!!accept);
     assert.equal(html.includes(">Reject</button>"),!!reject);
     if (accept || reject) assert.match(html, /aria-pressed="true"[^>]*>Pre-consent/);
@@ -60,12 +60,32 @@ test("GPC joins the right-aligned timeline switcher independently of action cont
 
 test("a shared phase selection controls the displayed timeline and stale phases reset together", () => {
   const html=renderToStaticMarkup(<ReportPageEventTimeline embedded selectedPhase="accept" onPhaseChange={()=>{}} events={[]} accept={path}/>);
-  assert.match(html,/Post accept click page event timeline/);
+  assert.match(html,/Consent journey \(Accept\) timeline/);
   assert.match(html,/aria-pressed="true"[^>]*>Accept/);
   assert.match(html,/Times from confirmed Accept/);
   const unavailable=renderToStaticMarkup(<ReportPageEventTimeline selectedPhase="reject" events={[]} accept={path}/>);
-  assert.match(unavailable,/Pre-consent page event timeline/);
-  assert.doesNotMatch(unavailable,/Post reject click page event timeline/);
+  assert.match(unavailable,/Consent journey \(Pre-consent\) timeline/);
+  assert.doesNotMatch(unavailable,/Consent journey \(Same-page Reject\) timeline/);
+});
+
+test("the Reject paths have separate controls and only the selected evidence is shown", () => {
+  const rejectJourneys: RejectJourneyReport = { missing: 0, results: [{
+    scanId: "07ff8419-d8b0-486b-a5a1-164a2d394e5f", auditedUrl: "http://127.0.0.1/runtime-transport.html",
+    result: { status: "unavailable", reason: "no_approved_route" },
+  }] };
+  const reject = { ...path, clockLabel: "Same-page Reject clock",
+    events: [{ ...path.events[0]!, label: "Same-page Reject recorded" }] };
+  const samePage = renderToStaticMarkup(<ReportPageEventTimeline events={[]} reject={reject}
+    rejectJourneys={rejectJourneys} selectedPhase="reject" />);
+  assert.match(samePage, /aria-pressed="true"[^>]*>Same-page Reject<\/button>/);
+  assert.match(samePage, />Cross-page Reject<\/button>/);
+  assert.match(samePage, /Same-page Reject recorded/);
+  assert.doesNotMatch(samePage, /Cross-page Reject wasn’t run/);
+  const crossPage = renderToStaticMarkup(<ReportPageEventTimeline events={[]} reject={reject}
+    rejectJourneys={rejectJourneys} selectedPhase="reject-cross-page" />);
+  assert.match(crossPage, /aria-pressed="true"[^>]*>Cross-page Reject<\/button>/);
+  assert.match(crossPage, /No eligible second page was available for this Reject journey/);
+  assert.doesNotMatch(crossPage, /Same-page Reject recorded|No event times retained/);
 });
 
 test("the Reject paths have separate controls and only the selected evidence is shown", () => {

@@ -9,9 +9,11 @@ export const CROSS_PAGE_REJECT_PILOT_BUDGET_MS = 28_000;
 export const ERGOVERITAS_CROSS_PAGE_REJECT_ROOT = "https://www.ergoveritas.com/.well-known/certscore-canary/cross-page-reject-v1/" as const;
 export const KLARO_LOOPBACK_CANARY_PATH = "/.well-known/certscore-canary/cross-page-reject-klaro-v1/" as const;
 export const ERGOVERITAS_KLARO_CANARY_ROOT = `https://www.ergoveritas.com${KLARO_LOOPBACK_CANARY_PATH}` as const;
+export const ERGOVERITAS_KLARO_AUDIT_ROOT = "https://www.ergoveritas.com/.well-known/certscore-canary/cross-page-reject-klaro-audit-v1/" as const;
 export const ERGOVERITAS_NESTED_REJECT_ORIGIN = "https://d3o6ltn0513iqg.cloudfront.net";
 export const ERGOVERITAS_NESTED_REJECT_PATH = `${KLARO_LOOPBACK_CANARY_PATH}nested-v1/`;
-export const KLARO_LOOPBACK_CANARY_PAGES = ["dirty.html", "clean.html", "reject.html", "runtime-transport.html", "multilingual-rtl.html"] as const;
+export const ERGOVERITAS_THREE_PAGE_CANARIES = ["dirty.html", "clean.html"] as const;
+export const KLARO_LOOPBACK_CANARY_PAGES = [...ERGOVERITAS_THREE_PAGE_CANARIES, "reject.html", "runtime-transport.html", "multilingual-rtl.html"] as const;
 export const KLARO_LOOPBACK_CONSENT_COOKIE = "certscore_klaro_fixture";
 export const LOCAL_KLARO_REJECT_RETURN_FIXTURE_TTL_MS = 8_000;
 export const LOCAL_KLARO_REJECT_RETURN_GAP_MS = 12_000;
@@ -43,15 +45,23 @@ export function ergoVeritasKlaroRejectTarget(auditedUrl: string) {
   return ERGOVERITAS_KLARO_CANARY_ROOT + otherKlaroPage(auditedUrl.slice(ERGOVERITAS_KLARO_CANARY_ROOT.length));
 }
 
+export function ergoVeritasKlaroAuditRejectTarget(auditedUrl: string) {
+  const page = ["starter", "clean", "dirty"].find(name => auditedUrl === ERGOVERITAS_KLARO_AUDIT_ROOT + name + ".html");
+  if (page) return ERGOVERITAS_KLARO_AUDIT_ROOT + "reject.html?from=" + page;
+}
+
 function otherKlaroPage(page: string) {
   // The shared Reject page needs a different destination when it is itself audited.
   return page === "reject.html" ? "runtime-transport.html" : "reject.html";
 }
 
-function isExactLoopbackPage(value: string) {
+function isExactLoopbackPage(value: string, allowHttps = false) {
   try {
     const url = new URL(value);
-    return url.protocol === "http:" && url.hostname === "127.0.0.1" &&
+    const loopbackHttp = url.protocol === "http:" && url.hostname === "127.0.0.1";
+    const loopbackHttps = allowHttps && url.protocol === "https:" && Boolean(url.port) &&
+      (url.hostname === "127.0.0.1" || url.hostname === "localhost");
+    return (loopbackHttp || loopbackHttps) &&
       !url.username && !url.password && !url.search && !url.hash && url.href === value;
   } catch {
     return false;
@@ -59,11 +69,11 @@ function isExactLoopbackPage(value: string) {
 }
 
 export function isKlaroLoopbackHomepage(value: string) {
-  return isExactLoopbackPage(value) && new URL(value).pathname === "/";
+  return isExactLoopbackPage(value, true) && new URL(value).pathname === "/";
 }
 
 export function isKlaroLoopbackCanaryPage(value: string) {
-  return isExactLoopbackPage(value) && KLARO_LOOPBACK_CANARY_PAGES.some(page => new URL(value).pathname === KLARO_LOOPBACK_CANARY_PATH + page);
+  return isExactLoopbackPage(value, true) && KLARO_LOOPBACK_CANARY_PAGES.some(page => new URL(value).pathname === KLARO_LOOPBACK_CANARY_PATH + page);
 }
 
 type LocalKlaroEnvironment = Record<string, string | undefined>;
@@ -175,10 +185,23 @@ const route = {
   auditedUrl: z.string().max(500),
   rejectUrl: z.string().max(500),
 };
+export const SAME_ORIGIN_CROSS_PAGE_REJECT_POLICY = "verified_same_origin.v1" as const;
+
+export function isExactHttpsCrossPageRejectPair(auditedUrl: string, rejectUrl: string) {
+  if (auditedUrl === rejectUrl || !URL.canParse(auditedUrl) || !URL.canParse(rejectUrl)) return false;
+  const audited = new URL(auditedUrl);
+  const reject = new URL(rejectUrl);
+  return audited.origin === reject.origin && audited.pathname !== reject.pathname &&
+    audited.href === auditedUrl && reject.href === rejectUrl &&
+    [audited, reject].every(url => url.protocol === "https:" && !url.username && !url.password && !url.hash);
+}
+
 function sameOriginPair(input: { auditedUrl: string; rejectUrl: string }) {
   return isErgoVeritasCrossPageRejectPair(input.auditedUrl, input.rejectUrl) ||
     isErgoVeritasHomepageRejectPair(input.auditedUrl, input.rejectUrl) ||
     ergoVeritasKlaroRejectTarget(input.auditedUrl) === input.rejectUrl ||
+    ergoVeritasKlaroAuditRejectTarget(input.auditedUrl) === input.rejectUrl ||
+    klaroLoopbackRejectTarget(input.auditedUrl) === input.rejectUrl ||
     isExactLoopbackPage(input.auditedUrl) && isExactLoopbackPage(input.rejectUrl) &&
     input.auditedUrl !== input.rejectUrl &&
     new URL(input.auditedUrl).origin === new URL(input.rejectUrl).origin;
@@ -187,6 +210,8 @@ function sameOriginPair(input: { auditedUrl: string; rejectUrl: string }) {
 export const crossPageRejectPilotSchema = z.object({
   ...route,
   contractVersion: z.literal(CROSS_PAGE_REJECT_PILOT_VERSION),
+  routePolicy: z.literal(SAME_ORIGIN_CROSS_PAGE_REJECT_POLICY).optional(),
+  localScopeScanId: z.string().uuid().optional(),
   fixtureResourceOrigin: z.string().min(1).max(100).optional(),
   captureCrossOriginAnalytics: z.boolean().optional(),
   captureIframeAnalytics: z.boolean().optional(),
@@ -196,7 +221,12 @@ export const crossPageRejectPilotSchema = z.object({
   ]).optional(),
   captureNestedIframeAnalytics: z.literal(true).optional(),
 }).strict().refine(input => {
-  if (!sameOriginPair(input)) return false;
+  if (input.routePolicy) {
+    return !!input.localScopeScanId && isExactHttpsCrossPageRejectPair(input.auditedUrl, input.rejectUrl) &&
+      !input.fixtureResourceOrigin && !input.captureCrossOriginAnalytics && !input.captureIframeAnalytics &&
+      !input.captureWorkerAnalytics && !input.fixtureCrossOriginFrameOrigin && !input.captureNestedIframeAnalytics;
+  }
+  if (input.localScopeScanId || !sameOriginPair(input)) return false;
   if (input.fixtureCrossOriginFrameOrigin === ERGOVERITAS_NESTED_REJECT_ORIGIN) {
     return isErgoVeritasKlaroChoiceCanaryPage(input.auditedUrl) &&
       ergoVeritasKlaroRejectTarget(input.auditedUrl) === input.rejectUrl &&
@@ -290,7 +320,7 @@ const fixtureAnalyticsCapture = z.object({
 
 const returnSample = pageSample.extend({
   localStorageDecision: z.object({
-    key: z.literal(KLARO_LOOPBACK_CONSENT_COOKIE),
+    key: z.string().regex(/^[a-zA-Z0-9_:-]{1,80}$/),
     onReject: z.literal("denied"),
     onReturn: z.object({
       start: z.enum(["denied", "accepted", "absent", "unknown"]),
@@ -301,12 +331,28 @@ const returnSample = pageSample.extend({
     scope: z.literal("permitted_same_origin_requests"),
     requests: sampledRequest.array().max(32),
   }).strict().optional(),
+  unclassifiedJsonRequests: z.number().int().positive().max(32).optional(),
+  unclassifiedJsonResources: z.array(z.string().regex(/^[a-z][a-z_-]{0,47}\.json$/i)).max(32).optional(),
+  sameOriginActivity: sampledRequest.extend({
+    fixturePurpose: z.enum(["advertising", "analytics", "session_replay"]).optional(),
+  }).array().max(32).optional(),
+  sameOriginActivityScope: z.literal("main_document_same_origin_get").optional(),
   crossOriginAnalytics: fixtureAnalyticsCapture.optional(),
   iframeAnalytics: fixtureAnalyticsCapture.optional(),
   workerAnalytics: fixtureAnalyticsCapture.optional(),
   crossOriginIframeAnalytics: fixtureAnalyticsCapture.extend({ attribution: z.literal("nested").optional() }).optional(),
   decisionCookie: z.enum(["sent", "not_sent", "unknown"]),
   decisionReadback: decision,
+  pageAccess: z.object({
+    interaction: z.literal("open_page_guide"),
+    status: z.enum(["completed", "unverified"]),
+    checkedAtMs: duration,
+    network: z.object({
+      startedAtMs: duration,
+      coverage: z.enum(["complete", "limited"]),
+      crossOriginRequests: z.number().int().nonnegative().max(128),
+    }).strict().optional(),
+  }).strict().optional(),
   prompt: z.object({ start: prompt, end: prompt }).strict(),
   consentTimeline: z.object({
     transitions: z.array(z.object({ offsetMs: duration, decision, prompt }).strict()).min(1).max(32),
@@ -320,6 +366,9 @@ const returnSample = pageSample.extend({
   const outsideReturn = (request: z.infer<typeof sampledRequest>) =>
     request.method !== "GET" || request.status < 200 || request.status >= 300 || request.completion !== "finished" ||
     request.startedAtMs < page.navigationStartedAtMs || request.startedAtMs > page.observedUntilMs;
+  if (page.sameOriginActivity?.some(outsideReturn)) {
+    context.addIssue({ code: z.ZodIssueCode.custom, message: "Same-origin requests must finish within the return interval" });
+  }
   const analyticsPaths = ["/fixture-resources/analytics.json", ERGOVERITAS_NESTED_REJECT_PATH + "analytics.json"];
   if ([...(page.crossOriginAnalytics?.requests ?? []), ...(page.iframeAnalytics?.requests ?? []),
       ...(page.workerAnalytics?.requests ?? [])].some(request => !analyticsPaths.includes(request.path) || outsideReturn(request)) ||
@@ -351,6 +400,7 @@ const returnScoringEvidence = z.object({
 export const crossPageRejectEvidenceSchema = z.object({
   ...route,
   contractVersion: z.literal(RECEIPT_VERSION),
+  routePolicy: z.literal(SAME_ORIGIN_CROSS_PAGE_REJECT_POLICY).optional(),
   synthetic: z.literal(true),
   outcome: z.enum(["completed", "link_unavailable", "reject_unverified", "return_incomplete", "baseline_incomplete"]),
   termination: crossPageRejectTerminationSchema.optional(),
@@ -371,9 +421,43 @@ export const crossPageRejectEvidenceSchema = z.object({
   returnScoringEvidence: returnScoringEvidence.optional(),
   elapsedMs: duration,
 }).strict().superRefine((input, context) => {
-  if (!sameOriginPair(input)) context.addIssue({ code: z.ZodIssueCode.custom, message: "Expected an exact authorized canary or loopback pair" });
-  if (input.returned?.localStorageDecision && !isKlaroLoopbackRejectPair(input.auditedUrl, input.rejectUrl)) {
-    context.addIssue({ code: z.ZodIssueCode.custom, message: "Expected an exact Klaro loopback pair for local storage evidence" });
+  const validPair = input.routePolicy
+    ? isExactHttpsCrossPageRejectPair(input.auditedUrl, input.rejectUrl)
+    : sameOriginPair(input);
+  if ((input.returned?.unclassifiedJsonResources?.length ?? 0) > (input.returned?.unclassifiedJsonRequests ?? 0)) {
+    context.addIssue({ code: z.ZodIssueCode.custom, message: "Resource samples exceed the observed JSON request count" });
+  }
+  if (!validPair) context.addIssue({ code: z.ZodIssueCode.custom, message: "Expected an exact authorized cross-page route" });
+  const returned = input.returned;
+  const cookieReadback = returned?.decisionCookie === "sent" && returned.decisionReadback !== "unknown";
+  const savedReject = returned?.decisionReadback === "denied" &&
+    (cookieReadback || returned.localStorageDecision?.onReturn.end === "denied");
+  if ((returned?.sameOriginActivity || returned?.unclassifiedJsonRequests) &&
+      (!input.routePolicy || input.outcome !== "completed" || (!cookieReadback && !savedReject))) {
+    context.addIssue({ code: z.ZodIssueCode.custom, message: "Same-origin activity requires a verified return" });
+  }
+  if (returned?.sameOriginActivityScope && (!returned.sameOriginActivity || !savedReject ||
+      returned.requestedWindowMs <= 0 || returned.observedWindowMs < returned.requestedWindowMs)) {
+    context.addIssue({ code: z.ZodIssueCode.custom, message: "A scoped activity count requires a completed observation with saved Reject" });
+  }
+  const localStorage = input.returned?.localStorageDecision;
+  if (localStorage && (input.routePolicy ? input.returned!.decisionCookie !== "not_sent" ||
+      input.returned!.deliveryAssessment !== "not_applicable" ||
+      (input.returned!.decisionReadback === "denied" && localStorage.onReturn.end !== "denied")
+    : localStorage.key !== KLARO_LOOPBACK_CONSENT_COOKIE || !isKlaroLoopbackRejectPair(input.auditedUrl, input.rejectUrl))) {
+    context.addIssue({ code: z.ZodIssueCode.custom, message: "Local storage evidence must match the authorized return route" });
+  }
+  const access = input.returned?.pageAccess;
+  if (access && input.returned && (!isKlaroLoopbackRejectPair(input.auditedUrl, input.rejectUrl) ||
+      !(isKlaroLoopbackHomepage(input.auditedUrl) || isLocalKlaroRejectReturnPage(input.auditedUrl)) ||
+      input.outcome !== "completed" || (access.network
+        ? access.network.startedAtMs < input.returned.navigationStartedAtMs || access.network.startedAtMs > access.checkedAtMs ||
+          access.checkedAtMs >= input.returned.observedUntilMs ||
+          (access.status !== "completed" && access.network.coverage === "complete")
+        : access.checkedAtMs < input.returned.observedUntilMs) ||
+      access.checkedAtMs > input.elapsedMs ||
+      (access.status === "completed" && input.returned.decisionReadback !== "denied"))) {
+    context.addIssue({ code: z.ZodIssueCode.custom, message: "Page access requires a completed exact loopback return" });
   }
   const liveNested = isErgoVeritasKlaroChoiceCanaryPage(input.auditedUrl) &&
     ergoVeritasKlaroRejectTarget(input.auditedUrl) === input.rejectUrl &&
@@ -432,9 +516,11 @@ export const fullSiteCrossPageRejectSchema = z.object({
   ]),
 }).strict().refine(({ scanId, auditedUrl, result }) => result.status !== "observed" || (
   result.evidence.scanId === scanId && result.evidence.auditedUrl === auditedUrl &&
-  (isErgoVeritasCrossPageRejectPair(auditedUrl, result.evidence.rejectUrl) ||
+  (result.evidence.routePolicy === SAME_ORIGIN_CROSS_PAGE_REJECT_POLICY ||
+    isErgoVeritasCrossPageRejectPair(auditedUrl, result.evidence.rejectUrl) ||
     isErgoVeritasHomepageRejectPair(auditedUrl, result.evidence.rejectUrl) ||
     ergoVeritasKlaroRejectTarget(auditedUrl) === result.evidence.rejectUrl ||
+    ergoVeritasKlaroAuditRejectTarget(auditedUrl) === result.evidence.rejectUrl ||
     isKlaroLoopbackRejectPair(auditedUrl, result.evidence.rejectUrl))
 ));
 

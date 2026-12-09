@@ -1,19 +1,21 @@
 import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ERGOVERITAS_KLARO_CANARY_ROOT, fullSiteCrossPageRejectSchema } from "@certscore/contracts";
+import { KLARO_LOOPBACK_CANARY_PATH, fullSiteCrossPageRejectSchema } from "@certscore/contracts";
 import { captureCaliforniaRejectRequest } from "../../../../packages/certscore-scan-core/src/california-reject-request";
 import { afterRejectClickProjection, afterRejectProjection } from "../../lib/scans/test-fixtures/after-reject-scoring";
 import { verifiedCaliforniaPostRejectFinding } from "../../lib/scans/california-post-reject-policy";
+import { projectCrossPageRejectServices } from "../../lib/scans/cross-page-reject-inventory";
 import { deriveCaliforniaRegulatoryScore } from "../../lib/scans/california-regulatory-score";
 import { californiaCoverageFixture, CA_FIXTURE_SOURCE, CA_FIXTURE_URL } from "./california-review-coverage.fixture";
 import { projectCaliforniaPrivacyReview } from "./california-privacy-review-projection";
 import { crossPageRejectCaliforniaFindings } from "./cross-page-reject-california";
 
 const scanId = "36db94cc-09fb-4634-887f-ede6a0a2d3db";
-const auditedUrl = ERGOVERITAS_KLARO_CANARY_ROOT + "dirty.html";
+const loopbackCanaryRoot = "http://127.0.0.1:3486" + KLARO_LOOPBACK_CANARY_PATH;
+const auditedUrl = loopbackCanaryRoot + "clean.html";
 const completedAt = "2026-12-05T18:00:00.000Z";
-const rejectUrl = ERGOVERITAS_KLARO_CANARY_ROOT + "reject.html";
+const rejectUrl = loopbackCanaryRoot + "reject.html";
 
 function fixture() {
   const sample = { documentId: "a".repeat(16), navigationStartedAtMs: 0, observedUntilMs: 50,
@@ -47,6 +49,7 @@ function fixture() {
 
 test("qualified collection in the fresh return document passes the canonical California Reject policy", () => {
   const receipt = fullSiteCrossPageRejectSchema.parse(fixture());
+  assert.deepEqual(projectCrossPageRejectServices(receipt), ["LinkedIn Ads Pixel"]);
   const assessments = crossPageRejectCaliforniaFindings(receipt, scanId, auditedUrl, completedAt).flatMap(finding => {
     const qualified = verifiedCaliforniaPostRejectFinding(finding);
     return qualified ? [qualified] : [];
@@ -92,6 +95,7 @@ test("legacy fixture activity and unattributed, incomplete or conflicting return
   changed.result.evidence.returned.decisionReadback = "accepted";
   for (const receipt of [{ ...old, result: { ...old.result, evidence: oldEvidence } }, wrongDocument, late, changed]) {
     assert.deepEqual(crossPageRejectCaliforniaFindings(receipt, scanId, auditedUrl, completedAt), []);
+    assert.deepEqual(projectCrossPageRejectServices(fullSiteCrossPageRejectSchema.parse(receipt)), []);
   }
 });
 

@@ -2,12 +2,12 @@ import type {Page} from "playwright";
 import {clearTimeout, setTimeout} from "node:timers";
 import {consentFooterOptOutObservationSchema, PRIVACY_CHOICE_ENTRANCE_LABEL_PATTERN,
   FOOTER_SHORT_OPT_OUT_LABEL_PATTERN, FOOTER_LINK_OPT_OUT_LABEL_PATTERN, FOOTER_ABBREVIATED_OPT_OUT_LABEL,
-  FOOTER_PRIVACY_ROUTE_PATH_PATTERN, ONETRUST_FOOTER_SETTINGS_ID_SELECTOR, ADS_PRIVACY_CHOICES_LABEL, footerStripSelectors,
+  FOOTER_PRIVACY_ROUTE_PATH_PATTERN, ONETRUST_FOOTER_SETTINGS_ID_SELECTOR, footerStripSelectors,
   FOOTER_PRIVACY_CHOICES_WITH_TAB_NOTICE, FOOTER_TAB_NOTICE_PRIVACY_PATH, FOOTER_STATE_PRIVACY_LABEL, FOOTER_STATE_PRIVACY_PATH,
   FOOTER_SALE_AND_ADS_LABEL_PATTERN, FOOTER_SALE_AND_ADS_PATH, FOOTER_PRIVACY_POLICY_PATH, FOOTER_COOKIE_POLICY_PATH,
-  ONETRUST_ALTERNATE_FOOTER_SETTINGS_ID_SELECTOR, FOOTER_ROKU_PRIVACY_CHOICES_LABEL, FOOTER_ROKU_PRIVACY_CHOICES_URL,
+  ONETRUST_ALTERNATE_FOOTER_SETTINGS_ID_SELECTOR,
   FOOTER_COOKIE_PREFERENCES_SALE_LABEL, FOOTER_REGISTER_CA_POLICY_PATH,
-  FOOTER_SELL_DATA_LABEL, FOOTER_CA_PREFIXED_SALE_LABEL_PATTERN, FOOTER_WOOT_ADS_CHOICES_URL,
+  FOOTER_SELL_DATA_LABEL, FOOTER_CA_PREFIXED_SALE_LABEL_PATTERN,
   FOOTER_HEARST_SALE_ADS_LABEL, FOOTER_SENSITIVE_DATA_LABEL, FOOTER_SENSITIVE_DATA_WEBFORM_LABEL,
   FOOTER_SALE_SHARING_REQUEST_LABEL, FOOTER_SALE_SHARING_REQUEST_PATH,
   FOOTER_SLASH_SALE_BUTTON_LABEL, FOOTER_SLASH_SALE_FORM_LABEL, FOOTER_SLASH_SALE_FORM_PATH,
@@ -109,16 +109,16 @@ export async function captureConsentFooterOptOutWithOutcome(input: FooterCapture
       pattern: PRIVACY_CHOICE_ENTRANCE_LABEL_PATTERN.source, shortPattern: FOOTER_SHORT_OPT_OUT_LABEL_PATTERN.source,
       linkPattern: FOOTER_LINK_OPT_OUT_LABEL_PATTERN.source, shortLabel: FOOTER_ABBREVIATED_OPT_OUT_LABEL,
       privacyRoutePattern: FOOTER_PRIVACY_ROUTE_PATH_PATTERN.source, settingsIdSelector: ONETRUST_FOOTER_SETTINGS_ID_SELECTOR,
-      adsLabel: ADS_PRIVACY_CHOICES_LABEL, strips: footerStripSelectors,
+      strips: footerStripSelectors,
       scopedNames: {tabNotice: FOOTER_PRIVACY_CHOICES_WITH_TAB_NOTICE.source, tabPath: FOOTER_TAB_NOTICE_PRIVACY_PATH.source,
         stateLabel: FOOTER_STATE_PRIVACY_LABEL, statePath: FOOTER_STATE_PRIVACY_PATH,
         combinedLabel: FOOTER_SALE_AND_ADS_LABEL_PATTERN.source, combinedPath: FOOTER_SALE_AND_ADS_PATH,
         policyPath: FOOTER_PRIVACY_POLICY_PATH.source, cookiePolicyPath: FOOTER_COOKIE_POLICY_PATH}, reviewedFooter: {
-        registerPath: FOOTER_REGISTER_CA_POLICY_PATH, rokuLabel: FOOTER_ROKU_PRIVACY_CHOICES_LABEL,
-        rokuUrl: FOOTER_ROKU_PRIVACY_CHOICES_URL, publisherLabel: FOOTER_COOKIE_PREFERENCES_SALE_LABEL,
+        registerPath: FOOTER_REGISTER_CA_POLICY_PATH,
+        publisherLabel: FOOTER_COOKIE_PREFERENCES_SALE_LABEL,
         alternateSettingsId: ONETRUST_ALTERNATE_FOOTER_SETTINGS_ID_SELECTOR,
         sellDataLabel: FOOTER_SELL_DATA_LABEL, caPrefixedSale: FOOTER_CA_PREFIXED_SALE_LABEL_PATTERN.source,
-        wootAdsUrl: FOOTER_WOOT_ADS_CHOICES_URL, hearstLabel: FOOTER_HEARST_SALE_ADS_LABEL,
+        hearstLabel: FOOTER_HEARST_SALE_ADS_LABEL,
         sensitiveLabel: FOOTER_SENSITIVE_DATA_LABEL, sensitiveWebformLabel: FOOTER_SENSITIVE_DATA_WEBFORM_LABEL,
         contractedSale: FOOTER_CONTRACTED_SALE_LABEL_PATTERN.source,
         hearstLink: FOOTER_HEARST_SALE_ADS_LINK_PATTERN.source, hearstLinkPath: FOOTER_HEARST_SALE_ADS_LINK_PATH,
@@ -184,11 +184,11 @@ export async function captureConsentFooterOptOutWithOutcome(input: FooterCapture
 // Serialized into the main frame. Uses bounded viewport reads without opening controls or scrolling nested containers.
 async function readFooter(input: {expectedUrl: string; sameSiteDomain: string | null; aemFooter: {root: string; link: string; path: string};
   pattern: string; shortPattern: string; linkPattern: string;
-  shortLabel: string; privacyRoutePattern: string; settingsIdSelector: string; adsLabel: string; strips: typeof footerStripSelectors;
+  shortLabel: string; privacyRoutePattern: string; settingsIdSelector: string; strips: typeof footerStripSelectors;
   scopedNames: {tabNotice: string; tabPath: string; stateLabel: string; statePath: string; combinedLabel: string; combinedPath: string;
     policyPath: string; cookiePolicyPath: string};
-  reviewedFooter: {registerPath: string; rokuLabel: string; rokuUrl: string; publisherLabel: string; alternateSettingsId: string;
-    sellDataLabel: string; caPrefixedSale: string; wootAdsUrl: string; hearstLabel: string; sensitiveLabel: string; sensitiveWebformLabel: string;
+  reviewedFooter: {registerPath: string; publisherLabel: string; alternateSettingsId: string;
+    sellDataLabel: string; caPrefixedSale: string; hearstLabel: string; sensitiveLabel: string; sensitiveWebformLabel: string;
     contractedSale: string; hearstLink: string; hearstLinkPath: string; saleSharingRequestLabel: string; saleSharingRequestPath: string;
     slashSaleButtonLabel: string; slashSaleFormLabel: string; slashSaleFormPath: string;
     shortSaleSharingLabel: string; saleSharingDialogLabel: string; dataPrivacyPreferencesPath: string};
@@ -371,9 +371,7 @@ async function readFooter(input: {expectedUrl: string; sameSiteDomain: string | 
   function isCombinedSaleAdsRoute(anchor: HTMLAnchorElement, label: string): boolean {
     if (!combinedLabel.test(label) || anchor.pathname !== input.scopedNames.combinedPath) return false;
     if (!label.includes("opt-out")) return true;
-    const reviewedCharterRoute = /^https:\/\/(?:www\.)?spectrumlocalnews\.com$/.test(location.origin) &&
-      /^https:\/\/(?:www\.)?spectrum\.com$/.test(anchor.origin);
-    return !anchor.search && !anchor.hash && (anchor.origin === location.origin || reviewedCharterRoute);
+    return !anchor.search && !anchor.hash && anchor.origin === location.origin;
   }
   function isLegalRailRoute(element: Element): element is HTMLAnchorElement {
     return element instanceof HTMLAnchorElement && element.protocol === "https:" && element.origin === location.origin &&
@@ -594,11 +592,7 @@ async function readFooter(input: {expectedUrl: string; sameSiteDomain: string | 
       isEnsightenFooterSettings(element, scopeElement, text);
     if (element.matches(ensightenFooterAnchor) && !ensightenSettings) return;
     if (onetrustTextOwner && !onetrustTextSettings) return;
-    const ads = label.toLowerCase() === input.adsLabel && location.origin === "https://www.amazon.com" &&
-      scopeElement.id === "navFooter" && scope === "contentinfo" && element instanceof HTMLAnchorElement &&
-      (element.href === "https://www.amazon.com/privacyprefs" ||
-        element.href === "https://www.amazon.com/privacyprefs?ref_=footer_iba");
-    let controlWitness: Candidate["controlWitness"] = ads ? "amazon_ads_privacy_choices" : undefined;
+    let controlWitness: Candidate["controlWitness"];
     if (webDestination) {
       const path = webDestination.pathname;
       if (name === input.shortLabel && privacyRoutePattern.test(path)) controlWitness = "abbreviated_privacy_route";
@@ -609,13 +603,9 @@ async function readFooter(input: {expectedUrl: string; sameSiteDomain: string | 
           !webDestination.search && !webDestination.hash && scopeElement.matches("footer#footer") &&
           !!element.closest("footer#footer > #footer-inner #footer-legal-items-rows > li.footer-legal-row-item"))
         controlWitness = "hearst_sale_ads_link";
-      else if (name === input.reviewedFooter.rokuLabel && webDestination.href === input.reviewedFooter.rokuUrl) controlWitness = "roku_privacy_choices";
       else if (footerColumn) controlWitness = "named_privacy_policy_entrance";
       else if (caPrefixedSale.test(name) && scopeElement.matches(caLegalBar) && webDestination.origin === location.origin && path === "/ccpa")
         controlWitness = "ca_prefixed_sale_link";
-      else if (name === input.adsLabel && scopeElement.matches("footer#global-footer") && !!element.closest(".privacy") &&
-          location.origin === "https://www.woot.com" && webDestination.href === input.reviewedFooter.wootAdsUrl)
-        controlWitness = "woot_ads_privacy_choices";
       else if (isSensitiveDataFooterLink(element, scopeElement))
         controlWitness = "sale_sharing_and_sensitive_data";
       else if (name === input.reviewedFooter.sensitiveWebformLabel && scopeElement.matches("footer") &&

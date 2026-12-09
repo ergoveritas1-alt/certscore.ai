@@ -1,5 +1,5 @@
 import {createHash} from "node:crypto";
-import {classifyPrivacySurface,policyChoiceMethodsSchema,reviewedOptOutPolicyOwner,type CanonicalEvidenceBundle} from "@certscore/contracts";
+import {classifyPrivacySurface,policyChoiceMethodsSchema,type CanonicalEvidenceBundle} from "@certscore/contracts";
 
 const hash=(value:string)=>createHash("sha256").update(value).digest("hex");
 function displayUrl(value:string|undefined){
@@ -29,10 +29,9 @@ export function projectPolicyChoiceMethods(bundle:CanonicalEvidenceBundle,source
     if(surfaces.filter(row=>row.observationId===link.observationId).length!==1)continue;
     const parents=surfaces.filter(row=>row.observationId===link.parentObservationId);
     const parent=parents.length===1?parents[0]:undefined;
-    const reviewedOwner=parent?.finalUrl&&parent.retrievedAt?reviewedOptOutPolicyOwner(documentUrl,parent.finalUrl,parent.retrievedAt):undefined;
     if(!parent||!["privacy_policy","california_notice"].includes(parent.surfaceType)||parent.status!=="fetched"||
        parent.documentEvaluationState!=="usable"||parent.documentRole!=="policy_document"||parent.translationApplied===true||
-       !["target_controller","first_party_brand"].includes(parent.targetRelationship??"")&&!reviewedOwner||
+       !["target_controller","first_party_brand"].includes(parent.targetRelationship??"")||
        parent.linkObservationState!=="observed"||parent.directlyLinkedFromScannedPage!==true||
        parent.parentObservationId||parent.traversalDepth||
        !["footer_link","header_link","page_text_link"].includes(parent.discoveryMethod)||
@@ -50,12 +49,12 @@ export function projectPolicyChoiceMethods(bundle:CanonicalEvidenceBundle,source
     if(!destination)continue;
     const row={label:link.linkText,kind:kind as "do_not_sell_or_share"|"your_privacy_choices",method,destination,
       sourceDocumentUrl,sourceDocumentUrlSha256:hash(parent.finalUrl!),evidenceRef:`policy-surface:${link.observationId}`,
-      parentEvidenceRef:`policy-surface:${parent.observationId}`,...(reviewedOwner?{ownerBinding:{relationshipId:reviewedOwner.id,observedAt:parent.retrievedAt!}}:{})};
-    const candidate={version:reviewedOwner||methods.some(m=>m.ownerBinding)?"policy_choice_methods.v2":"policy_choice_methods.v1",scanId:bundle.scanId,reportDocumentUrl:documentUrl,sourceBundleSha256:source.sha256,scope:"linked_policy_document",
+      parentEvidenceRef:`policy-surface:${parent.observationId}`};
+    const candidate={version:"policy_choice_methods.v1",scanId:bundle.scanId,reportDocumentUrl:documentUrl,sourceBundleSha256:source.sha256,scope:"linked_policy_document",
       homepagePresence:"not_established",saleSharingScope:"not_assessed",effectiveness:"not_verified",methods:[...methods,row]};
     if(policyChoiceMethodsSchema.safeParse(candidate).success)methods.push(row);
   }
-  const parsed=policyChoiceMethodsSchema.safeParse({version:methods.some(m=>m.ownerBinding)?"policy_choice_methods.v2":"policy_choice_methods.v1",scanId:bundle.scanId,reportDocumentUrl:documentUrl,sourceBundleSha256:source.sha256,
+  const parsed=policyChoiceMethodsSchema.safeParse({version:"policy_choice_methods.v1",scanId:bundle.scanId,reportDocumentUrl:documentUrl,sourceBundleSha256:source.sha256,
     scope:"linked_policy_document",homepagePresence:"not_established",saleSharingScope:"not_assessed",effectiveness:"not_verified",methods});
   return parsed.success?parsed.data:undefined;
 }

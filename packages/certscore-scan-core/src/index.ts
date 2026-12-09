@@ -1,3 +1,4 @@
+import { inventoryPageLinks } from "./inventory-page-links.js";
 import {retainGpcRecoveryLedger} from "./gpc-navigation-recovery";
 export { buildGpcCmpStateComparison } from "./gpc-cmp-state-comparison.js";
 import { serializeCanonicalEvidenceArtifact } from "@certscore/contracts/dist/canonical-evidence-artifact.js";
@@ -62,7 +63,7 @@ import {
 import { isExplicitBlockingChallengeText } from "./consent-geometry-access.js";
 import { resolveCanonicalVendor, resolveVendorObservations } from "@certscore/vendor-resolver";
 import { isKnownCmpInfrastructureHost, type ScanNoGoReasonCode } from "@website-signal-risk-scanner/shared";
-import { chromium, type Browser, type BrowserContext, type BrowserContextOptions } from "playwright";
+import { chromium, type Browser, type BrowserContext, type BrowserContextOptions, type Page } from "playwright";
 import { createArtifactWriter, type ArtifactWriter } from "./artifact-writer.js";
 import { withBoundedCookieInitiatorMetadata } from "./bounded-initiator-url.js";
 import {
@@ -646,7 +647,7 @@ export async function runScan(input: RunScanInput): Promise<CanonicalEvidenceBun
         onInventoryPage: input.resourceInventoryCrawl && evidenceLane === "runtime_evidence" ? async page => {
           const configuration = inventoryConfiguration(input.region ?? "local", input.profile === "tiny" ? "tiny" : "standard", leanPreConsent ? "fast" : "full");
           resourceInventoryContext = { finalUrl: page.url(), configuration, configurationHash: inventoryHash(configuration),
-            links: input.resourceInventoryDiscovery ? (await page.locator("a[href]").evaluateAll(nodes => nodes.slice(0, 5000).map(node => (node as HTMLAnchorElement).href))).filter(url => url.length <= 2000) : [] };
+            ...await inventoryPageLinks(page, input.resourceInventoryDiscovery === true) };
         } : undefined,
         runtimeGraph: input.crawlPageCapture?.inventoryGraph && evidenceLane === "runtime_evidence" ? {
           scanId: input.crawlPageCapture.inventoryGraph.pageId,
@@ -799,7 +800,7 @@ export async function runScan(input: RunScanInput): Promise<CanonicalEvidenceBun
         onInventoryPage: input.resourceInventoryCrawl && evidenceLane === "runtime_evidence" ? async page => {
           const configuration = inventoryConfiguration(input.region ?? "local", input.profile === "tiny" ? "tiny" : "standard", leanPreConsent ? "fast" : "full");
           resourceInventoryContext = { finalUrl: page.url(), configuration, configurationHash: inventoryHash(configuration),
-            links: input.resourceInventoryDiscovery ? (await page.locator("a[href]").evaluateAll(nodes => nodes.slice(0, 5000).map(node => (node as HTMLAnchorElement).href))).filter(url => url.length <= 2000) : [] };
+            ...await inventoryPageLinks(page, input.resourceInventoryDiscovery === true) };
         } : undefined,
         runtimeGraph: input.crawlPageCapture?.inventoryGraph && evidenceLane === "runtime_evidence" ? {
           scanId: input.crawlPageCapture.inventoryGraph.pageId,

@@ -1,11 +1,12 @@
+import { UnclassifiedJsonRequests } from "./unclassified-json-requests";
 import { JourneyEvidenceTable } from "./journey-evidence-table";
 import React from "react";
 import { crossPageRejectEvidenceForScan, fullSiteCrossPageRejectForScan, isErgoVeritasHomepageRejectPair, type CrossPageRejectEvidence, type CrossPageRejectTermination } from "@certscore/contracts";
-import { completedAnalyticsResponses, rejectJourneyReturnItems, successfulReplayResponses, summarizeRejectJourneys, type RejectJourneyReport } from "../../lib/scans/cross-page-reject-summary";
+import { completedAnalyticsResponses, rejectJourneyReturnItems, rejectReturnVerifiedWithoutCount, successfulReplayResponses, summarizeRejectJourneys, type RejectJourneyReport } from "../../lib/scans/cross-page-reject-summary";
 import { rejectReturnReadbackLabels as consent, rejectReturnCookieHeading, formatRejectReturnItemDetail, projectRejectReturnItemDetail, type RejectReturnReviewCookie } from "../../lib/scans/cross-page-reject-summary";
 import type { ReportReviewFocus } from "@certscore/api-contracts";
 import { formatReportSeconds } from "../../lib/scans/report-time";
-import { ConsentEvidenceChips, RejectPathSummary } from "./reject-path-summary";
+import { ConsentEvidenceChips, IdentifiedServiceChips, RejectPathSummary } from "./reject-path-summary";
 import { ConsentPageList } from "./consent-page-list";
 import { RuntimeObservationTimeline, type RuntimeObservationTimelineEvent } from "./runtime-observation-sections";
 
@@ -20,6 +21,8 @@ const cookie = { sent: "Sent", not_sent: "Absent from the return request", unkno
 const prompt = { visible: "Visible", hidden: "Hidden", unknown: "Could not verify" };
 const storedChoice = { denied: "Reject", accepted: "Accept", absent: "Absent", unknown: "Could not verify" };
 const storage = { present: "Present", absent: "Absent", unknown: "Could not verify" };
+const noReturnServices = "None identified in the saved return evidence.";
+const sameOriginGetScope = "Counts cover classified non-essential GET requests completed by the main page on the same origin.";
 const stageLabels: Record<CrossPageRejectTermination["stage"], string> = {
   baseline: "Initial visit to the audited page",
   select_b: "Selection of another page",
@@ -93,25 +96,49 @@ function CrossPageRejectTimeline({ evidence }: { evidence: CrossPageRejectEviden
   </>;
 }
 
-export function RejectJourneyDetails({ report, headingId, showTimeline = false, timelineOnly = false }: { report: RejectJourneyReport; headingId: string; showTimeline?: boolean; timelineOnly?: boolean }) {
+export function RejectJourneyDetails({ report, headingId, showTimeline = false, timelineOnly = false, siteOverview = false }: {
+  report: RejectJourneyReport; headingId: string; showTimeline?: boolean; timelineOnly?: boolean; siteOverview?: boolean;
+}) {
   const { count, incomplete, measured, completedWithoutCount } = summarizeRejectJourneys(report);
   const verified = report.results.filter(({ result }) => result.status === "observed" && result.evidence.reject).length;
+  const returnedWithReject = report.results.filter(({ result }) => result.status === "observed" &&
+    result.evidence.outcome === "completed" && result.evidence.returned?.decisionReadback === "denied").length;
+  const scopedCount = report.results.some(({ result }) => result.status === "observed" && result.evidence.returned?.sameOriginActivityScope);
+  const stopReasons = new Set(report.results.flatMap(({ result }) => {
+    if (result.status === "unavailable") return [crossPageRejectUnavailableReasons[result.reason]];
+    const stop = result.evidence.termination;
+    return stop ? [reasonLabels[stop.reason]] : [];
+  }));
   return <section id={showTimeline && !timelineOnly && !report.inventory ? "report-resource-inventory" : undefined} aria-labelledby={headingId}
     className={showTimeline ? "space-y-3" : "space-y-3 border-t border-slate-200 pt-3"}>
     <h4 id={headingId} className={showTimeline ? "sr-only" : "text-sm font-semibold text-slate-900"}>After rejecting on another page</h4>
-    {!showTimeline && report.results.length > 1 ? <>
+    {!showTimeline && (siteOverview || report.results.length > 1) ? <>
       <p>{verified} verified {verified === 1 ? "click" : "clicks"} · {measured} {measured === 1 ? "page" : "pages"} measured</p>
+      {[...stopReasons].map(reason => <p key={reason}>{reason}</p>)}
+      {returnedWithReject > 0 && <p>Reject was still saved on {returnedWithReject} verified {returnedWithReject === 1 ? "return" : "returns"}.</p>}
+      <UnclassifiedJsonRequests observations={report.results.flatMap(({ result }) => result.status === "observed" && result.evidence.returned ? [result.evidence.returned] : [])} when="on return" />
       {count !== null && <p>{count} {count === 1 ? "item" : "items"} after Reject</p>}
-      {completedWithoutCount > 0 && <p>The homepage return was verified. Tracking item counts cover the canaries.</p>}
+      {count !== null && scopedCount && <p>{sameOriginGetScope}</p>}
+      {completedWithoutCount > 0 && <p>{completedWithoutCount} {completedWithoutCount === 1 ? "verified return has" : "verified returns have"} limited tracking coverage.</p>}
     </> : null}
     {incomplete > 0 ? <p>{incomplete} {incomplete === 1 ? "observation was" : "observations were"} incomplete.</p> : null}
-    <ConsentPageList count={report.results.length} label="Pages tested after rejecting on another page">
-    {report.results.map(({ auditedUrl, result }) => {
+    {siteOverview ? <>
+      <IdentifiedServiceChips services={[...new Set(report.results.flatMap(({ scanId }) => report.servicesByScan?.[scanId] ?? []))]
+        .sort((a, b) => a.localeCompare(b))} emptyMessage={noReturnServices} />
+      <CrossPageRejectActivityChips items={report.results.flatMap(({ result }) =>
+        result.status === "observed" ? rejectJourneyReturnItems(result.evidence).items : [])} />
+    </>
+      : <ConsentPageList count={report.results.length} label="Pages tested after rejecting on another page">
+    {report.results.map(({ scanId, auditedUrl, result }) => {
       const details = result.status === "observed" ? <>
         {showTimeline && <CrossPageRejectTimeline evidence={result.evidence} />}
-        {!timelineOnly && (!showTimeline || !report.inventory) && <CrossPageRejectEvidenceDetails evidence={result.evidence} />}
+        {!timelineOnly && (!showTimeline || !report.inventory) &&
+          <CrossPageRejectEvidenceDetails evidence={result.evidence} services={report.servicesByScan?.[scanId]} />}
       </>
-        : <p>{crossPageRejectUnavailableReasons[result.reason]}</p>;
+        : <>
+          <p>{crossPageRejectUnavailableReasons[result.reason]}</p>
+          {!showTimeline && <IdentifiedServiceChips emptyMessage={noReturnServices} />}
+        </>;
       if (report.results.length === 1) return <div key={auditedUrl}>{details}</div>;
       const name = new URL(auditedUrl).pathname.split("/").filter(Boolean).at(-1) ?? "Starting page";
       let resultLabel = "Unavailable";
@@ -120,8 +147,7 @@ export function RejectJourneyDetails({ report, headingId, showTimeline = false, 
         if (complete || count > 0) {
           resultLabel = `${count} ${count === 1 ? "item" : "items"} after Reject`;
         } else {
-          resultLabel = result.evidence.outcome === "completed" &&
-            isErgoVeritasHomepageRejectPair(result.evidence.auditedUrl, result.evidence.rejectUrl) ? "Completed"
+          resultLabel = rejectReturnVerifiedWithoutCount(result.evidence) ? "Completed"
               : result.evidence.outcome === "completed" ? "Limited capture" : "Incomplete";
         }
       }
@@ -132,7 +158,7 @@ export function RejectJourneyDetails({ report, headingId, showTimeline = false, 
         <div className="border-t border-slate-100 py-2">{details}</div>
       </details>;
     })}
-    </ConsentPageList>
+    </ConsentPageList>}
   </section>;
 }
 
@@ -169,7 +195,16 @@ export function CrossPageRejectEvidenceCard({ value, scanId, auditedUrl, heading
   </section>;
 }
 
-export function CrossPageRejectActivitySummary({ evidence }: { evidence: CrossPageRejectEvidence }) {
+function CrossPageRejectActivityChips({ items }: { items: ReturnType<typeof rejectJourneyReturnItems>["items"] }) {
+  const chips = new Map(items.map(item => {
+    const detail = formatRejectReturnItemDetail(projectRejectReturnItemDetail(item));
+    const key = JSON.stringify([item.label, detail]);
+    return [key, { key, label: item.label, detail }];
+  }));
+  return <ConsentEvidenceChips label="Items observed after Reject" items={[...chips.values()]} />;
+}
+
+export function CrossPageRejectActivitySummary({ evidence, services }: { evidence: CrossPageRejectEvidence; services?: readonly string[] }) {
   const { count, complete, items } = rejectJourneyReturnItems(evidence);
   const returned = evidence.returned;
   const homepage = isErgoVeritasHomepageRejectPair(evidence.auditedUrl, evidence.rejectUrl);
@@ -217,11 +252,11 @@ export function CrossPageRejectActivitySummary({ evidence }: { evidence: CrossPa
     {homepage && returned && <p>{complete
       ? "This count covers non-essential requests completed within the permitted same-origin capture."
       : "A tracking item count could not be verified on the homepage return."}</p>}
-    <ConsentEvidenceChips label="Items observed after Reject" items={items.map(item => ({
-      key: item.kind === "request" ? item.id + ":" + item.request.path : item.id,
-      label: item.label,
-      detail: formatRejectReturnItemDetail(projectRejectReturnItemDetail(item)),
-    }))} />
+    {returned && <UnclassifiedJsonRequests observations={[returned]} when="on return" />}
+    {evidence.routePolicy && returned && <p>{returned.sameOriginActivityScope ? sameOriginGetScope
+      : "The request evidence covers successful reads to this site during the return."}</p>}
+    <IdentifiedServiceChips services={services} emptyMessage={noReturnServices} />
+    <CrossPageRejectActivityChips items={items} />
   </div>;
 }
 
@@ -254,8 +289,9 @@ export function CrossPageRejectCookieTable({ cookies, reviewFocus }: {
   </section>;
 }
 
-export function CrossPageRejectEvidenceDetails({ evidence, observationOnly = false }: {
+export function CrossPageRejectEvidenceDetails({ evidence, services, observationOnly = false }: {
   evidence: NonNullable<ReturnType<typeof crossPageRejectEvidenceForScan>>;
+  services?: readonly string[];
   observationOnly?: boolean;
 }) {
   const returned = evidence.returned;
@@ -268,7 +304,7 @@ export function CrossPageRejectEvidenceDetails({ evidence, observationOnly = fal
 
   return (
     <div>
-      {!observationOnly && <CrossPageRejectActivitySummary evidence={evidence} />}
+      {!observationOnly && <CrossPageRejectActivitySummary evidence={evidence} services={services} />}
       <details className="mt-3 text-xs leading-5 text-slate-600" open={termination || mismatch ? true : undefined}>
         <summary className="w-fit cursor-pointer rounded font-medium text-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-700">Observation details</summary>
         <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-2">

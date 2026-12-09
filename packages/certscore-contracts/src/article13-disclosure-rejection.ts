@@ -289,6 +289,9 @@ export function hasSubstantiveRetentionEvidence(value: string) {
   const dataContext = /\b(?:personal data|personal information|your data|your information|the data|data (?:you enter|in|collected)|account (?:data|information)|profile information|technical data|transaction data|records?|recordings?|comments?|metadata|server logs?|ip addresses?)\b/i;
   const lifecycleAction = /\b(?:retain(?:ed|ing)?|keep|kept|store(?:d)?|delete(?:d)?|erase(?:d)?|anonymi[sz](?:e|ed|ation))\b/i;
   const periodOrCriterion = /\b(?:for \d+\s*(?:days?|weeks?|months?|years?)|for (?:one|two|three|four|five|six|seven|eight|nine|ten) (?:days?|weeks?|months?|years?)|(?:set at|period (?:is|of)) \d+\s*(?:days?|weeks?|months?|years?)|indefinitely|as long as (?:is )?(?:necessary|required|we (?:need|require)|you (?:use|maintain)|(?:your |the )?account)|until (?:the account|you|closure|termination)|account (?:lifetime|closure|termination)|no longer (?:than )?(?:necessary|required)|purposes? for which (?:it|they|the data|the information) (?:was|were) (?:collected|processed))\b/i;
+  // Recognize named records as the direct object of a fixed-duration
+  // retention statement, including when the notice omits "personal data".
+  const namedRecordDuration = /^(?:we|the controller) (?:retain|keep|store) (?:our |your |the )?(?:(?:customer )?support (?:messages|tickets|correspondence)|(?:optional (?:product )?|product |marketing )?email subscription (?:details|data|information)|(?:routine )?application (?:event )?logs) for (?:up to )?[1-9]\d*\s*(?:days?|weeks?|months?|years?)\b/i;
   const explicitStoragePeriod = /\b(?:retention|storage) period of (?:the |your |personal )?(?:data|information)\b.{0,100}\b(?:is (?:set at )?|of )\d+\s*(?:days?|weeks?|months?|years?)\b/i.test(text);
   const completedPurpose = /\b(?:the data|data you enter|your data|personal data)\b.{0,160}\b(?:remain|stored?|kept|retained?)\b.{0,160}\buntil\b.{0,220}\b(?:purpose.{0,80}no longer applies|completed processing (?:your|the) (?:enquiry|inquiry|request))\b/i.test(text);
   // Retention tables state the lifecycle in their header, not in every cell.
@@ -302,7 +305,8 @@ export function hasSubstantiveRetentionEvidence(value: string) {
     /^data is retained\b/i.test(sentence) &&
     /\bafter which (?:it|the data) is (?:deleted|erased|anonymi[sz]ed)\b/i.test(sentence);
   return text.split(/(?<=[.!?])\s+/u).some((sentence) =>
-    (dataContext.test(sentence) || bareDataLifecycle(sentence)) && lifecycleAction.test(sentence) && periodOrCriterion.test(sentence)
+    (!sentence.endsWith("?") && namedRecordDuration.test(sentence)) ||
+    ((dataContext.test(sentence) || bareDataLifecycle(sentence)) && lifecycleAction.test(sentence) && periodOrCriterion.test(sentence))
   ) || Boolean(findBoundedRetentionCriterion(text)) || explicitStoragePeriod || completedPurpose || retentionTableRow || accountLifecycle ||
     PROVIDED_ACCOUNT_INFORMATION_RETENTION_PATTERN.test(text) ||
     COMPETITION_ENTRANT_RETENTION_PATTERN.test(text) ||

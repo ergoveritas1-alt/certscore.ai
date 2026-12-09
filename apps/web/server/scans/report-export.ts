@@ -1,4 +1,3 @@
-import { reportScanExecution } from "../../lib/scans/report-scan-execution";
 import { startingPageCrossPageRejectCaliforniaVisits } from "./cross-page-reject-california";
 import { projectReportPriorityFindings } from "../../lib/scans/report-priority-projection";
 import { retainedConsentAssessment } from "../../lib/scans/after-action-report-eligibility";
@@ -7,8 +6,6 @@ import { projectActionResourceInventory } from "../../lib/scans/action-resource-
 import {buildReportVisualReferences} from './report-visual-references';
 import {siteMetadataProjectionSchema,describeSiteTechnology} from '@certscore/contracts';
 import { redactGpcProducerBindings } from "../../lib/scans/gpc-public-evidence";
-import { buildTimelineReportModel } from "../../components/scans/report-lab/timeline-report-model";
-import { buildDetailedEvidenceExport } from "../../lib/scans/detailed-evidence-report";
 import { buildReportAppendixEvidence } from "./report-export-evidence";
 import { deriveCanonicalOverallScoreForReport } from "./canonical-overall-score";
 import { projectScanReportNoGo, resolveScanReportScore } from "../../lib/scans/scan-report-disposition";
@@ -370,14 +367,6 @@ export function buildCanonicalReportExport(scanRecord: ScanDetailResponse, fullS
   const siteIntegrity = selectSiteIntegrityFinding(canonical.ownerUnifiedFindings);
   const normalizedConcerns = canonical.normalizedConcerns as Array<Record<string, unknown>>;
   const focus = resolveReportReviewFocus(requestedFocus, scanRecord.scan.scanFromValue);
-  if (!noGo && focus === "gdpr_eprivacy" && !retainedPolicy && scanRecord.retainedPrivacyNotice?.scanId === scanRecord.scan.id) {
-    const model = buildTimelineReportModel(scanRecord);
-    if (model.resultDisposition !== "no_go") {
-      retainedPolicy = buildDetailedEvidenceExport({ ...model, reviewFocus: focus })
-        .detailedEvidence.sections.find(section => section.id === "policy");
-    }
-  }
-  const scanExecution = reportScanExecution(scanRecord.scan);
   const privacyAuditEvidence = readPrivacyAuditEvidence(scanRecord.runtimeArtifacts, scanRecord.scan.id);
   const metadata=siteMetadataProjectionSchema.safeParse(scanRecord.runtimeArtifacts?.siteMetadata);
   const pageInformation=metadata.success&&metadata.data.documentUrl===(assessment?.scan.finalUrl??assessment?.scan.requestedUrl)
@@ -425,8 +414,7 @@ export function buildCanonicalReportExport(scanRecord: ScanDetailResponse, fullS
     score,
     reviewFocus: focus,
     reviewFocusLabel: REVIEW_FOCUS_LABELS[focus],
-    reviewScope: reviewFocusScopeNote(focus, scanRecord.scan.scanFromValue,
-      scanExecution?.egressVerification === "unverified", scanExecution?.egressVerification === "verified_starting_page"),
+    reviewScope: reviewFocusScopeNote(focus, scanRecord.scan.scanFromValue),
     californiaScore,
     privacyAuditEvidence,
     accessibilityAudit: projectAccessibilityAuditSummary(scanRecord.runtimeArtifacts?.accessibilityAudit, scanRecord.scan.id),
@@ -441,7 +429,6 @@ export function buildCanonicalReportExport(scanRecord: ScanDetailResponse, fullS
       status: scanRecord.scan.status,
       scanType: scanRecord.scan.scanType,
       scanFrom: scanRecord.scan.scanFromValue,
-      ...(scanExecution ? { execution: scanExecution } : {}),
       createdAt: scanRecord.scan.createdAt,
       startedAt: scanRecord.scan.startedAt,
       completedAt: scanRecord.scan.completedAt,

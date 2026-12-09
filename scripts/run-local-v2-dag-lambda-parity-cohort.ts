@@ -1281,7 +1281,7 @@ function defaultLocalLambdaParityDebugOverrides() {
     preActionObservationMs: 5000,
     scenarioConcurrency: 1,
     scenarioResourceMode: "cmp_safe",
-    strongEvidenceMode: "webmd",
+
   };
 }
 

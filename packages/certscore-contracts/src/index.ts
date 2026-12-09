@@ -1164,6 +1164,7 @@ export const transportSecurityFormObservationSchema = z.object({
 const transportCertificateObservationSchema = z.object({
   inputUrl: transportUrlSchema,
   validCertificate: z.boolean().optional(),
+  negotiatedProtocol: z.enum(["TLSv1", "TLSv1.1", "TLSv1.2", "TLSv1.3"]).optional(),
   validationError: definitiveTransportCertificateErrorSchema.optional(),
   subject: z.string().max(240).optional(),
   issuer: z.string().max(240).optional(),
@@ -1200,6 +1201,7 @@ export const transportSecurityObservationSchema = z.object({
     attempted: z.boolean(),
     inputUrl: transportUrlSchema.optional(),
     validCertificate: z.boolean().optional(),
+    negotiatedProtocol: transportCertificateObservationSchema.shape.negotiatedProtocol,
     finalUrl: transportUrlSchema.optional(),
     certificateSubject: z.string().max(240).optional(),
     certificateIssuer: z.string().max(240).optional(),
@@ -3758,6 +3760,7 @@ const canonicalScanFields = {
   runtimeEvidenceClock: runtimeEvidenceClockSchema.optional(),
   resourceInventoryContext: z.object({
     finalUrl: z.string().max(2000), links: z.array(z.string().max(2000)).max(5000),
+    consentChoiceLink: z.string().url().max(500).optional(),
     configuration: z.record(z.unknown()), configurationHash: z.string().regex(/^[a-f0-9]{64}$/),
   }).optional(),
   scanId: z.string(),

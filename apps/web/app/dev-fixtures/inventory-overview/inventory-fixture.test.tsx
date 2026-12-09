@@ -32,15 +32,16 @@ test("current preview uses service groups and consistent distinct-resource total
   assert.doesNotMatch(html, /Expand Google Fonts/);
   assert.match(html, /Unattributed resources/);
   assert.match(html, /Google Static Assets/);
-  assert.equal(fixture.metrics[1]?.overview?.identifiedServices, 6);
-  assert.equal(fixture.metrics[1]?.overview?.distinctResources, 196);
-  const overview = fixture.metrics[1]!.overview!;
+  const overview = fixture.metrics.find(metric => metric.label === "Network requests")?.overview;
+  assert.ok(overview);
+  assert.equal(overview.identifiedServices, 6);
+  assert.equal(overview.distinctResources, 196);
   assert.equal(overview.distinctEmbeds, 3);
   assert.deepEqual(overview.distinctClassifications?.requests, { nonEssential: 0, review: 46, unclassified: 74, contextual: 76, essential: 0 });
   assert.equal(overview.distinctClassifications?.embeds.contextual, 3);
   const summary = renderToStaticMarkup(<ReportInventorySummary metrics={fixture.metrics} />);
   assert.doesNotMatch(summary, /805|205|296|304|>13<|Request events|Frame observations/);
-  assert.equal(fixture.metrics[2]!.value, 13); // Source event counts are preserved independently of display totals.
+  assert.equal(fixture.metrics.find(metric => metric.label === "Embedded frames")?.value, 13); // Source event counts are preserved independently of display totals.
   assert.equal(overview.distinctResources + overview.distinctStorage + overview.distinctEmbeds, fixture.inventory.resources.length);
   for (const mix of Object.values(fixture.inventory.mix)) assert.equal(mix?.reduce((sum, row) => sum + row.count, 0), 199);
   for (const label of ["Services", "Resources", "Services and their member resources", "Policy disclosure", "Location", "Type mix", "Evidence mix", "Purpose mix", "Site relationship", "Google Maps", "YouTube", "Collapse all"]) assert.ok(html.includes(label), label);
@@ -52,8 +53,9 @@ test("empty and large current-table fixtures keep their totals consistent", () =
   assert.equal(empty.inventory.resources.length, 0);
   assert.equal(empty.inventory.services.length, 0);
   const large = inventoryLayoutFixture("large", "page");
-  assert.equal(large.metrics[1]?.overview?.identifiedServices, 48);
-  assert.equal(large.metrics[1]?.overview?.distinctResources, 240);
+  const overview = large.metrics.find(metric => metric.label === "Network requests")?.overview;
+  assert.equal(overview?.identifiedServices, 48);
+  assert.equal(overview?.distinctResources, 240);
 });
 
 

@@ -305,22 +305,6 @@ export interface GpcResponse {
   evidenceUrl: string;
 }
 
-export interface SiteRejectCoverage {
-  pagesScanned: number;
-  clickCompletedPages: number;
-  cmpConfirmedPages: number;
-  activityMeasuredPages: number;
-  /** Each row describes an independent visit to that page. */
-  pages: Array<{
-    pageId: string;
-    url: string;
-    clickCompleted: boolean;
-    cmpConfirmed: boolean;
-    /** A null activity means measurement is unavailable. A complete measurement may have zero requests. */
-    activity: { windowMs: number; requestCount: number; coverage: "complete" | "limited" } | null;
-  }>;
-}
-
 export type CrossPageRejectItemDetail =
   | { id: "analytics" | "replay" | "nonessential_request"; kind: "request"; label: string; method: "GET" | "POST" | "HEAD" | "other"; resource: string; httpStatus: number }
   | { id: "storage"; kind: "storage"; label: string; storageKey: string; state: "present" };
@@ -476,7 +460,6 @@ export interface SiteAssessment {
   pagesScanned?: number;
   scoredPages: number | null;
   limitedPages: number | null;
-  rejectCoverage?: Omit<SiteRejectCoverage, "pages">;
   /** Retained GDPR/ePrivacy and California scores keyed by crawl page ID. */
   pageScores?: Record<string, { eu: number | null; ca: number | null }>;
   choiceCoverage?: {
@@ -486,6 +469,7 @@ export interface SiteAssessment {
     visibleGpcAcknowledgments: number;
   };
   crossPageReject?: CrossPageRejectAssessment;
+  individualSelection?: IndividualSelectionAssessment;
   withdrawalAfterAccept?: WithdrawalAssessment;
   laterRejectReturns?: LaterRejectReturnPage[];
   laterWithdrawalReturns?: LaterRejectReturnPage[];
@@ -513,7 +497,6 @@ export interface ScanResource extends ScanCreationMetadata {
   resultDisposition?: ScanResultDisposition;
   noGo?: ScanNoGoResult;
   scanFrom?: ScanFrom;
-  scanExecution?: { mode: "local"; egressVerification: "unverified" | "verified_starting_page" };
   createdAt?: string | null;
   startedAt?: string | null;
   completedAt?: string | null;

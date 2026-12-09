@@ -27,6 +27,7 @@ import {
   firstLayerOptOutGeometryDiagnosticSchema,
   verifyConsentControlInspection,
   verifiedMainFrameVisualCapture,
+  verifiedConsentVisualBounds,
   isInitialNecessaryOnlySelection, isInitialSelectionSubmit,
   initialConsentSelectionSchema,
   consentSessionAccessLimited,
@@ -678,13 +679,10 @@ function geometryInput(
       const measurement = visual.data[intent as "accept" | "reject"];
       const candidate = (Array.isArray(raw.candidates) ? raw.candidates : []).find((row): row is Record<string, unknown> =>
         Boolean(row && typeof row === "object" && !Array.isArray(row) && row.candidateId === measurement.candidateId));
-      const bounds = candidate?.boundingBox as Record<string, unknown> | undefined;
-      const frame = candidate?.frameContext as Record<string, unknown> | undefined;
       return candidate?.actionType === `${intent}_all` && candidate.layer === "first_layer" &&
-        candidate.decisionStatus === "confirmed_visible" && candidate.enabled === true && frame?.frameKind === "main_frame" &&
-        normalizedDocumentId(typeof frame.frameUrl === "string" ? frame.frameUrl : null) === pageUrl &&
+        candidate.decisionStatus === "confirmed_visible" && candidate.enabled === true &&
         (candidate.screenshotArtifactRef === visual.data.screenshotArtifactRef || raw.screenshotArtifactRef === visual.data.screenshotArtifactRef) &&
-        ["x", "y", "width", "height"].every((key, index) => bounds?.[key] === measurement.bounds[index]);
+        verifiedConsentVisualBounds(raw, candidate)?.every((value, index) => value === measurement.bounds[index]);
     }) ? visual.data : undefined;
   return {
     ...(visualComparison ? { visualComparison } : {}),

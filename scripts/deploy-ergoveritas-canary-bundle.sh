@@ -15,6 +15,9 @@ klaro_dirty_only=false
 klaro_withdrawal_only=false
 klaro_retained_withdrawal_only=false
 klaro_cmp_details_only=false
+audit_read_only=false
+audit_journeys_only=false
+audit_dirty_matomo_only=false
 for arg in "$@"; do
   case "${arg}" in
     --apply) apply=true ;;
@@ -25,15 +28,22 @@ for arg in "$@"; do
     --klaro-dirty-withdrawal-only) klaro_dirty_only=true; klaro_withdrawal_only=true ;;
     --klaro-dirty-retained-withdrawal-only) klaro_dirty_only=true; klaro_retained_withdrawal_only=true ;;
     --klaro-cmp-details-only) klaro_cmp_details_only=true ;;
-    *) echo "Usage: $0 [--apply] [--sentinels-only | --cross-page-reject-only | --cross-page-reject-klaro-only | --cross-page-reject-klaro-dirty-only | --klaro-dirty-withdrawal-only | --klaro-dirty-retained-withdrawal-only | --klaro-cmp-details-only]" >&2; exit 1 ;;
+    --audit-read-only-only) audit_read_only=true ;;
+    --audit-journeys-only) audit_read_only=true; audit_journeys_only=true ;;
+    --audit-dirty-matomo-only) audit_read_only=true; audit_dirty_matomo_only=true ;;
+    *) echo "Usage: $0 [--apply] [--sentinels-only | --cross-page-reject-only | --cross-page-reject-klaro-only | --cross-page-reject-klaro-dirty-only | --klaro-dirty-withdrawal-only | --klaro-dirty-retained-withdrawal-only | --klaro-cmp-details-only | --audit-read-only-only | --audit-journeys-only | --audit-dirty-matomo-only]" >&2; exit 1 ;;
   esac
 done
 scope_count=0
-for scope in "${sentinels_only}" "${cross_page_reject_only}" "${klaro_only}" "${klaro_dirty_only}" "${klaro_cmp_details_only}"; do
+for scope in "${sentinels_only}" "${cross_page_reject_only}" "${klaro_only}" "${klaro_dirty_only}" "${klaro_cmp_details_only}" "${audit_read_only}"; do
   if [[ "${scope}" == true ]]; then scope_count=$((scope_count + 1)); fi
 done
 if [[ "${scope_count}" -gt 1 ]]; then
   echo "Select one publication scope." >&2
+  exit 1
+fi
+if [[ "${audit_journeys_only}" == true && "${audit_dirty_matomo_only}" == true ]]; then
+  echo "Select one audit update scope." >&2
   exit 1
 fi
 if [[ "${klaro_withdrawal_only}" == true && "${klaro_retained_withdrawal_only}" == true ]]; then
@@ -46,7 +56,7 @@ if [[ "${cross_page_reject_only}" == true ]]; then
   done
 fi
 immutable_scope=false
-if [[ "${cross_page_reject_only}" == true || "${klaro_only}" == true || "${klaro_dirty_only}" == true || "${klaro_cmp_details_only}" == true ]]; then immutable_scope=true; fi
+if [[ "${cross_page_reject_only}" == true || "${klaro_only}" == true || "${klaro_dirty_only}" == true || "${klaro_cmp_details_only}" == true || "${audit_read_only}" == true ]]; then immutable_scope=true; fi
 if [[ "${klaro_only}" == true || "${klaro_dirty_only}" == true || "${klaro_cmp_details_only}" == true ]]; then
   klaro_dir="cross-page-reject-klaro-v1"
   staging_root="$(mktemp -d)"
@@ -61,7 +71,27 @@ if [[ "${klaro_only}" == true || "${klaro_dirty_only}" == true || "${klaro_cmp_d
 fi
 
 selected_sources() {
-  if [[ "${klaro_cmp_details_only}" == true ]]; then
+  if [[ "${audit_read_only}" == true ]]; then
+    local audit_root="${source_root}/cross-page-reject-klaro-audit-v1"
+    local name
+    if [[ "${audit_dirty_matomo_only}" == true ]]; then
+      for name in matomo.php dirty-fixture-v2.js dirty.html; do
+        printf '%s\n' "${audit_root}/${name}"
+      done
+      return
+    fi
+    if [[ "${audit_journeys_only}" == true ]]; then
+      for name in journey.js dirty.html clean.html starter.html; do
+        printf '%s\n' "${audit_root}/${name}"
+      done
+      return
+    fi
+    for name in LICENSE.txt klaro-0.7.21.js journey.js dirty-fixture-v2.js analytics.json dirty-replay.json matomo.php \
+      selection-analytics-pageview.json selection-analytics-engagement.json selection-advertising-impression.json \
+      availability.svg privacy-policy.html local-form-privacy.html reject.html dirty.html clean.html starter.html; do
+      printf '%s\n' "${audit_root}/${name}"
+    done
+  elif [[ "${klaro_cmp_details_only}" == true ]]; then
     printf '%s\n' "${source_root}/${klaro_dir}/cmp-details-v1.js" "${source_root}/${klaro_dir}/cmp-details-policy-v1.html" "${source_root}/${klaro_dir}/cmp-details-v1.html"
   elif [[ "${klaro_retained_withdrawal_only}" == true ]]; then
     printf '%s\n' "${source_root}/${klaro_dir}/dirty-retained-withdrawal-v1.js" "${source_root}/${klaro_dir}/dirty.html"
@@ -82,7 +112,7 @@ selected_sources() {
   elif [[ "${sentinels_only}" == true ]]; then
     printf '%s\n' "${source_root}/manifest.json" "${source_root}"/sentinels/*.html
   else
-    find "${source_root}" -path "${source_root}/cross-page-reject-klaro-v1" -prune -o -type f -print
+    find "${source_root}" \( -path "${source_root}/cross-page-reject-klaro-v1" -o -path "${source_root}/cross-page-reject-klaro-audit-v1" \) -prune -o -type f -print
   fi
 }
 
@@ -121,6 +151,11 @@ if [[ "${klaro_dirty_only}" == true ]]; then
   echo "A_dirty previous S3 version ${dirty_version}"
 fi
 
+if [[ "${audit_journeys_only}" == true || "${audit_dirty_matomo_only}" == true ]]; then
+  bucket_versioning="$(aws s3api get-bucket-versioning --bucket "${bucket}" --expected-bucket-owner "${expected_account}" --query Status --output text)"
+  [[ "${bucket_versioning}" == "Enabled" ]] || { echo "Audit journey updates require rollback versions." >&2; exit 1; }
+fi
+
 invalidation_paths=()
 while IFS= read -r source_path; do
   relative="${source_path#${source_root}/}"
@@ -130,6 +165,7 @@ while IFS= read -r source_path; do
     *.js) content_type="application/javascript" ;;
     *.css) content_type="text/css" ;;
     *.json) content_type="application/json" ;;
+    */cross-page-reject-klaro-audit-v1/matomo.php) content_type="application/json" ;;
     *.svg) content_type="image/svg+xml" ;;
     *.txt) content_type="text/plain" ;;
     *) content_type="application/octet-stream" ;;
@@ -141,6 +177,14 @@ while IFS= read -r source_path; do
   fi
   if [[ "${klaro_dirty_only}" == true && "${key}" == "${dirty_key}" ]]; then
     put_options=(--expected-bucket-owner "${expected_account}" --if-match "${dirty_etag}")
+  fi
+  if [[ "${audit_journeys_only}" == true || ( "${audit_dirty_matomo_only}" == true && "${source_path##*/}" != matomo.php ) ]]; then
+    read -r current_etag current_version < <(aws s3api head-object --bucket "${bucket}" --expected-bucket-owner "${expected_account}" \
+      --key "${key}" --query '[ETag, VersionId]' --output text)
+    [[ -n "${current_etag}" && -n "${current_version}" && "${current_version}" != "None" && "${current_version}" != "null" ]] ||
+      { echo "Rollback version unavailable for ${key}." >&2; exit 1; }
+    echo "Prior audit journey version ${key} ${current_version}"
+    put_options=(--expected-bucket-owner "${expected_account}" --if-match "${current_etag}")
   fi
   if ! upload_result="$(aws s3api put-object --region "${aws_region}" --bucket "${bucket}" --key "${key}" \
     --body "${source_path}" --content-type "${content_type}" --cache-control "public,max-age=60" \
@@ -155,6 +199,10 @@ while IFS= read -r source_path; do
   invalidation_paths+=("/${key}")
 done < <(upload_sources)
 
+if [[ "${audit_dirty_matomo_only}" == true ]]; then
+  invalidation_paths+=('/.well-known/certscore-canary/cross-page-reject-klaro-audit-v1/matomo.php?*')
+fi
+
 if [[ "${sentinels_only}" != true && "${immutable_scope}" != true ]]; then
   invalidation_paths=('/.well-known/certscore-canary/*')
 fi
@@ -167,7 +215,7 @@ if [[ "${immutable_scope}" == true ]]; then
     relative="${source_path#${source_root}/}"
     source_hash="$(shasum -a 256 "${source_path}" | awk '{print $1}')"
     hosts=(www.ergoveritas.com)
-    if [[ "${klaro_dirty_only}" == true || "${klaro_cmp_details_only}" == true ]]; then hosts+=(ergoveritas.com); fi
+    if [[ "${klaro_dirty_only}" == true || "${klaro_cmp_details_only}" == true || "${audit_read_only}" == true ]]; then hosts+=(ergoveritas.com); fi
     for hostname in "${hosts[@]}"; do
     url="https://${hostname}/.well-known/certscore-canary/${relative}"
     live_hash="$(curl --fail --max-time 20 --silent --show-error "${url}" | shasum -a 256 | awk '{print $1}')"

@@ -17,6 +17,7 @@ export type RejectReturnReviewCookie = NonNullable<NonNullable<CrossPageRejectAs
 export type RejectJourneyReport = {
   results: readonly FullSiteCrossPageReject[];
   missing: number;
+  servicesByScan?: Readonly<Record<string, readonly string[]>>;
   inventory?: SinglePageResourceInventory;
   reviewCookies?: readonly RejectReturnReviewCookie[];
 };
@@ -73,7 +74,14 @@ export function successfulReplayResponses(auditedUrl: string, sample: RequestSam
   return replayRequests(auditedUrl, sample).filter(request => request.completion !== "canceled_after_response").length;
 }
 
-export function rejectJourneyReturnItems({ auditedUrl, outcome, returned }: CrossPageRejectEvidence) {
+export function rejectJourneyReturnItems({ auditedUrl, outcome, returned, routePolicy }: CrossPageRejectEvidence) {
+  if (routePolicy) {
+    const fixtureLabels = { analytics: "Simulated analytics", session_replay: "Simulated session replay", advertising: "Simulated advertising" };
+    const items = (returned?.sameOriginActivity ?? []).map((request): RejectReturnItem =>
+      ({ id: "nonessential_request", label: request.fixturePurpose ? fixtureLabels[request.fixturePurpose] : "Non-essential request",
+        kind: "request", request }));
+    return { count: items.length, items, complete: returned?.sameOriginActivityScope === "main_document_same_origin_get" };
+  }
   if (returned?.homepageActivity) {
     const items = returned.homepageActivity.requests.map((request): RejectReturnItem =>
       ({ id: "nonessential_request", label: "Non-essential request", kind: "request", request }));
@@ -94,6 +102,13 @@ export function rejectJourneyReturnItems({ auditedUrl, outcome, returned }: Cros
   return { count: items.length, items, complete };
 }
 
+export function rejectReturnVerifiedWithoutCount(evidence: CrossPageRejectEvidence) {
+  return evidence.outcome === "completed" && (evidence.routePolicy
+    ? evidence.returned?.decisionCookie === "sent" && evidence.returned.decisionReadback !== "unknown" ||
+      evidence.returned?.localStorageDecision?.onReturn.end === "denied" && evidence.returned.decisionReadback === "denied"
+    : isErgoVeritasHomepageRejectPair(evidence.auditedUrl, evidence.rejectUrl));
+}
+
 export function summarizeRejectJourneys(report: RejectJourneyReport) {
   let items = 0;
   let measured = 0;
@@ -109,7 +124,7 @@ export function summarizeRejectJourneys(report: RejectJourneyReport) {
     const { count, complete } = rejectJourneyReturnItems(result.evidence);
     items += count;
     if (complete) measured++;
-    else if (result.evidence.outcome === "completed" && isErgoVeritasHomepageRejectPair(result.evidence.auditedUrl, result.evidence.rejectUrl)) {
+    else if (rejectReturnVerifiedWithoutCount(result.evidence)) {
       completedWithoutCount++;
     }
     else incomplete++;
