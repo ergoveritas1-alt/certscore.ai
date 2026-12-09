@@ -4350,7 +4350,7 @@ export async function preConsentRuntimeScanner(
         timingBreakdown.push({label: "final consent geometry refresh", durationMs: refreshed.elapsedMs,
           outcome: refreshed.outcome === "retained" || refreshed.outcome === "no_positive_control"
             ? "completed" : refreshed.outcome === "timed_out" ? "timed_out" : refreshed.attempted ? "failed" : "skipped",
-          detail: `${refreshed.policyVersion}; outcome=${refreshed.outcome}; attempted=${refreshed.attempted}; ${refreshMissingAccess ? "fresh document access and geometry" : "geometry only, with a bounded load wait for exact CookieScript controls"}`});
+          detail: `${refreshed.policyVersion}; outcome=${refreshed.outcome}; attempted=${refreshed.attempted}; ${refreshMissingAccess ? "fresh document access and geometry" : "geometry only, with a bounded load wait for eligible CookieScript or Osano controls"}`});
         if (refreshed.geometry && refreshed.artifactPath) {
           latestRetainedConsentGeometry = refreshed.geometry;
           if (refreshedAccess) latestRetainedConsentGeometryAccess = refreshedAccess;

@@ -168,6 +168,80 @@ test("retained AE partial scheduling retains only complete fresh proof and never
   }
 });
 
+test("settled Osano Accept uses one bounded refresh and retains only the same verified control", async () => {
+  const scenarios = [
+    {state: "interactive", mode: "complete", outcome: "retained"},
+    {state: "complete", mode: "complete", outcome: "retained"},
+    {state: "interactive", mode: "budget", outcome: "budget_unavailable"},
+    {state: "interactive", mode: "late", outcome: "timed_out"},
+    {state: "complete", mode: "unstable", outcome: "invalid_capture"},
+    {state: "complete", mode: "navigation", outcome: "document_changed"},
+    {state: "complete", mode: "frame_churn", outcome: "document_changed"},
+    {state: "complete", mode: "different_label", outcome: "invalid_capture"},
+    {state: "complete", mode: "unverified_cmp", outcome: "ineligible"},
+  ] as const;
+  for (const {state, mode, outcome} of scenarios) {
+    const f = setup();
+    const {observation, geometry} = f.input;
+    const selector = "button.osano-cm-accept-all";
+    const frameCount = state === "interactive" ? 2 : 5;
+    f.state.frames = Array.from({length: frameCount}, () => ({}));
+    Object.assign(observation, {documentReadyState: state, inventoryOutcome: "partial", captureStatus: "observed",
+      basis: ["settled_control_inventory_completed"], captureDiagnostics: {
+        completedChannels: ["dom_inventory"], timedOutChannels: [], failedChannels: [],
+      }});
+    observation.controls = [{label: "Accept All", actionType: "accept_all", selectorHint: selector, tagName: "button", visible: true}];
+    geometry.cmp.name = "Osano";
+    geometry.cmp.matchedSignals = mode === "unverified_cmp" ? [] : [{source: "host", value: "cmp.osano.com"}];
+    geometry.candidates = [{
+      candidateId: "candidate_0", actionType: "accept_all", label: "Accept All", selectorHint: selector,
+      tagName: "button", layer: "first_layer", decisionStatus: "confirmed_visible",
+      frameContext: {frameKind: "main_frame", frameUrl: f.state.url}, enabled: true, intersectsViewport: true,
+      consentContextConfirmed: true, exactNativeAcceptSelectorVerified: true,
+      boundingBox: {width: 80, height: 30}, occlusion: {center: true},
+    }] as ConsentControlGeometryArtifact["candidates"];
+    const inspection = geometry.controlInspection!;
+    inspection.structuralCoverage = "limited";
+    inspection.retainedCandidateCount = 1;
+    inspection.candidates = [{candidateId: "candidate_0", role: "decision", unresolvedIntents: []}];
+    Object.assign(inspection.captureCoverage!, {frameCount, capturedFrameCount: frameCount,
+      documentReadyState: state, documentAndFramesStable: state === "interactive"});
+    f.dependencies.moduleDeadlineAtMs = f.now() + (mode === "budget" ? 649 : 900);
+    const waits: number[] = [];
+    const refresh = createFinalConsentGeometryRefresh({...f.dependencies,
+      async waitForDocumentComplete(timeoutMs) {
+        waits.push(timeoutMs);
+        f.setNow(f.now() + timeoutMs);
+      },
+      async capture({timeoutMs}) {
+        f.counts.capture++;
+        assert.equal(timeoutMs, state === "interactive" ? 400 : 650);
+        f.setNow(f.now() + (mode === "late" ? timeoutMs : 100));
+        const fresh = structuredClone(geometry);
+        fresh.capturedAt = new Date(f.now()).toISOString();
+        fresh.controlInspection!.structuralCoverage = "complete";
+        Object.assign(fresh.controlInspection!.captureCoverage!, {
+          documentReadyState: "complete", documentAndFramesStable: mode !== "unstable",
+        });
+        if (mode === "navigation") f.state.documentIdentity.token = "different-loader";
+        if (mode === "frame_churn") f.state.frameRevision++;
+        if (mode === "different_label") fresh.candidates[0]!.label = "Allow all";
+        return fresh;
+      },
+    });
+    const before = structuredClone(f.input);
+    const result = await refresh(f.input);
+    const attempted = mode !== "budget" && mode !== "unverified_cmp";
+    assert.equal(result.outcome, outcome, mode);
+    assert.equal(result.attempted, attempted, mode);
+    assert.deepEqual(waits, attempted && state === "interactive" ? [250] : []);
+    assert.equal(f.counts.capture, attempted ? 1 : 0);
+    assert.equal(f.counts.commit, outcome === "retained" ? 1 : 0);
+    assert.equal((await refresh(f.input)).outcome, "already_considered");
+    assert.deepEqual(f.input, before);
+  }
+});
+
 test("six retained stale checkpoints cannot satisfy a freshness-aware final gate; source controls stay intact", () => {
   let stale=0;
   for(const f of retained) {
