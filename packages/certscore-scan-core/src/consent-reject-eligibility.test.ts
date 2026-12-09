@@ -199,72 +199,48 @@ test("OneTrust's exact Accept only necessary label uses versioned named proof, n
 });
 
 
-const unsw = UNSW_NECESSARY_ONLY_REJECT;
-for (const {site, url, requestedUrl, label, text, policyVersion} of [
-  {site: "IATA", url: "https://www.iata.org/", requestedUrl: "https://iata.org/", label: "Accept Only Necessary",
-    text: "Selecting Accept All enables tracking technologies. Selecting Accept Only Necessary or withdrawing your consent will disable them.",
-    policyVersion: "label_bound_necessary_only_reject.v2"},
-  {site: "UNSW", url: unsw.documentUrl, requestedUrl: unsw.requestedUrl, label: unsw.label,
-    text: unsw.instruction, policyVersion: unsw.policyVersion},
-] as const) {
-  test(`the independent ${site} Reject worker rechecks the same native button and visible instructions`, async t => {
-    const buttonSelector = "#onetrust-reject-all-handler";
-    const html = `<section id="onetrust-banner-sdk"><p>${text}</p>
-      <button type="button" id="onetrust-reject-all-handler">${label}</button></section>`;
-    const browser = await chromium.launch({args: ["--disable-background-networking", "--host-resolver-rules=MAP * ~NOTFOUND"]});
-    t.after(() => browser.close());
-    const context = await browser.newContext({serviceWorkers: "block"});
-    // tsx keeps nested function names in callbacks serialized into Chromium.
-    await context.addInitScript("globalThis.__name ??= value => value;");
-    const page = await context.newPage();
-    await context.route("**/*", route => route.request().url() === url
-      ? route.fulfill({contentType: "text/html", body: html}) : route.abort("blockedbyclient"));
-    for (const mutation of ["none", "instructions changed", "duplicate", "opposite accessible label", "different request"]) {
-      await page.goto(url);
-      const proof = await buildConsentActionControlProof({
-        page, control: page.locator(buttonSelector), bindElement: true, workerDiscovered: true, action: "reject",
-        observedAtMs: 1, cmpId: "OneTrust", recipeId: recipe.recipeId, selectorHint: recipe.controlSelector,
-        authorizedTargetSha256: hash(url),
-      });
-      assert.ok(proof.status === "verified" && proof.boundElement, JSON.stringify(proof));
-      assert.equal(proof.proof.labelBoundNecessaryOnly?.policyVersion, policyVersion);
-      await proof.boundElement.evaluate(element => {
-        element.addEventListener("click", event => {
-          if (event.isTrusted) element.setAttribute("data-clicked", "true");
-        });
-      });
-      if (mutation === "instructions changed") {
-        // Preserve the qualifying sentence while replacing the surrounding instructions.
-        await page.locator("p").evaluate(element => element.prepend("Changed instructions. "));
-      } else if (mutation === "duplicate") {
-        await proof.boundElement.evaluate(element => element.parentElement?.append(element.cloneNode(true)));
-      } else if (mutation === "opposite accessible label") {
-        await proof.boundElement.evaluate(element => element.setAttribute("aria-label", "Accept all"));
-      }
-      const deadlineAtMs = Date.now() + 2_000;
-      let committed = 0;
-      const result = dispatchWorkerDiscoveredConsentControl({
-        page, requestedUrl: mutation === "different request" ? url : requestedUrl, control: proof.boundElement, proof: proof.proof,
-        deadlineAtMs, assertCurrent: () => {}, commit: () => { committed++; },
-      });
-      if (mutation === "none") {
-        const click = await result;
-        assert.ok(consentActionControlProofSchema.safeParse(click.control).success);
-        assert.equal(click.control.labelBoundNecessaryOnly?.policyVersion, policyVersion);
-        assert.ok(deadlineAtMs - click.completedAtMs >= 200);
-        assert.equal(committed, 1);
-        assert.equal(await page.locator("[data-clicked]").count(), 1);
-      } else {
-        await assert.rejects(result, /worker_consent_control_(?:unbound|changed)|worker_consent_exact_selector_unavailable/, mutation);
-        assert.equal(committed, 0, mutation);
-        assert.equal(await page.locator("[data-clicked]").count(), 0, mutation);
-      }
-    }
+test("a retired OneTrust URL pair does not authorize independent Reject dispatch", async t => {
+  const url = "https://www.iata.org/";
+  const controlSelector = "#onetrust-reject-all-handler";
+  const browser = await chromium.launch({args: ["--disable-background-networking", "--host-resolver-rules=MAP * ~NOTFOUND"]});
+  t.after(() => browser.close());
+  const context = await browser.newContext({serviceWorkers: "block"});
+  await context.addInitScript("globalThis.__name ??= value => value;");
+  await context.route("**/*", route => route.request().url() === url
+    ? route.fulfill({contentType: "text/html", body: `<section id="onetrust-banner-sdk">
+      <p>Selecting Accept All enables tracking technologies. Selecting Accept Only Necessary or withdrawing your consent will disable them.</p>
+      <button type="button" id="onetrust-reject-all-handler">Accept Only Necessary</button></section>`})
+    : route.abort("blockedbyclient"));
+  const page = await context.newPage();
+  await page.goto(url);
+  const original = await buildConsentActionControlProof({
+    page, control: page.locator(controlSelector), bindElement: true, workerDiscovered: true, action: "reject",
+    observedAtMs: 1, cmpId: "OneTrust", recipeId: recipe.recipeId, selectorHint: recipe.controlSelector,
+    authorizedTargetSha256: hash(url),
   });
-}
+  assert.ok(original.status === "verified" && original.boundElement, JSON.stringify(original));
+  assert.equal(original.proof.labelBoundNecessaryOnly?.policyVersion, "label_bound_necessary_only_reject.v2");
+  await assert.rejects(dispatchWorkerDiscoveredConsentControl({
+    page, requestedUrl: "https://iata.org/", control: original.boundElement, proof: original.proof,
+    deadlineAtMs: Date.now() + 2_000, assertCurrent: () => {}, commit: () => assert.fail("retired route authorized a click"),
+  }), /worker_consent_control_unbound/);
 
+  const retired = UNSW_NECESSARY_ONLY_REJECT;
+  await page.route(retired.documentUrl, route => route.fulfill({
+    contentType: "text/html",
+    body: `<section id="onetrust-banner-sdk"><p>${retired.instruction}</p>
+      <button type="button" id="onetrust-reject-all-handler">${retired.label}</button></section>`,
+  }));
+  await page.goto(retired.documentUrl);
+  const formerException = await buildConsentActionControlProof({
+    page, control: page.locator(controlSelector), bindElement: true, workerDiscovered: true, action: "reject",
+    observedAtMs: 1, cmpId: "OneTrust", recipeId: recipe.recipeId, selectorHint: recipe.controlSelector,
+    authorizedTargetSha256: retired.documentSha256,
+  });
+  assert.notEqual(formerException.status, "verified", JSON.stringify(formerException));
+});
 
-test("reviewed worker cookie controls require a visible notice and a unique non-transactional button", async t => {
+test("retired site-specific labels do not supply proof in the independent worker", async t => {
   const browser = await chromium.launch({args: ["--disable-background-networking", "--host-resolver-rules=MAP * ~NOTFOUND"]});
   t.after(() => browser.close());
   const context = await browser.newContext({serviceWorkers: "block"});
@@ -280,33 +256,22 @@ test("reviewed worker cookie controls require a visible notice and a unique non-
       const html = `<meta charset="utf-8"><section ${bannerAttribute}="${scope.bannerSelector.slice(1)}"><p>${scope.notice}</p>${group}</section>`;
       await context.route("**/*", route => route.request().url() === scope.documentUrl
         ? route.fulfill({contentType: "text/html", body: html}) : route.abort("blockedbyclient"));
-      const getProof = () => buildConsentActionControlProof({
-        page, control: page.locator(scope.controlSelector).first(), bindElement: true, workerDiscovered: true, action,
+      await page.goto(scope.documentUrl);
+      const result = await buildConsentActionControlProof({
+        page, control: page.locator(scope.controlSelector), bindElement: true, workerDiscovered: true, action,
         observedAtMs: 1, recipeId: `canonical-control:${action}:fixture`, selectorHint: scope.controlSelector,
         authorizedTargetSha256: scope.documentSha256,
       });
-      await page.goto(scope.documentUrl);
-      const verified = await getProof();
-      assert.ok(verified.status === "verified" && verified.boundElement, `${scope.documentUrl} ${JSON.stringify(verified)}`);
-      assert.ok(consentActionControlProofSchema.safeParse(verified.proof).success, scope.documentUrl);
-      assert.ok(verified.proof.classifierReasonCodes.includes(scope.proofReason));
-      await page.locator("p").evaluate(element => {element.style.opacity = "0";});
-      let committed = false;
-      await assert.rejects(dispatchWorkerDiscoveredConsentControl({
-        page, requestedUrl: "requestedUrl" in scope ? scope.requestedUrl : scope.documentUrl, control: verified.boundElement,
-        proof: verified.proof, deadlineAtMs: Date.now() + 2_000, assertCurrent: () => {}, commit: () => {committed = true;},
-      }), /worker_consent_control_changed_before_dispatch/, scope.documentUrl);
-      assert.equal(committed, false, scope.documentUrl);
-      for (const changed of [html.replace(button, button + button), `<form>${html}</form>`]) {
-        await page.setContent(changed);
-        assert.notEqual((await getProof()).status, "verified", scope.documentUrl);
+      if (result.status === "verified") {
+        assert.ok(consentActionControlProofSchema.safeParse(result.proof).success, scope.documentUrl);
+        assert.ok(!result.proof.classifierReasonCodes.includes(scope.proofReason), scope.documentUrl);
       }
       await context.unroute("**/*");
     }
   }
 });
 
-test("Alma’s scoped Accept uses the retained accessible label and exact route", async t => {
+test("retired scoped Axeptio Accept fails even on the old bound route", async t => {
   const scope = ALMA_AXEPTIO_ACCEPT_CONTROL;
   const browser = await chromium.launch({args: ["--disable-background-networking", "--host-resolver-rules=MAP * ~NOTFOUND"]});
   t.after(() => browser.close());
@@ -318,20 +283,12 @@ test("Alma’s scoped Accept uses the retained accessible label and exact route"
     ? route.fulfill({contentType: "text/html", body: html}) : route.abort("blockedbyclient"));
   await page.goto(scope.documentUrl);
   const control = page.locator(scope.controlSelector);
-  const read = async () => buildConsentActionControlProof({
+  const result = await buildConsentActionControlProof({
     page, control, exactElement: (await control.elementHandle())!, bindElement: true, workerDiscovered: true,
     action: "accept", observedAtMs: 1, recipeId: scope.recipeId, selectorHint: scope.controlSelector,
     expectedNativeSelector: scope.controlSelector, authorizedTargetSha256: scope.documentSha256,
   });
-  const original = await read();
-  assert.ok(original.status === "verified" && original.boundElement);
-  assert.ok(consentActionControlProofSchema.safeParse(original.proof).success);
-  await assert.rejects(dispatchWorkerDiscoveredConsentControl({
-    page, requestedUrl: scope.documentUrl, control: original.boundElement, proof: original.proof,
-    deadlineAtMs: Date.now()+2_000, assertCurrent: () => {}, commit: () => assert.fail("wrong starting route dispatched"),
-  }), /worker_consent_control_unbound/);
-  await control.evaluate(button => button.setAttribute("aria-label", "Learn more"));
-  assert.notEqual((await read()).status, "verified");
+  assert.deepEqual(result, {status: "label_unverifiable", reason: "site_specific_control_recipe_retired"});
 });
 
 test("independent worker separates sibling consent choices while guarding same-intent duplicates", async t => {
