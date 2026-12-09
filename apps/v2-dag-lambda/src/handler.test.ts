@@ -1,4 +1,3 @@
-import { buildWorkerDiscoveredClick, verifyWorkerDiscoveredClick, type WorkerDiscoveredClick, WORKER_DISCOVERED_CLICK_FILE } from "./worker-discovered-click.js";
 import { buildConsentClickCheckpoint, verifyConsentClickCheckpoint, CONSENT_CLICK_CHECKPOINT_FILES } from "./reject-click-checkpoint.js";
 import { redHatCanaryFixture } from "./test-fixtures/redhat-canary";
 import redHatPacketFixture from '../../../packages/certscore-contracts/src/test-fixtures/redhat-terminal-choice.json';
@@ -43,6 +42,7 @@ import { gpcRuntimeFixture } from "../../../packages/certscore-contracts/src/tes
 import { readRuntimeBrowserPolicyLinks, OriginalRuntimeVisitFailure, PassiveLaneFailure, retainFailedTerminalLaneEvidence, localGpcComparisonMinDurationMs, localGpcAdaptiveEnabled } from "./handler";
 import { parseLocalV2DagLambdaResultMessage } from "../../web/server/scans/local-v2-dag-lambda-dispatch";
 import {
+  LOCAL_V2_DAG_LAMBDA_AWS_REGIONS,
   LOCAL_V2_DAG_LAMBDA_DEFAULT_ARTIFACT_CHAIN_TIMEOUT_MS,
   LOCAL_V2_DAG_LAMBDA_DEFAULT_HANDLER_SAFETY_TIMEOUT_MS,
   LOCAL_V2_DAG_LAMBDA_DEFAULT_RESULT_PUBLISH_TIMEOUT_MS,
@@ -67,7 +67,6 @@ import {
   awaitPostRefusalWorkerWithinTailBudget,
   artifactPointersFromS3Keys,
   assessEgressProbeObservation,
-  retainWorkerDiscoveredClick,
   buildLocalV2DagLambdaLaneRun,
   buildLocalV2DagLambdaLaneTimingSummary,
   buildLocalV2DagLambdaResultMessage,
@@ -2466,8 +2465,7 @@ async function runCoordinatorFixture(input: {
   action: "none" | "hang" | "late" | "completed" | "validation_failed" | "completed_during_finalization" | "completed_after_finalization";
   dispatchDelayMs?: number;
   replayParallelActions?: boolean;
-  workerFirst?: boolean;
-  corruptWorkerDiscoveredReceipt?: "accept" | "reject";
+  productionConsentRegion?: (typeof LOCAL_V2_DAG_LAMBDA_AWS_REGIONS)[number];
   replayPassiveTailMs?: number;
   actionLane?: "accept" | "reject";
   gpcPair?: { baseline: CanonicalEvidenceBundle; gpc: CanonicalEvidenceBundle };
@@ -2549,7 +2547,7 @@ async function runCoordinatorFixture(input: {
   const clickReserves: Partial<Record<"accept" | "reject", number>> = {};
   const workerStartedMs: Partial<Record<"accept" | "reject", number>> = {};
   const workerVerifiedReceipts = new Set<"accept" | "reject">();
-  const enforcementAuthorization = input.workerFirst ? {
+  const enforcementAuthorization = input.productionConsentRegion ? {
     kind:"scan_target_resolution" as const, authorizationId:"sharded_scan_resolved_exact_target.v2",
     requestedUrl:input.consentBundle.url, scanId:input.scanId, maxRedirects:1, resolutionTimeoutMs:750,
   } : input.enforcementGeometry ? {
@@ -2594,7 +2592,10 @@ async function runCoordinatorFixture(input: {
   const payload = parseLocalV2DagLambdaDispatchPayload(validPayload({
     orchestrationMode: "sharded",
     ...(enforcementAuthorization ? {targetEnvironment:"production",resultPurpose:"persisted_scan"} : {}),
-    ...(input.workerFirst ? {awsRegion:"us-west-1"} : {}),
+    ...(input.productionConsentRegion ? {
+      awsRegion: input.productionConsentRegion,
+      resultQueueUrl: `https://sqs.${input.productionConsentRegion}.amazonaws.com/123/certscore-v2-dag-local-results`,
+    } : {}),
     scanId: input.scanId,
     callbackCorrelationId: input.scanId,
     ...(input.presenceOnly?{privacyCaptureProfile:PRESENCE_ONLY_CAPTURE_PROFILE}:{}),
@@ -2610,24 +2611,17 @@ async function runCoordinatorFixture(input: {
     ...(input.gpcPair ? { targetUrl: input.gpcPair.baseline.url, hostname: new URL(input.gpcPair.baseline.url).hostname, gpcObservation: { contractVersion: "certscore.gpc-observation-dispatch.v1", enabled: true, pairWithLane: "runtime_evidence", protocol: "passive_baseline_with_sec_gpc" } } : {}),
     ...(input.redHatOptOut?{targetUrl:"https://redhat.com/",hostname:"redhat.com",awsRegion:"us-west-1",functionName:"certscore-redhat-fixture:42",saleSharingOptOut:{policyVersion:"bounded_sale_sharing_opt_out.v1",enabled:true,scanId:input.scanId,exactTargetUrl:"https://redhat.com/"}}:{}),
     ...(actionLanes.includes("accept") ? {postAcceptObservation: {...coordinatorPostAcceptConfig(input.dispatchDelayMs), ...productionConfig,
-      ...(input.workerFirst ? {resolver:{kind:"canonical_cmp_registry",recipeSetId:"canonical-consent-control-accept-v6"}} : {})}} : {}),
+      ...(input.productionConsentRegion ? {resolver:{kind:"canonical_cmp_registry",recipeSetId:"canonical-consent-control-accept-v6"}} : {})}} : {}),
     ...(actionLanes.includes("reject") ? {postRefusalObservation: {...coordinatorPostRefusalConfig(input.dispatchDelayMs), ...productionConfig,
-      ...(input.workerFirst ? {resolver:{kind:"canonical_cmp_registry",recipeSetId:"canonical-consent-control-reject-v23"}} : {})}} : {}),
+      ...(input.productionConsentRegion ? {resolver:{kind:"canonical_cmp_registry",recipeSetId:"canonical-consent-control-reject-v23"}} : {})}} : {}),
   }));
   const packets = new Map<"accept" | "reject", {completedAt: string; uri: string}>();
   if (["completed", "completed_during_finalization", "completed_after_finalization"].includes(input.action)) {
     for (const action of actionLanes) {
       const packet = action === "accept" ? coordinatorPostAcceptPacket(input.scanId) : coordinatorPostRefusalPacket(input.scanId);
-      const targetSha256 = createHash("sha256").update(payload.targetUrl).digest("hex");
-      const packetBody = input.workerFirst ? {...packet,
-        actionControlProof:{...packet.actionControlProof!, authorizedTargetSha256:targetSha256,frameIdentitySha256:targetSha256},
-        interactionDiagnostics:{navigation:{outcome:"completed",documentCommitted:true,finalUrlAuthorized:true},
-          click:{outcome:"completed",reResolvedBeforeDispatch:false,confirmationCheckedAfterError:false}},
-      } : packet;
-      const body = Buffer.from(JSON.stringify(packetBody));
+      const body = Buffer.from(JSON.stringify(packet));
       const packetFile = action === "accept" ? "PostAcceptEvidencePacket.json" : "PostRefusalEvidencePacket.json";
-      const prefix = input.workerFirst ? `v2-dag-lambda/local/${input.scanId}/lanes` : `workers/${input.scanId}`;
-      const uri = `s3://test-bucket/${prefix}/${action}_observation/${packetFile}`;
+      const uri = `s3://test-bucket/workers/${input.scanId}/${action}_observation/${packetFile}`;
       pointers.set(uri, {uri, body, sha256: createHash("sha256").update(body).digest("hex"), sizeBytes: body.byteLength});
       packets.set(action, {uri, completedAt: packet.completedAt});
     }
@@ -2775,17 +2769,6 @@ async function runCoordinatorFixture(input: {
         if (input.action === "none") throw new Error("action should not have dispatched");
         if (!packet) throw new Error("missing action packet fixture");
         const original = pointers.get(packet.uri)!;
-        if (input.workerFirst) {
-          const atMs = Date.now();
-          const control = JSON.parse(original.body.toString()).actionControlProof;
-          const body = buildWorkerDiscoveredClick({action:runningAction,scanId:input.scanId,
-            parentDispatchSha256:workerPayload.parentDispatchSha256,requestedUrl:payload.targetUrl},
-          {control,recheckedAtMs:atMs,dispatchedAtMs:atMs,completedAtMs:atMs,deadlineAtMs:atMs+200},original.body);
-          assert.ok(body);
-          const uri = packet.uri.replace(/[^/]+$/, WORKER_DISCOVERED_CLICK_FILE);
-          pointers.set(uri,{uri,body,sizeBytes:body.length,sha256: input.corruptWorkerDiscoveredReceipt === runningAction
-            ? "0".repeat(64) : createHash("sha256").update(body).digest("hex")});
-        }
         const uri = input.invalidActionHash ? {...original, sha256: "0".repeat(64)} : original;
         const descriptor = runningAction === "accept"
           ? {
@@ -2880,11 +2863,6 @@ async function runCoordinatorFixture(input: {
       }
       const entry = pointers.get(uri);
       if (!entry) throw new Error(`missing fixture object ${uri}`);
-      if (key.endsWith(WORKER_DISCOVERED_CLICK_FILE)) {
-        assert.equal(command.input.Range, "bytes=0-1023");
-        return { Body:entry.body, ContentLength:entry.sizeBytes,
-          ContentRange:`bytes 0-${entry.sizeBytes - 1}/${entry.sizeBytes}`, Metadata:{sha256:entry.sha256} };
-      }
       if (Object.values(CONSENT_CLICK_CHECKPOINT_FILES).some(file => key.endsWith(file))) {
         assert.equal(command.input.Range, "bytes=0-511");
         return { Body: entry.body, ContentLength: entry.sizeBytes,
@@ -6614,52 +6592,57 @@ test("a degraded runtime visit resolves a separate blank only with the reviewed 
   } finally { await rm(root, {recursive: true, force: true}); }
 });
 
-test("production consent enforcement waits for verified same-scan controls and fails closed for both actions", async () => {
+test("production consent enforcement waits for verified same-scan controls and fails closed for both actions in every region", async () => {
   const keys = [POST_ACCEPT_WORKER_FEATURE_FLAG,POST_REFUSAL_REJECT_WORKER_FEATURE_FLAG,
     "CERTSCORE_ACCEPT_GATE_PRODUCTION_ENFORCE","CERTSCORE_REJECT_GATE_PRODUCTION_ENFORCE",
-    "CERTSCORE_V2_DAG_LAMBDA_ARTIFACT_BUCKET"];
+    // A stale California deployment setting must not override proof enforcement.
+    "CERTSCORE_CA_WORKER_CONSENT_DISCOVERY_ENABLED", "CERTSCORE_V2_DAG_LAMBDA_ARTIFACT_BUCKET"];
   const previous = new Map(keys.map(key=>[key,process.env[key]]));
   for (const key of keys) process.env[key] = key.endsWith("BUCKET") ? "test-bucket" : "1";
   try {
-    for (const action of ["accept","reject"] as const) {
-      for (const [index,mode] of (["ready","missing","wrong_selector","expired"] as const).entries()) {
-        const scanId = `00000000-0000-4000-8000-00000000000${index}`;
-        const consentBundle = coordinatorConsentBundle(scanId,{inspectionCompleted:true,acceptControlObserved:action==="accept",
-          rejectControlObserved:action==="reject"});
-        const documentIdentity = {source:"cdp_loader_id",token:"fixture-loader"} as const;
-        consentBundle.domSnapshots = [{...runtimeSnapshotFixture(),documentIdentity}];
-        const observation = consentBundle.consentUiObservations[0]!;
-        Object.assign(observation,{layerInspected:"first_layer",captureStatus:"observed",documentUrl:consentBundle.url,documentIdentity,
-          captureDiagnostics:{completedChannels:["dom_inventory","geometry"],failedChannels:[],timedOutChannels:[]}});
-        Object.assign(observation.controls[0]!,{tagName:"button",selectorHint:`#${action}`});
-        const output = await runCoordinatorFixture({scanId,consentBundle,actionLane:action,action:"validation_failed",dispatchDelayMs:0,
-          enforcementGeometry:mode==="expired" ? "ready" : mode, ...(mode==="expired" ? {gateDeadlineMs:0} : {})});
-        try {
-          const dispatched = output.workerPayloads.filter(row=>row.workerLane===`${action}_observation`);
-          assert.equal(dispatched.length,mode==="ready" ? 1 : 0,`${action} ${mode}`);
-          const manifest = JSON.parse(await readFile(path.join(output.artifactRoot,"LocalV2DagLambdaManifest.json"),"utf8"));
-          const receipt = manifest[`${action}GateShadowReceipt`];
-          assert.deepEqual(manifest.consentActionStages, {
-            version: "certscore.consent-action-stages.v1",
-            scanId,
-            [action]: mode === "ready" ? "worker_failed" : "gate_declined",
-          });
-          assert.equal(receipt.enforcementActive,true);
-          assert.equal(receipt.dispatch.outcome,mode==="ready" ? "would_allow" : "not_attempted");
-          if (mode === "ready") {
-            assert.notEqual(dispatched[0].contractVersion,LOCAL_V2_DAG_LAMBDA_DISPATCH_CONTRACT_VERSION);
-            assert.throws(() => parseLocalV2DagLambdaDispatchPayload({...dispatched[0],
-              contractVersion:LOCAL_V2_DAG_LAMBDA_DISPATCH_CONTRACT_VERSION}),/gate_proof_not_allowed/);
-            assert.throws(() => parseLocalV2DagLambdaDispatchPayload({...dispatched[0],
-              acceptFirstLayerProof:undefined,rejectFirstLayerProof:undefined}),/requires_exact_proof/);
-            const worker = parseLocalV2DagLambdaDispatchPayload(dispatched[0]);
-            const run = action==="accept" ? runLocalV2DagLambdaPostAcceptArtifactChain : runLocalV2DagLambdaPostRefusalArtifactChain;
-            for (const unavailable of [
-              {...worker,acceptFirstLayerProof:undefined,rejectFirstLayerProof:undefined},
-              {...worker,parentDispatchSha256:"0".repeat(64)},
-            ]) await assert.rejects(run(unavailable,{artifactRoot:output.artifactRoot}),/gate_worker_proof_missing_invalid_or_expired/);
-          }
-        } finally { await rm(output.artifactRoot,{recursive:true,force:true}); }
+    for (const region of LOCAL_V2_DAG_LAMBDA_AWS_REGIONS) {
+      for (const action of ["accept","reject"] as const) {
+        for (const [index,mode] of (["ready","missing","wrong_selector","expired"] as const).entries()) {
+          const scanId = `00000000-0000-4000-8000-00000000000${index}`;
+          const consentBundle = coordinatorConsentBundle(scanId,{inspectionCompleted:true,acceptControlObserved:action==="accept",
+            rejectControlObserved:action==="reject"});
+          const documentIdentity = {source:"cdp_loader_id",token:"fixture-loader"} as const;
+          consentBundle.domSnapshots = [{...runtimeSnapshotFixture(),documentIdentity}];
+          const observation = consentBundle.consentUiObservations[0]!;
+          Object.assign(observation,{layerInspected:"first_layer",captureStatus:"observed",documentUrl:consentBundle.url,documentIdentity,
+            captureDiagnostics:{completedChannels:["dom_inventory","geometry"],failedChannels:[],timedOutChannels:[]}});
+          Object.assign(observation.controls[0]!,{tagName:"button",selectorHint:`#${action}`});
+          const output = await runCoordinatorFixture({scanId,consentBundle,actionLane:action,action:"validation_failed",dispatchDelayMs:0,
+            productionConsentRegion: region,
+            enforcementGeometry:mode==="expired" ? "ready" : mode, ...(mode==="expired" ? {gateDeadlineMs:0} : {})});
+          try {
+            const dispatched = output.workerPayloads.filter(row=>row.workerLane===`${action}_observation`);
+            assert.equal(dispatched.length,mode==="ready" ? 1 : 0,`${region} ${action} ${mode}`);
+            const manifest = JSON.parse(await readFile(path.join(output.artifactRoot,"LocalV2DagLambdaManifest.json"),"utf8"));
+            const receipt = manifest[`${action}GateShadowReceipt`];
+            assert.deepEqual(manifest.consentActionStages, {
+              version: "certscore.consent-action-stages.v1",
+              scanId,
+              [action]: mode === "ready" ? "worker_failed" : "gate_declined",
+            });
+            assert.equal(receipt.enforcementActive,true);
+            assert.equal(receipt.dispatch.outcome,mode==="ready" ? "would_allow" : "not_attempted");
+            if (mode === "ready") {
+              assert.notEqual(dispatched[0].contractVersion,LOCAL_V2_DAG_LAMBDA_DISPATCH_CONTRACT_VERSION);
+              assert.throws(() => parseLocalV2DagLambdaDispatchPayload({...dispatched[0],
+                contractVersion:LOCAL_V2_DAG_LAMBDA_DISPATCH_CONTRACT_VERSION}),/gate_proof_not_allowed/);
+              assert.throws(() => parseLocalV2DagLambdaDispatchPayload({...dispatched[0],
+                acceptFirstLayerProof:undefined,rejectFirstLayerProof:undefined}),/requires_exact_proof/);
+              const worker = parseLocalV2DagLambdaDispatchPayload(dispatched[0]);
+              assert.equal(worker.awsRegion, region);
+              const run = action==="accept" ? runLocalV2DagLambdaPostAcceptArtifactChain : runLocalV2DagLambdaPostRefusalArtifactChain;
+              for (const unavailable of [
+                {...worker,acceptFirstLayerProof:undefined,rejectFirstLayerProof:undefined},
+                {...worker,parentDispatchSha256:"0".repeat(64)},
+              ]) await assert.rejects(run(unavailable,{artifactRoot:output.artifactRoot}),/gate_worker_proof_missing_invalid_or_expired/);
+            }
+          } finally { await rm(output.artifactRoot,{recursive:true,force:true}); }
+        }
       }
     }
   } finally {
@@ -6976,139 +6959,3 @@ test("five-case local coordinator timing replay", {timeout: 15_000}, async t => 
     }
   }));
 });
-
-for (const corruptWorkerDiscoveredReceipt of [undefined, "accept", "reject"] as const) {
-test(`California worker discovery seals only verified packet-bound receipts (corrupt=${corruptWorkerDiscoveredReceipt ?? "none"})`, async t => {
-  for (const [name, value] of Object.entries({
-    CERTSCORE_CA_WORKER_CONSENT_DISCOVERY_ENABLED:"1",
-    CERTSCORE_ACCEPT_GATE_PRODUCTION_ENFORCE:"1", CERTSCORE_REJECT_GATE_PRODUCTION_ENFORCE:"1",
-    [POST_ACCEPT_WORKER_FEATURE_FLAG]:"1", [POST_REFUSAL_REJECT_WORKER_FEATURE_FLAG]:"1",
-    CERTSCORE_V2_DAG_LAMBDA_ARTIFACT_BUCKET:"test-bucket", CERTSCORE_V2_DAG_LAMBDA_ARTIFACT_PREFIX:"v2-dag-lambda/local",
-  })) {
-    const previous = process.env[name];
-    process.env[name] = value;
-    t.after(() => { if (previous === undefined) delete process.env[name]; else process.env[name] = previous; });
-  }
-  const scanId = "67d8e4f0-fcb4-42fb-a57a-0b096e393d2c";
-  const result = await runCoordinatorFixture({scanId, workerFirst:true, corruptWorkerDiscoveredReceipt, replayParallelActions:true, replayPassiveTailMs:500,
-    consentBundle:coordinatorConsentBundle(scanId, {inspectionCompleted:true, acceptControlObserved:false, rejectControlObserved:false}),
-    action:"completed", actionResponseDelayMs:750});
-  t.after(() => rm(result.artifactRoot, {recursive:true,force:true}));
-  const manifest = JSON.parse(await readFile(path.join(result.artifactRoot,"LocalV2DagLambdaManifest.json"),"utf8"));
-  const barrier = Date.parse(manifest.laneTimingSummary.passiveLaneBarrierCompletedAt);
-  for (const action of ["accept","reject"] as const) {
-    assert.ok(result.workerStartedMs[action]! < barrier, action + " overlapped passive work");
-    const worker = result.workerPayloads.find(payload => payload.workerLane === action + "_observation");
-    assert.ok(worker);
-    assert.equal(worker.acceptFirstLayerProof ?? worker.rejectFirstLayerProof ?? worker.actionPreparation, undefined);
-    const receipt = manifest.workerDiscoveredClicks?.[action];
-    if (action === corruptWorkerDiscoveredReceipt) {
-      assert.equal(receipt,undefined);
-    } else {
-      assert.equal(receipt?.action,action);
-      assert.equal(receipt?.reserveMs,200);
-      assert.ok(receipt?.completedAtMs > barrier, "passive absence does not stop an in-flight action");
-      const joinLimit = barrier + manifest.laneTimingSummary[action === "accept" ? "maxAcceptTailWaitMs" : "maxRejectTailWaitMs"];
-      assert.ok(joinLimit - receipt?.verifiedAtMs >= 200);
-      assert.equal(receipt?.parentDispatchSha256,worker.parentDispatchSha256);
-      assert.equal(receipt?.packetSha256,manifest.artifactMetadata[action === "accept" ? "postAcceptPacketUri" : "postRefusalPacketUri"].sha256);
-    }
-  }
-  assert.equal(result.bundle.postAcceptLaneOutcome?.status,corruptWorkerDiscoveredReceipt === "accept" ? "failed" : "joined");
-  assert.equal(result.bundle.postRefusalLaneOutcome?.status,corruptWorkerDiscoveredReceipt === "reject" ? "failed" : "joined");
-  if (corruptWorkerDiscoveredReceipt === "accept") {
-    assert.equal(result.bundle.postAcceptEvidence,undefined);
-    assert.equal(result.bundle.postAcceptLaneOutcome?.limitationCode,"accept_path_worker_failed");
-  }
-  if (corruptWorkerDiscoveredReceipt === "reject") {
-    assert.equal(result.bundle.postRefusalEvidence,undefined);
-    assert.equal(result.bundle.postRefusalLaneOutcome?.failureReason,"evidence_validation_failed");
-  }
-});
-}
-
-for (const action of ["accept", "reject"] as const) {
-  test(`independent ${action} receipt delivery reports exactly where retention stopped`, async t => {
-    const previous = process.env.CERTSCORE_V2_DAG_LAMBDA_ARTIFACT_BUCKET;
-    process.env.CERTSCORE_V2_DAG_LAMBDA_ARTIFACT_BUCKET = "local-fixture";
-    t.after(() => {
-      if (previous === undefined) delete process.env.CERTSCORE_V2_DAG_LAMBDA_ARTIFACT_BUCKET;
-      else process.env.CERTSCORE_V2_DAG_LAMBDA_ARTIFACT_BUCKET = previous;
-    });
-
-    const log = t.mock.method(console, "info", () => {});
-    const sha = (bytes: Buffer | string) => createHash("sha256").update(bytes).digest("hex");
-    const payload = {...parseLocalV2DagLambdaDispatchPayload(validPayload()), parentDispatchSha256: sha("parent")};
-    const binding = {action, scanId: payload.scanId, requestedUrl: payload.targetUrl, parentDispatchSha256: payload.parentDispatchSha256};
-    const {CONSENT_ACTION_CONTROL_PROOF_VERSION} = await import("@certscore/contracts");
-    const click: WorkerDiscoveredClick = {
-      control: {contractVersion: CONSENT_ACTION_CONTROL_PROOF_VERSION, action, actionSemantics: "direct_label",
-        classifierIntent: action, classifierConfidence: 0.95, classifierReasonCodes: [], observedAtMs: 1000,
-        accessibleLabel: action === "accept" ? "Accept all" : "Reject all", labelSource: "visible_text",
-        selectorHint: "#choice", recipeId: "fixture", visible: true, enabled: true, uniquelyActionable: true,
-        authorizedTargetSha256: sha(payload.targetUrl), frameIdentitySha256: sha(payload.targetUrl)},
-      recheckedAtMs: 1001, dispatchedAtMs: 1002, completedAtMs: 1003, deadlineAtMs: 1203,
-    };
-    const packet = Buffer.from(JSON.stringify({parentScanId: payload.scanId, targetUrl: payload.targetUrl,
-      normalizedUrl: payload.targetUrl, actionControlProof: click.control, interactionDiagnostics: {click: {outcome: "completed"}}}));
-    const unexpected = {send: async () => { throw new Error("unexpected fixture upload"); }};
-    const lastOutcome = () => JSON.parse(log.mock.calls.at(-1)!.arguments[0]);
-    const expectOutcome = (outcome: string) => assert.deepEqual(lastOutcome(), {
-      event: "worker_discovered_click_delivery.v1", scanId: payload.scanId, action, outcome,
-    });
-
-    await retainWorkerDiscoveredClick(payload, action, undefined, packet, {s3Client: unexpected}, false);
-    assert.equal(log.mock.callCount(), 0);
-    await retainWorkerDiscoveredClick(payload, action, undefined, packet, {s3Client: unexpected}, true);
-    expectOutcome("missing_click_callback");
-    await retainWorkerDiscoveredClick({...payload, parentDispatchSha256: undefined}, action, click, packet, {s3Client: unexpected}, true);
-    expectOutcome("missing_parent_dispatch");
-    await retainWorkerDiscoveredClick(payload, action, click, packet, {s3Client: unexpected, signal: AbortSignal.abort()}, true);
-    expectOutcome("worker_aborted");
-    await retainWorkerDiscoveredClick(payload, action, click, Buffer.from("{}"), {s3Client: unexpected}, true);
-    expectOutcome("packet_invalid");
-    await retainWorkerDiscoveredClick(payload, action, {...click, deadlineAtMs: 1202}, packet, {s3Client: unexpected}, true);
-    expectOutcome("insufficient_reserve");
-    await retainWorkerDiscoveredClick(payload, action, {...click, dispatchedAtMs: 999}, packet, {s3Client: unexpected}, true);
-    expectOutcome("invalid_timing");
-    await retainWorkerDiscoveredClick(payload, action, {...click, control: {...click.control, selectorHint: "#changed"}}, packet, {s3Client: unexpected}, true);
-    expectOutcome("control_mismatch");
-    await retainWorkerDiscoveredClick({...payload, targetUrl: payload.targetUrl + "changed"}, action, click, packet, {s3Client: unexpected}, true);
-    expectOutcome("target_mismatch");
-
-    let writes = 0;
-    const s3Client = {send: async (command: PutObjectCommand) => {
-      writes++;
-      assert.equal(command.input.IfNoneMatch, "*");
-      if (writes > 1) throw Object.assign(new Error(), {$metadata: {httpStatusCode: 412}});
-      const body = command.input.Body;
-      assert.ok(Buffer.isBuffer(body));
-      assert.equal(verifyWorkerDiscoveredClick({binding, body, metadataSha256: command.input.Metadata?.sha256,
-        packetBytes: packet, packetSha256: sha(packet), workerDispatchedAtMs: 990, readAtMs: 1100})?.reserveMs, 200);
-      return {$metadata: {}};
-    }};
-    await retainWorkerDiscoveredClick(payload, action, click, packet, {s3Client}, true);
-    expectOutcome("uploaded");
-    await retainWorkerDiscoveredClick(payload, action, click, packet, {s3Client}, true);
-    expectOutcome("already_exists");
-    assert.equal(writes, 2);
-    await retainWorkerDiscoveredClick(payload, action, click, packet, {s3Client: {
-      send: async () => { throw new Error("private storage error"); },
-    }}, true);
-    expectOutcome("upload_failed");
-
-    // Keep the mock transport alive while the writer's real 500 ms timer runs.
-    const waitForAbort = {send: async (_: PutObjectCommand, options?: {abortSignal?: AbortSignal}) =>
-      new Promise<never>((_, reject) => {
-        const guard = setTimeout(() => reject(new Error("upload deadline missing")), 1000);
-        options!.abortSignal!.addEventListener("abort", () => { clearTimeout(guard); reject(new Error("aborted")); }, {once: true});
-      })};
-    await retainWorkerDiscoveredClick(payload, action, click, packet, {s3Client: waitForAbort}, true);
-    expectOutcome("upload_timeout");
-    const parent = new AbortController();
-    const pending = retainWorkerDiscoveredClick(payload, action, click, packet, {s3Client: waitForAbort, signal: parent.signal}, true);
-    parent.abort();
-    await pending;
-    expectOutcome("worker_aborted");
-  });
-}

@@ -1,17 +1,23 @@
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
+import dns from "node:dns/promises";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright";
-import { buildPostActionObservationDispatchConfigs } from "@certscore/contracts";
-import type { AcceptFirstLayerProof } from "@certscore/scan-core/accept-first-layer-gate";
+import {
+  buildPostActionObservationDispatchConfigs, postAcceptEvidencePacketSchema, postRefusalEvidencePacketSchema,
+} from "@certscore/contracts";
+import { ACCEPT_FIRST_LAYER_GATE_MS, type AcceptFirstLayerProof } from "@certscore/scan-core/accept-first-layer-gate";
 import type { RejectFirstLayerProof } from "@certscore/scan-core/reject-gate-shadow-receipt";
 import {
-  dedicatedConsentLanes, handler, notifyObservedActionLanes, parseLocalV2DagLambdaDispatchPayload,
-  LOCAL_V2_DAG_LAMBDA_DISPATCH_CONTRACT_VERSION, LOCAL_V2_DAG_SCAN_PROCESSOR, LOCAL_V2_DAG_SCANNER_RUNTIME,
-  POST_ACCEPT_WORKER_FEATURE_FLAG, POST_REFUSAL_REJECT_WORKER_FEATURE_FLAG, postRefusalParentDispatchSha256,
+  awaitPostRefusalWorkerWithinTailBudget, dedicatedConsentLanes, handler, notifyObservedActionLanes, parseLocalV2DagLambdaDispatchPayload,
+  LOCAL_V2_DAG_LAMBDA_AWS_REGIONS, LOCAL_V2_DAG_LAMBDA_DISPATCH_CONTRACT_VERSION,
+  LOCAL_V2_DAG_SCAN_PROCESSOR, LOCAL_V2_DAG_SCANNER_RUNTIME, POST_ACCEPT_WORKER_FEATURE_FLAG,
+  POST_ACCEPT_WORKER_MAX_TAIL_WAIT_MS, POST_REFUSAL_REJECT_WORKER_FEATURE_FLAG,
+  POST_REFUSAL_REJECT_WORKER_MAX_TAIL_WAIT_MS, postRefusalParentDispatchSha256,
 } from "./handler";
 import { CONSENT_CLICK_CHECKPOINT_FILES, verifyConsentClickCheckpoint } from "./reject-click-checkpoint";
 
@@ -19,7 +25,7 @@ const sha = (data: string | Buffer) => createHash("sha256").update(data).digest(
 const url = "https://93.184.215.14/";
 const actions = ["accept", "reject"] as const;
 
-test("California action workers use the real prepared dispatch, release store and retained receipt path", { timeout: 65_000 }, async t => {
+test("Action workers use the real prepared dispatch, release store and retained receipt path", { timeout: 95_000 }, async t => {
   for (const [name, value] of Object.entries({
     [POST_ACCEPT_WORKER_FEATURE_FLAG]: "1",
     [POST_REFUSAL_REJECT_WORKER_FEATURE_FLAG]: "1",
@@ -29,30 +35,48 @@ test("California action workers use the real prepared dispatch, release store an
     CERTSCORE_V2_DAG_LAMBDA_ARTIFACT_BUCKET: "fixture-artifacts",
     CERTSCORE_V2_DAG_LAMBDA_ARTIFACT_PREFIX: "fixtures",
     CERTSCORE_EARLY_CONSENT_NAVIGATION_ENABLED: undefined,
+    // Recreate the legacy setting to prove it cannot bypass the shared gate.
+    CERTSCORE_CA_WORKER_CONSENT_DISCOVERY_ENABLED: "1",
   })) {
     const prior = process.env[name];
     if (value === undefined) delete process.env[name]; else process.env[name] = value;
     t.after(() => { if (prior === undefined) delete process.env[name]; else process.env[name] = prior; });
   }
+  t.mock.method(dns, "lookup", async (hostname: string) => {
+    assert.equal(hostname, "track.hubspot.com", "Only the intercepted tracker needs a DNS answer");
+    return [{address: "93.184.215.14", family: 4}];
+  });
   const workspaceRoot = await mkdtemp(path.join(tmpdir(), "certscore-early-handler-"));
   t.after(() => rm(workspaceRoot, { recursive: true, force: true }));
 
-  for (const mode of ["flag_off", "flag_on", "blocked", "other_region", "registered_flag_off", "registered_flag_on"] as const) await t.test(mode, async sub => {
-    const registered = mode === "registered_flag_off" || mode === "registered_flag_on";
-    if (mode === "flag_off" || mode === "registered_flag_off") delete process.env.CERTSCORE_EARLY_CONSENT_NAVIGATION_ENABLED;
+  const cases = [
+    { mode: "flag_off", region: "us-west-1" },
+    { mode: "flag_on", region: "us-west-1" },
+    { mode: "registered_flag_off", region: "us-west-1" },
+    { mode: "registered_flag_on", region: "us-west-1" },
+    ...LOCAL_V2_DAG_LAMBDA_AWS_REGIONS.flatMap(region => [
+      { mode: "blocked", region }, { mode: "delayed_borlabs_redirect", region },
+    ] as const),
+  ] as const;
+  for (const {mode, region} of cases) await t.test(`${region} ${mode}`, async sub => {
+    const delayedRedirect = mode === "delayed_borlabs_redirect";
+    const registered = mode === "registered_flag_off" || mode === "registered_flag_on" || delayedRedirect;
+    const expectedEarly = mode !== "flag_off" && mode !== "registered_flag_off";
+    if (!expectedEarly) delete process.env.CERTSCORE_EARLY_CONSENT_NAVIGATION_ENABLED;
     else process.env.CERTSCORE_EARLY_CONSENT_NAVIGATION_ENABLED = "1";
-    const expectedEarly = mode === "flag_on" || mode === "blocked" || mode === "registered_flag_on";
     const scanId = randomUUID();
-    const region = mode === "other_region" ? "eu-west-1" : "us-west-1";
+    const target = delayedRedirect ? new URL("en/", url).href : url;
     const auth = { kind: "scan_target_resolution", authorizationId: "sharded_scan_resolved_exact_target.v2",
       scanId, requestedUrl: url, maxRedirects: 1, resolutionTimeoutMs: 750 };
     const config = { enabled: true, rolloutMode: "all_eligible", interactionAuthorization: auth,
       actionSearchTimeoutMs: 5_000, confirmationTimeoutMs: 500, observationWindowMs: 100 };
-    const productionReject = buildPostActionObservationDispatchConfigs({
+    const {postAcceptObservation: productionAccept, postRefusalObservation: productionReject} = buildPostActionObservationDispatchConfigs({
       scanId, targetUrl: url, intent: {
+        postAcceptWorkerEnabled: true, postAcceptWorkerRolloutMode: "all_eligible",
         orchestrationMode: "sharded", postRefusalRejectWorkerEnabled: true, postRefusalRejectWorkerRolloutMode: "all_eligible",
       },
-    }).postRefusalObservation!;
+    });
+    assert.ok(productionAccept && productionReject);
     const payload = parseLocalV2DagLambdaDispatchPayload({
       artifactOnly: true, awsRegion: region, callbackCorrelationId: scanId, scanId, targetEnvironment: "production",
       contractVersion: LOCAL_V2_DAG_LAMBDA_DISPATCH_CONTRACT_VERSION, functionName: "offline-fixture",
@@ -60,7 +84,8 @@ test("California action workers use the real prepared dispatch, release store an
       processor: LOCAL_V2_DAG_SCAN_PROCESSOR, productionFindingIntegration: false, profile: "tiny",
       resultHandoff: "sqs", resultPurpose: "persisted_scan", scannerRuntime: LOCAL_V2_DAG_SCANNER_RUNTIME,
       resultQueueUrl: `https://sqs.${region}.amazonaws.com/123/fixture`, vpcMode: "none",
-      postAcceptObservation: { ...config, resolver: { kind: "canonical_cmp_registry", recipeSetId: "canonical-consent-control-accept-v6" } },
+      postAcceptObservation: delayedRedirect ? productionAccept :
+        { ...config, resolver: { kind: "canonical_cmp_registry", recipeSetId: "canonical-consent-control-accept-v6" } },
       postRefusalObservation: registered ? productionReject :
         { ...config, resolver: { kind: "canonical_cmp_registry", recipeSetId: "canonical-consent-control-reject-v23" } },
     });
@@ -77,9 +102,13 @@ test("California action workers use the real prepared dispatch, release store an
         grants = { essential: true, analytics: event.target.id === "accept" };
         dispatchEvent(new Event("borlabs-cookie-consent-saved"));
         document.querySelector("section").hidden = true;
-      });` : "";
+        if (${delayedRedirect} && event.target.id === "reject") {
+          setTimeout(() => fetch("https://track.hubspot.com/__ptq.gif?k=1"), 650);
+        }
+      });
+      document.querySelector("section").hidden = false;` : "";
     const fixtureHtml = `<!doctype html>
-      <section ${registered ? 'id="BorlabsCookieBox" class="brlbs-cmpnt-dialog brlbs-cmpnt-dialog-box-entrance"' : 'class="cookie-banner"'}
+      <section ${delayedRedirect ? "hidden" : ""} ${registered ? 'id="BorlabsCookieBox" class="brlbs-cmpnt-dialog brlbs-cmpnt-dialog-box-entrance"' : 'class="cookie-banner"'}
         role="dialog" aria-label="Cookie consent"><p>Choose whether to allow optional cookies.</p>
         <button id="accept" class="brlbs-btn-accept-all">Accept all</button>
         <button id="reject" class="brlbs-btn-accept-only-essential">${rejectLabel}</button>
@@ -88,24 +117,38 @@ test("California action workers use the real prepared dispatch, release store an
         document.querySelector("section").addEventListener("click", event => {
           if (event.isTrusted) fetch("/clicked/" + event.target.id);
         });
-        ${borlabsState}
-      </script>`;
+        ${delayedRedirect ? "" : borlabsState}
+      </script>${delayedRedirect ? '<script async src="/borlabs-cookie.js"></script>' : ""}`;
     const visits: number[] = [];
     const clicks: string[] = [];
     let browserCount = 0;
     const launch = chromium.launch.bind(chromium);
     sub.mock.method(chromium, "launch", async () => {
       browserCount++;
-      const browser = await launch({ args: ["--disable-background-networking", "--host-resolver-rules=MAP * ~NOTFOUND"] });
+      const browser = await launch({
+        args: ["--disable-background-networking", "--host-resolver-rules=MAP * ~NOTFOUND"],
+        proxy: {server: "http://127.0.0.1:1"},
+      });
       sub.after(() => browser.close());
       const openContext = browser.newContext.bind(browser);
       sub.mock.method(browser, "newContext", async (...args: Parameters<typeof openContext>) => {
         const context = await openContext({ ...args[0], serviceWorkers: "block" });
         await context.route("**/*", async route => {
           const request = route.request().url();
-          if (request === url) {
+          if (delayedRedirect && request === url) {
+            return route.fulfill({contentType: "text/html", body: `<script>location.replace(${JSON.stringify(target)})</script>`});
+          }
+          if (request === target) {
             visits.push(performance.now());
             return route.fulfill({ contentType: "text/html", body: fixtureHtml });
+          }
+          if (delayedRedirect && request === new URL("/borlabs-cookie.js", url).href) {
+            // A worker that navigates at release cannot see the banner while proof is fresh.
+            await delay(6_750);
+            return route.fulfill({contentType: "text/javascript", body: borlabsState});
+          }
+          if (delayedRedirect && request === "https://track.hubspot.com/__ptq.gif?k=1") {
+            return route.fulfill({status: 200, headers: {"access-control-allow-origin": "*"}, body: ""});
           }
           if (request === url + "clicked/accept" || request === url + "clicked/reject") {
             clicks.push(new URL(request).pathname.split("/").at(-1)!);
@@ -175,11 +218,15 @@ test("California action workers use the real prepared dispatch, release store an
       assert.deepEqual(clicks, []);
       assert.equal([...objects.keys()].some(key => key.endsWith("ClickCheckpoint.json")), false);
     } else {
+      if (delayedRedirect) {
+        await delay(Math.max(0, Math.max(...visits) + 5_750 - performance.now()));
+        assert.deepEqual(clicks, [], "No input while the redirected page waits for proof");
+      }
       const releaseStartedAt = performance.now();
       const issuedAtMs = Date.now();
-      const scope = { scanId, issuedAtMs, expiresAtMs: issuedAtMs + 6_000 };
+      const scope = { scanId, issuedAtMs, expiresAtMs: issuedAtMs + ACCEPT_FIRST_LAYER_GATE_MS };
       const hashes = { parentDispatchSha256, sourceSha256: sha("source"), geometrySha256: sha("geometry"),
-        requestedTargetSha256: sha(url), documentSha256: sha(url) };
+        requestedTargetSha256: sha(url), documentSha256: sha(target) };
       const accept: AcceptFirstLayerProof = { ...scope, ...hashes, version: "certscore.accept-first-layer-proof.v1",
         selectorSha256: sha("#accept"), labelSha256: sha("Accept all"), exactSelector: "#accept" };
       const reject: RejectFirstLayerProof = { ...scope, exactSelector: "#reject", outcome: "qualified",
@@ -191,6 +238,36 @@ test("California action workers use the real prepared dispatch, release store an
         lanes[0]!.release(accept, () => scope.expiresAtMs, proof => { releasedAccept = proof; }),
         lanes[1]!.release(reject, () => scope.expiresAtMs, proof => { releasedReject = proof; }),
       ]), [true, true]);
+      if (delayedRedirect) {
+        const joins = await Promise.all(lanes.map((lane, index) => {
+          const action = actions[index];
+          const packetField = action === "accept" ? "postAcceptPacketUri" : "postRefusalPacketUri";
+          const workerPromise = lane.result.then(result => {
+            assert.equal(result.scanId, scanId);
+            assert.equal(result.workerLane, `${action}_observation`);
+            const uri = result.artifactPointers?.[packetField];
+            assert.ok(uri);
+            const object = objects.get(new URL(uri).pathname.slice(1));
+            assert.ok(object);
+            assert.deepEqual(result.artifactMetadata?.[packetField], {
+              sha256: sha(object.bytes), sizeBytes: object.bytes.length,
+            });
+            const schema = action === "accept" ? postAcceptEvidencePacketSchema : postRefusalEvidencePacketSchema;
+            const packet = schema.parse(JSON.parse(object.bytes.toString()));
+            assert.equal(packet.parentScanId, scanId);
+            assert.equal(packet.exactTargetSha256, sha(target));
+            assert.equal(packet.interactionDiagnostics?.click.outcome, "completed");
+            sub.diagnostic(JSON.stringify({action, verifiedPacketMs: Date.now() - issuedAtMs}));
+          });
+          return awaitPostRefusalWorkerWithinTailBudget({
+            abortController: new AbortController(),
+            passiveLaneBarrierCompletedAtMs: issuedAtMs,
+            maxTailWaitMs: action === "accept" ? POST_ACCEPT_WORKER_MAX_TAIL_WAIT_MS : POST_REFUSAL_REJECT_WORKER_MAX_TAIL_WAIT_MS,
+            workerPromise,
+          });
+        }));
+        assert.deepEqual(joins, [true, true]);
+      }
       for (const binding of [{ action: "accept", proof: releasedAccept }, { action: "reject", proof: releasedReject }] as const) {
         const key = `fixtures/${scanId}/lanes/${binding.action}_observation/${CONSENT_CLICK_CHECKPOINT_FILES[binding.action]}`;
         await testWait(() => objects.has(key));
@@ -209,13 +286,25 @@ test("California action workers use the real prepared dispatch, release store an
         const key = `fixtures/${scanId}/lanes/reject_observation/PostRefusalEvidencePacket.json`;
         const retained = objects.get(key);
         assert.ok(retained);
-        const packet = JSON.parse(retained.bytes.toString());
+        const packet = postRefusalEvidencePacketSchema.parse(JSON.parse(retained.bytes.toString()));
         assert.equal(packet.refusalRegistration.status, "confirmed");
-        assert.equal(packet.timing.observationExitReason, "window_elapsed");
-        assert.ok(packet.timing.observationMs >= productionReject.observationWindowMs);
-        assert.deepEqual(rejectNotices, [{ scanId, parentDispatchSha256, packet: {
-          uri: `s3://fixture-artifacts/${key}`, sha256: sha(retained.bytes), sizeBytes: retained.bytes.length,
-        } }]);
+        if (delayedRedirect) {
+          assert.equal(packet.timing.observationExitReason, "non_essential_request_observed");
+          const acceptPacket = [...objects].find(([key]) => key.endsWith("/PostAcceptEvidencePacket.json"))?.[1];
+          assert.ok(acceptPacket);
+          const accepted = postAcceptEvidencePacketSchema.parse(JSON.parse(acceptPacket.bytes.toString()));
+          assert.equal(accepted.acceptanceRegistration.status, "confirmed");
+          assert.equal(accepted.targetUrl, target);
+          assert.equal(packet.targetUrl, target);
+          assert.ok(accepted.timing.observationMs >= productionAccept.observationWindowMs);
+          assert.deepEqual(rejectNotices, []);
+        } else {
+          assert.equal(packet.timing.observationExitReason, "window_elapsed");
+          assert.ok(packet.timing.observationMs >= productionReject.observationWindowMs);
+          assert.deepEqual(rejectNotices, [{ scanId, parentDispatchSha256, packet: {
+            uri: `s3://fixture-artifacts/${key}`, sha256: sha(retained.bytes), sizeBytes: retained.bytes.length,
+          } }]);
+        }
         sub.diagnostic(JSON.stringify({ mode, rejectRegistration: packet.refusalRegistration.status,
           observationMs: packet.timing.observationMs, matchingPacketNotices: rejectNotices.length }));
       } else {
