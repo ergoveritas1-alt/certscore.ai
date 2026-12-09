@@ -1686,9 +1686,11 @@ export async function runPostAcceptObserver(
     if (confirmedState || saved) confirmationDiagnostic.reason("verified_decision");
     timing.confirmationMs = Math.max(0, Date.now() - confirmationStartedAtMs);
     if (clickError) {
+      const failureClass = classifyClickFailure(clickError);
       diagnostics.click = {
         outcome: confirmedState ? "confirmed_after_error" : "failed_after_dispatch",
-        failureClass: classifyClickFailure(clickError),
+        failureClass,
+        ...(failureClass === "actionability_timeout" ? {timeoutStage: acceptClickTimeoutStage(clickError)} : {}),
         reResolvedBeforeDispatch: diagnostics.click.reResolvedBeforeDispatch,
         confirmationCheckedAfterError: true,
       };
@@ -3974,6 +3976,23 @@ function classifyClickFailure(error: unknown): "actionability_timeout" | "detach
   if (message.includes("intercept")) return "intercepted";
   if (message.includes("navigation")) return "navigation";
   return "other";
+}
+
+function acceptClickTimeoutStage(error: unknown): NonNullable<PostRefusalInteractionDiagnostics["click"]["timeoutStage"]> {
+  if (!(error instanceof Error) || error.message.length > 8_192) return "unknown";
+  const message = error.message;
+  const callLog = /(?:^|\r?\n)Call log:\r?\n/i.exec(message);
+  if (!callLog) return "unknown";
+  let stage: NonNullable<PostRefusalInteractionDiagnostics["click"]["timeoutStage"]> = "unknown";
+  for (const line of message.slice(callLog.index + callLog[0].length).split(/\r?\n/)) {
+    const entry = line.trim().replace(/^-\s+/, "");
+    if (entry === "waiting for scheduled navigations to finish") stage = "navigation_wait";
+    if (entry === "performing click action" || entry === "click action done") stage = "pointer_action";
+    if (/^(?:attempting|retrying) click action$/.test(entry) ||
+        /^waiting for element to be (?:visible, enabled and stable|visible and stable)$/.test(entry) ||
+        entry === "scrolling into view if needed") stage = "target_actionability";
+  }
+  return stage;
 }
 
 function classifyBrowserError(error: unknown) {

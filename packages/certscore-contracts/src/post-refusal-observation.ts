@@ -466,6 +466,8 @@ export const postRefusalInteractionDiagnosticsSchema = z.object({
       "navigation",
       "other",
     ]).optional(),
+    // Last recognized Playwright progress step. Error text is never retained here.
+    timeoutStage: z.enum(["target_actionability", "pointer_action", "navigation_wait", "unknown"]).optional(),
     reResolvedBeforeDispatch: z.boolean(),
     confirmationCheckedAfterError: z.boolean(),
     actionability: z.object({
@@ -528,6 +530,13 @@ export const postRefusalInteractionDiagnosticsSchema = z.object({
       message: "Recovered navigation requires a typed failure and a committed authorized document.",
       path: ["navigation"],
     });
+  }
+  if (diagnostics.click.timeoutStage !== undefined && (
+    diagnostics.click.failureClass !== "actionability_timeout" ||
+    !["confirmed_after_error", "failed_after_dispatch"].includes(diagnostics.click.outcome)
+  )) {
+    context.addIssue({code: z.ZodIssueCode.custom, path: ["click", "timeoutStage"],
+      message: "A click timeout stage requires a post-dispatch timeout."});
   }
   if (
     diagnostics.click.outcome === "confirmed_after_error" &&
