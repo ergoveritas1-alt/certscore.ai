@@ -24,12 +24,14 @@ import {
   assessPolicyTextQuality,
   boundedPrefetchedPolicyAnalysisText,
   buildGdprTransparencyTopicCoverageDiagnostics,
+  capPolicyCandidatesWithSurfaceDiversity,
   canonicalWwwPolicyUrlVariant,
   classifyPolicyDocumentOwnership,
   commonPathCandidatesFor,
   commonPathLocaleHintsForUnavailableHomepage,
   countRecoveredPolicySurfaceObservations,
   dedupeCandidates,
+  deterministicFetchFallback,
   extractCandidates,
   extractPolicyCookieDisclosures,
   extractPolicySections,
@@ -5524,6 +5526,136 @@ test("privacy document facet rejects URL-only, unowned, incomplete and marketing
   assert.equal(assessPolicyDocumentRoleForChildSelection(privacyCandidate, {fetchCandidates:[],observedChildCandidates:[]},
     {governingPolicyBodyAssessment:body,substantiveDisclosureSignalCount:4,evidenceBoundObservedTopicCount:4}).role, "unknown");
 });
+
+const irelandPolicyPage = "https://energizer.com/eu/ireland/";
+const irelandBannerDestination = "https://energizergrouplegal.com/Energizer-Privacy-Notice-USA.html";
+const irelandWebsiteNoticeScope = "This privacy notice applies to our website visitors in the European Economic Area.";
+
+test("Ireland policy links preserve the exact footer anchor and banner within the bounded candidate order", () => {
+  const destination = "https://legal.example/accessibility/privacy-notice/";
+  const [urlHint, footer, banner] = extractCandidates(irelandPolicyPage,
+    `<footer><a href="${destination}">Accessibility</a>
+      <a href="${destination}" aria-label="Privacy Policy" title="External link">Legal</a></footer>
+      <a href="${irelandBannerDestination}">Cookie Policy</a>`, "");
+  assert.ok(urlHint && footer && banner);
+  const observed = (candidate: typeof footer, selector: string) => ({
+    ...candidate, selector, linkVisibility: "visible" as const, accessibleNameSource: "text" as const,
+    linkSourcePageUrl: irelandPolicyPage,
+  });
+  const distinctLookalike = { ...observed(urlHint, "#accessibility"), normalizedUrl: destination + "other/" };
+  const combined = dedupeCandidates([observed(urlHint, "#duplicate"), footer, observed(footer, "#privacy")]);
+  assert.equal(combined.length, 1);
+  assert.equal(combined[0]?.linkText, "Privacy Policy");
+  assert.equal(combined[0]?.selector, "#privacy");
+  const renderedBanner = observed(banner, "#cookie-policy");
+  const candidates = [distinctLookalike, renderedBanner, ...combined];
+  for (const selected of [
+    deterministicFetchFallback(candidates),
+    prioritizePolicyCandidateEvaluation(candidates),
+    capPolicyCandidatesWithSurfaceDiversity(candidates, 2),
+  ]) assert.deepEqual(selected.slice(0, 2).map(row => row.selector), ["#privacy", "#cookie-policy"]);
+});
+
+test("Ireland policy links require complete, owned privacy content and an applicable website scope behind the banner", () => {
+  const [link] = extractCandidates(irelandPolicyPage, `<a href="${irelandBannerDestination}">Cookie Policy</a>`, "");
+  assert.ok(link);
+  const candidate = { ...link, linkSourcePageUrl: irelandPolicyPage, linkVisibility: "visible" as const, accessibleNameSource: "text" as const };
+  const title = "Energizer Privacy Notice";
+  const disclosures = redirectedPolicyText.repeat(4);
+  const brandBinding = "Energizer Holdings is the data controller for personal data collected through the Energizer website.";
+  const validText = `${irelandWebsiteNoticeScope} ${brandBinding} ${disclosures}`;
+  const evaluate = (text: string, documentTitle = title, completeTextRetentionAvailable = true, scannedPageUrl = irelandPolicyPage) => {
+    const ownership = classifyPolicyDocumentOwnership({
+      targetUrl: scannedPageUrl, documentUrl: irelandBannerDestination, documentTitle, text,
+      linkSourcePageUrl: candidate.linkSourcePageUrl, directlyLinkedFromScannedPage: true,
+    });
+    return privacyDocumentCandidateFromRetainedBody({
+      candidate, scannedPageUrl, title: documentTitle, text, completeTextRetentionAvailable, ...ownership,
+    });
+  };
+  assert.equal(evaluate(validText)?.deterministicSurfaceType, "privacy_policy");
+  assert.equal(evaluate(validText.replace(irelandWebsiteNoticeScope,
+    "This privacy notice applies to our website visitors in Ireland."))?.linkText, "Cookie Policy");
+  assert.equal(evaluate(validText, title, false), undefined);
+  assert.equal(evaluate(validText, title, true, "https://energizer.com/"), undefined);
+  assert.equal(evaluate(validText.replace(brandBinding, "Independent Media is the data controller."), "Independent Media Privacy Notice"), undefined);
+  assert.equal(evaluate(validText, "Energizer Accessibility Statement"), undefined);
+  for (const scope of [
+    "Residents of the EU may have additional rights under the GDPR.",
+    "This privacy notice applies to website visitors in the United States. Residents in Ireland can contact our EU representative.",
+    "This privacy notice applies only to U.S. website visitors. " + irelandWebsiteNoticeScope,
+    "This privacy notice covers website visitors in the EEA except Ireland.",
+    "This privacy notice applies to our website users. We host backups in the European Union.",
+  ]) assert.equal(evaluate(`${scope} ${brandBinding} ${disclosures}`), undefined, scope);
+});
+
+for (const applicable of [true, false]) {
+  test(`Ireland policy links retain the observed link and ${applicable ? "verify" : "withhold"} the privacy document through the scanner`, async () => {
+    const requests: string[] = [];
+    const footerPath = "/legal/website-notice";
+    const bannerPath = "/legal/Energizer-Privacy-Notice-USA.html";
+    const accessibilityPath = "/accessibility/privacy-notice";
+    const server = createServer((request, response) => {
+      const pathname = new URL(request.url ?? "/", "http://fixture.test").pathname;
+      requests.push(pathname);
+      response.setHeader("content-type", "text/html; charset=utf-8");
+      if (pathname === "/") {
+        response.writeHead(302, { location: "/eu/ireland/" }).end();
+      } else if (pathname === "/eu/ireland/") {
+        response.end(`<!doctype html><html lang="en"><title>Fixture Ireland</title>
+          <main style="height:1800px"><h1>Fixture Ireland</h1></main>
+          <aside class="osano-cm-dialog"><a href="${bannerPath}">Cookie Policy</a>
+          <button onclick="fetch('/drawer-opened')">Storage Preferences</button></aside>
+          <footer><a href="${accessibilityPath}">Accessibility</a><a aria-label="Privacy Policy" href="${footerPath}">Legal</a></footer>
+          </html>`);
+      } else if ([footerPath, bannerPath].includes(pathname)) {
+        const scope = applicable ? irelandWebsiteNoticeScope :
+          "This privacy notice applies exclusively to website visitors in the United States. Visitors in the EEA may have rights under the GDPR.";
+        response.end(`<!doctype html><html lang="en"><title>Fixture Privacy Notice</title>
+          <main><h1>Fixture Privacy Notice</h1><p>${scope}</p><p>${redirectedPolicyText.repeat(4)}</p></main></html>`);
+      } else if (pathname === accessibilityPath) {
+        response.end("<title>Accessibility Statement</title><main><h1>Accessibility</h1><p>We provide an accessible site.</p></main>");
+      } else {
+        response.writeHead(404).end("Not found");
+      }
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    assert.ok(address && typeof address === "object");
+    const baseUrl = `http://127.0.0.1:${address.port}`;
+    const tempRoot = await mkdtemp(path.join(tmpdir(), "certscore-ireland-policy-links-"));
+    try {
+      const result = await policySurfaceScanner({
+        url: baseUrl + "/", normalizedUrl: baseUrl + "/",
+        region: process.env.CERTSCORE_OFFLINE_POLICY_REGION ?? "eu-west-1",
+        scanStartedAtMs: Date.now(), internalBudgetMs: 8_000, discoveryMode: "fast",
+        artifactWriter: await createArtifactWriter(tempRoot), nanoAssistProvider: createDefaultMockNanoPolicyAssistProvider(),
+      });
+      assert.ok(requests.indexOf(footerPath) >= 0 && requests.indexOf(footerPath) < requests.indexOf(accessibilityPath), requests.join(", "));
+      assert.ok(!requests.includes("/drawer-opened"));
+      const footer = result.policySurfaceObservations.find(row => row.normalizedUrl === baseUrl + footerPath);
+      assert.equal(footer?.linkText, "Privacy Policy");
+      assert.equal(footer?.linkSourcePageUrl, baseUrl + "/eu/ireland/");
+      assert.equal(footer?.documentEvaluationState, applicable ? "usable" : "insufficient");
+      const banner = result.policySurfaceObservations.find(row => row.normalizedUrl === baseUrl + bannerPath && row.surfaceType === "cookie_policy");
+      assert.equal(banner?.linkText, "Cookie Policy");
+      assert.equal(banner?.linkVisibility, "visible");
+      assert.notEqual(banner?.documentEvaluationState, "usable");
+      const privacy = result.policySurfaceObservations.find(row => row.normalizedUrl === baseUrl + bannerPath && row.surfaceType === "privacy_policy");
+      assert.equal(privacy?.documentEvaluationState, applicable ? "usable" : undefined);
+      if (applicable) {
+        assert.equal(privacy?.governingPolicyBodyAssessment?.state, "substantive");
+        assert.equal(privacy?.documentTextCoverage?.status, "complete");
+      }
+    } finally {
+      server.close();
+      server.closeAllConnections();
+      await once(server, "close");
+      await rm(tempRoot, { recursive: true, force: true });
+    }
+  });
+}
 
 test("ordinary policy discovery preserves footer CMP config as a declared hint", () => {
   const candidates = extractCandidates("https://security.example/", '<footer><script>window.didomiConfig = {"app":{"privacyPolicyURL":"/config-only-privacy"}};</script></footer>', "");

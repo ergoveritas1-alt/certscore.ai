@@ -27,6 +27,7 @@ import {
   type ConsentControlLinkDestination,
   hasUnresolvedConsentDecision,
   UNRESOLVED_CONSENT_DECISION,
+  OSANO_STORAGE_PREFERENCES_OBSERVATION_RECIPE,
   consentControlTerms,
   CONSENT_CONTROL_CONTEXT_REGISTRY,
   isProductionCreditworthySupplementalConsentControlClassification,
@@ -300,6 +301,7 @@ interface RawGeometryCandidate {
   localeHint?: string;
   label: string;
   linkHref?: string;
+  osanoStoragePreferencesLink?: boolean;
   tagName: string;
   role?: string;
   ariaLabel?: string;
@@ -526,12 +528,17 @@ export async function captureConsentControlGeometry(
   const raw = mergeRawGeometryCaptures(successfulCaptures, expectedPageUrl, frameInput);
   const cookieNames = retainedCookieNames ?? raw.cookieNames;
   const cmp = buildCmpEvidence({ ...raw, cookieNames });
+  const osanoMainDocument = cmp.name === "Osano" &&
+    cmp.matchedSignals.some((signal) => signal.source === "host" && signal.value === "cmp.osano.com") &&
+    options.documentIdentity?.source === "cdp_loader_id" && !mainFrameNavigatedDuringCapture &&
+    initialPageUrl === expectedPageUrl && mainFrameCapture?.pageUrl === expectedPageUrl;
   const containers = raw.containers.map((container, index): ConsentControlContainerEvidence => ({
     containerId: `container_${index}`,
     ...container,
   }));
   const candidates = raw.candidates.map((candidate, index) =>
-    buildCandidateEvidence(candidate, index, expectedPageUrl, options.screenshotArtifactRef, containers, exactAcceptSelectorCapture, exactRejectSelectorCapture, cmp.name)
+    buildCandidateEvidence(candidate, index, expectedPageUrl, options.screenshotArtifactRef, containers,
+      exactAcceptSelectorCapture, exactRejectSelectorCapture, cmp.name, osanoMainDocument)
   );
   // Keep both physical nodes. The repeated aria-labelledby ID in this panel cannot distinguish rows.
   for (const [i,candidate] of candidates.entries()) {
@@ -1167,9 +1174,25 @@ function buildCandidateEvidence(
   containers: ConsentControlContainerEvidence[],
   exactAcceptSelectorCapture: boolean,
   exactRejectSelectorCapture: boolean,
-  cmpName?: string,
+  cmpName: string | undefined,
+  osanoMainDocument: boolean,
 ): ConsentControlCandidateEvidence {
-  const labelClassification = classifyCandidate(candidate);
+  const observedLinkDestination = candidate.linkHref !== undefined
+    ? classifyConsentControlLinkDestination(candidate.linkHref, candidate.frameUrl)
+    : undefined;
+  // Osano's native manage anchor can use the current document URL without a
+  // fragment. Credit it only inside the bound dialog, as an observation.
+  const osanoStoragePreferences = osanoMainDocument && candidate.captureFrameSlot === 0 &&
+    candidate.frameUrl === pageUrl && candidate.layer === "first_layer" &&
+    candidate.osanoStoragePreferencesLink && candidate.semanticallyInteractive &&
+    candidate.occlusion.center && candidate.occlusion.checkedPoints > 0 &&
+    (observedLinkDestination === "same_document" || candidate.linkHref === candidate.frameUrl) &&
+    normalizeLabel(candidate.label) === "storage preferences" &&
+    (!candidate.ariaLabel || normalizeLabel(candidate.ariaLabel) === "storage preferences");
+  const linkDestination = osanoStoragePreferences ? "same_document" : observedLinkDestination;
+  const observationRecipe = osanoStoragePreferences ? OSANO_STORAGE_PREFERENCES_OBSERVATION_RECIPE
+    : knownCmpObservationRecipe(candidate.selectorHint, candidate.containerSelectorHint);
+  const labelClassification = classifyCandidate(candidate, observationRecipe, linkDestination);
   // The German accessibility close caption quotes the separate Reject button.
   // Keep this distinction limited to the recognized dialog and exact caption.
   const borlabsExplanatoryClose = cmpName === "Borlabs Cookie" && candidate.layer === "first_layer" &&
@@ -1272,7 +1295,7 @@ function buildCandidateEvidence(
     } : {}),
     consentContextConfirmed: Boolean(candidate.standaloneSaleSharingAnchor) || CONSENT_CONTEXT_PATTERN.test(candidate.contextText),
     ...(candidate.standaloneSaleSharingAnchor ? {standaloneSaleSharingAnchor:candidate.standaloneSaleSharingAnchor} : {}),
-    linkDestination: candidate.linkHref !== undefined ? classifyConsentControlLinkDestination(candidate.linkHref, candidate.frameUrl) : undefined,
+    linkDestination,
     diagnosticClassifications,
     effectiveVisibility: decisionStatus === "confirmed_visible" ? "direct" : undefined,
     decisionStatus,
@@ -1297,11 +1320,15 @@ function presentationTypeForCandidate(
   return "unknown";
 }
 
-function classifyCandidate(candidate: RawGeometryCandidate): ConsentControlLabelClassification {
+function classifyCandidate(
+  candidate: RawGeometryCandidate,
+  observationRecipe: string | undefined,
+  linkDestination: ConsentControlLinkDestination | undefined,
+): ConsentControlLabelClassification {
   const input = {
-    observationRecipe: knownCmpObservationRecipe(candidate.selectorHint, candidate.containerSelectorHint),
+    observationRecipe,
     linkRole: candidate.role,
-    linkDestination: candidate.linkHref !== undefined ? classifyConsentControlLinkDestination(candidate.linkHref, candidate.frameUrl) : undefined,
+    linkDestination,
     label: candidate.label,
     ariaLabel: candidate.ariaLabel,
     title: candidate.title,
@@ -2079,6 +2106,10 @@ function collectConsentGeometryInPage(input: {
           policyVersion: recipe.policyVersion, bannerSelector: recipe.bannerSelector, controlSelector: recipe.controlSelector };
       })(),
       selectorHint: selectorHintFor(element),
+      ...(element instanceof HTMLAnchorElement &&
+        element.matches("p.osano-cm-content__drawer-links a.osano-cm-link--type_manage") &&
+        element.closest(".osano-cm-dialog__content")?.closest('.osano-cm-dialog[role="dialog"]')
+        ? { osanoStoragePreferencesLink: true } : {}),
       exactNativeButtonSelector: selectExactButton?.(element),
       ...(exactCookieScriptControl
         ? {...(element.id === "cookiescript_accept"

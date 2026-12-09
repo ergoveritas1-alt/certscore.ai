@@ -2909,13 +2909,42 @@ async function processPolicyCandidate({
     text: analysisVisibleText,
   });
   const linkedChoiceCandidate = candidate;
+  const bannerPolicyLink = isIrelandCookiePolicyLink(candidate) &&
+    candidate.linkSourcePageUrl === exactPolicySourceUrl(input.normalizedUrl);
+  const irelandFooterLink = hasExplicitFooterPrivacyLabel(candidate) &&
+    candidate.linkSourcePageUrl !== undefined &&
+    candidate.linkSourcePageUrl === exactPolicySourceUrl(input.normalizedUrl) &&
+    isIrelandPolicyRoute(input.normalizedUrl);
+  const irelandFooterScopeVerified = irelandFooterLink &&
+    !fetched.bodyTruncated && ["target_controller", "first_party_brand"].includes(ownership.targetRelationship ?? "") &&
+    retainedPolicyCoversIreland(retainedVisibleText, {
+      localFooterDocument: candidate.linkVisibility !== "hidden" && isIrelandPolicyRoute(fetchedFinalUrl) &&
+        isPolicySessionPrimerCompatible(input.normalizedUrl, fetchedFinalUrl),
+    });
   const retainedPrivacyDocumentCandidate = privacyDocumentCandidateFromRetainedBody({
     candidate: effectiveCandidate, title, text: retainedVisibleText,
     targetRelationship: ownership.targetRelationship,
-    completeTextRetentionAvailable: normalizeWhitespace(retainedVisibleText).length <= Math.min(
-      MAX_POLICY_SURFACE_TEXT_ARTIFACT_CHARS, policySurfaceTextArtifactBudget.remainingChars),
+    scannedPageUrl: input.normalizedUrl,
+    completeTextRetentionAvailable: (!bannerPolicyLink || (fetched.bodyTruncated === false && policyTextQuality.usable)) &&
+      normalizeWhitespace(retainedVisibleText).length <= Math.min(
+        MAX_POLICY_SURFACE_TEXT_ARTIFACT_CHARS, policySurfaceTextArtifactBudget.remainingChars,
+      ),
   });
   if (retainedPrivacyDocumentCandidate) effectiveCandidate = retainedPrivacyDocumentCandidate;
+  if (irelandFooterLink && !irelandFooterScopeVerified) {
+    return {
+      observation: observationFromCandidate(effectiveCandidate, {
+        ...ownership,
+        status: "failed", httpStatus: fetched.status, finalUrl: fetchedFinalUrl, title,
+        redirectChain: policyFetchRedirectChain(fetched),
+        fetchFailureReason: "insufficient_policy_text",
+        documentRoleReasonCodes: ["ireland_website_policy_scope_or_ownership_unverified"],
+        textExcerpt: boundedExcerpt(analysisVisibleText, []),
+        confidence: Math.min(0.55, candidate.deterministicScore),
+      }),
+      artifactRefs: [], secondaryCandidates: [],
+    };
+  }
   const cookieTable = effectiveCandidate.deterministicSurfaceType === "cookie_policy" && !boundedAfterSoftBudget
     ? extractPolicyCookieDisclosuresFromHtml(fetchedHtml, effectiveCandidate.normalizedUrl)
     : [];
@@ -3194,6 +3223,15 @@ async function processPolicyCandidate({
   const substantiveDisclosureSignalCount = merged.article13DisclosureSignals.filter((signal) =>
     signal.status === "observed"
   ).length;
+  const lastFetchAttempt = fetched.attempts?.at(-1);
+  const documentOwnership = policySurfaceTextArtifactRef &&
+    policySurfaceTextArtifact.documentTextCoverage.status === "complete" &&
+    fetched.documentFormat === "text" && fetched.bodyTruncated === false && fetched.status === 200 &&
+    lastFetchAttempt?.outcome === "fetched" && lastFetchAttempt.mode === "direct" &&
+    lastFetchAttempt.requestedUrl === fetchedFinalUrl && lastFetchAttempt.finalUrl === fetchedFinalUrl &&
+    lastFetchAttempt.redirectCount === 0
+    ? reviewedArmorAllPolicyOwnership(candidate, input.url, fetchedFinalUrl, title, retainedVisibleText) ?? ownership
+    : ownership;
   const bodyAssessment = assessGoverningPolicyBodyEvidence({
     candidate: effectiveCandidate,
     documentSubstance,
@@ -3201,8 +3239,8 @@ async function processPolicyCandidate({
     documentTextCoverageStatus: policySurfaceTextArtifact.documentTextCoverage.status,
     evidenceBoundObservedTopicCount,
     substantiveDisclosureSignalCount,
-    targetRelationship: ownership.targetRelationship,
-    documentOwnerEntity: ownership.documentOwnerEntity,
+    targetRelationship: documentOwnership.targetRelationship,
+    documentOwnerEntity: documentOwnership.documentOwnerEntity,
     text: retainedVisibleText,
     title,
   });
@@ -3224,7 +3262,7 @@ async function processPolicyCandidate({
           contentCoverage,
           documentRole: documentRoleAssessment.role,
           documentTextCoverage: policySurfaceTextArtifact.documentTextCoverage,
-          ownership,
+          ownership: documentOwnership,
           sectionEvidence,
         })
       : [];
@@ -3252,7 +3290,7 @@ async function processPolicyCandidate({
       policyCookieDisclosures,
       retainedArticle13SectionEvidence: sectionEvidence,
       gdprTransparencyTopicCoverageDiagnostics,
-      ...ownership,
+      ...documentOwnership,
       contentCoverage,
       documentTextCoverage: policySurfaceTextArtifact.documentTextCoverage,
       mentionedVendors: merged.mentionedVendors,
@@ -3281,7 +3319,14 @@ async function processPolicyCandidate({
     retainedObservation.retainedArticle13SectionEvidence = [];
     retainedObservation.gdprTransparencyTopicCoverageDiagnostics = [];
   }
-  const choiceObservation = retainedPrivacyDocumentCandidate ? observationFromCandidate(linkedChoiceCandidate, {
+  const choiceObservation = retainedPrivacyDocumentCandidate && bannerPolicyLink
+    ? observationFromCandidate(linkedChoiceCandidate, {
+        status: "observed", title, httpStatus: fetched.status, finalUrl: fetchedFinalUrl,
+        redirectChain: policyFetchRedirectChain(fetched),
+        selectionReasonCodes: ["linked_destination_evaluated_as_privacy_document"],
+        confidence: linkedChoiceCandidate.deterministicScore,
+      })
+    : retainedPrivacyDocumentCandidate ? observationFromCandidate(linkedChoiceCandidate, {
     ...retainedObservation, californiaChoiceBarrier, documentRole: "unknown", documentRoleReasonCodes: [],
     governingPolicyBodyAssessment: undefined, governingPolicySelection: undefined,
     article13DisclosureSignals: [], gdprTransparencyTopicCandidates: [],
@@ -3453,20 +3498,52 @@ export function retainedPolicyExplicitlyExcludesWebsiteVisitors(text: string): b
   return /\b(?:does? not|do not|doesn['’]t)\s+(?:cover|apply to|include)\b[^.!?]{0,240}\b(?:website|site) visitors\b|\b(?:website|site) visitors\b[^.!?]{0,100}\b(?:not covered|excluded|outside (?:the )?scope)\b/i.test(normalized);
 }
 
-/** One fetched document may carry a privacy body behind a separately observed
- * choice link. Title, substantive retained text and ownership must all agree;
- * a route name or the choice label alone never establishes the privacy facet. */
+function isIrelandPolicyRoute(url: string): boolean {
+  return /^\/(?:eu\/ireland|ireland|en[-_]ie|ie)(?:\/|$)/i.test(safeUrlPath(url));
+}
+
+function retainedPolicyCoversIreland(text: string, input: { localFooterDocument: boolean }): boolean {
+  if (retainedPolicyExplicitlyExcludesWebsiteVisitors(text)) return false;
+  // Match a geographic declaration within a clause of the notice. A rights
+  // list, EU representative address or URL market suffix supplies no scope.
+  const clauses = normalizeWhitespace(text).replace(/\bU\.S\.(?:A\.)?/gi, "US").split(/[.!?;](?:\s+|$)/);
+  const irelandOrEu = /\b(?:Ireland|Irish|European (?:Union|Economic Area)|EU(?:\s*\/\s*EEA)?|EEA)\b/i;
+  const notice = /\b(?:this|our|the) (?:website |global )?(?:privacy )?(?:policy|notice|statement)\b/i;
+  const scope = /\b(?:applies? to|covers?|governs?|is (?:intended )?for|sets? out how we (?:collect|process|use))\b/i;
+  const exclusive = /\b(?:only|solely|exclusively|limited to|does not (?:apply|cover)|excludes?|except|outside)\b/i;
+  const otherMarket = /\b(?:United States|Canada|California|North America)\b/i;
+  if (clauses.some(clause =>
+    (notice.test(clause) || /\b(?:websites?|sites?|visitors|users)\b/i.test(clause)) && exclusive.test(clause) &&
+    (irelandOrEu.test(clause) || otherMarket.test(clause) || /\bUSA?\b/.test(clause)))) return false;
+  return input.localFooterDocument || clauses.some(clause => {
+    if (clause.length > 500 || exclusive.test(clause)) return false;
+    const scopeStart = scope.exec(clause);
+    if (!scopeStart || !notice.test(clause.slice(0, scopeStart.index))) return false;
+    const audience = clause.slice(scopeStart.index + scopeStart[0].length);
+    const geographicAudience = /\b(?:visitors|users|people|individuals|residents|customers|you|use of (?:our|the) websites?)\b[^.!?;]{0,90}?\b(?:in|from|of|including|located in|based in|residing in|living in)\s+(?:the\s+)?/gi;
+    if (/\b(?:website (?:visitors|users)|use of (?:our|the) websites?)\s+(?:worldwide|globally|in all countries)\b/i.test(audience)) return true;
+    return [...audience.matchAll(geographicAudience)].some(match =>
+      audience.slice((match.index ?? 0) + match[0].length).search(irelandOrEu) === 0);
+  });
+}
+
+/** A fetched privacy document may sit behind a different observed link label.
+ * Promote only when the retained body, title and ownership support it. */
 export function privacyDocumentCandidateFromRetainedBody(input: {
   candidate: PolicySurfaceCandidate;
   title?: string;
   text: string;
   targetRelationship?: PolicySurfaceObservation["targetRelationship"];
+  scannedPageUrl?: string;
   completeTextRetentionAvailable: boolean;
 }): PolicySurfaceCandidate | undefined {
-  if (!["do_not_sell_or_share", "your_privacy_choices"].includes(input.candidate.deterministicSurfaceType) ||
+  const cookieLink = Boolean(input.scannedPageUrl && isIrelandCookiePolicyLink(input.candidate) &&
+    input.candidate.linkSourcePageUrl === exactPolicySourceUrl(input.scannedPageUrl));
+  if (!(cookieLink || ["do_not_sell_or_share", "your_privacy_choices"].includes(input.candidate.deterministicSurfaceType)) ||
       !isDirectlyLinkedPolicyCandidate(input.candidate) || !input.completeTextRetentionAvailable ||
       !["target_controller", "first_party_brand"].includes(input.targetRelationship ?? "") ||
       normalizeWhitespace(input.text).length < MIN_SUBSTANTIVE_POLICY_TEXT_CHARS) return undefined;
+  if (cookieLink && !retainedPolicyCoversIreland(input.text, { localFooterDocument: false })) return undefined;
   const titleClassification = classifySurface({ linkText: input.title ?? "", url: "" });
   if (titleClassification.surfaceType !== "privacy_policy" || titleClassification.matchStrength !== "direct" ||
       gdprTransparencyTopicMatchCount(input.text) < 2) return undefined;
@@ -3475,7 +3552,9 @@ export function privacyDocumentCandidateFromRetainedBody(input: {
   return { ...input.candidate, deterministicSurfaceType: "privacy_policy",
     deterministicScore: titleClassification.score, deterministicKeywordMatches: titleClassification.keywords,
     ...classifierCandidateFields(titleClassification),
-    selectionReasonCodes: uniqueStrings([...(input.candidate.selectionReasonCodes ?? []), "retained_owned_privacy_document_behind_choice_link"]),
+    selectionReasonCodes: uniqueStrings([...(input.candidate.selectionReasonCodes ?? []), cookieLink
+      ? "retained_owned_ireland_privacy_document_behind_cookie_link"
+      : "retained_owned_privacy_document_behind_choice_link"]),
   };
 }
 
@@ -4861,7 +4940,11 @@ export function extractCandidates(baseUrl: string, html: string, visibleText: st
     }
     const linkText = htmlToVisibleText(match[2] ?? "").slice(0, 160);
     const attributeText = [attr(attrs, "aria-label"), attr(attrs, "title")].filter(Boolean).join(" ");
-    const candidateText = normalizeWhitespace(`${linkText} ${attributeText}`).slice(0, 220) || href;
+    const domLocation = domLocationFor(html, match.index);
+    const footerLabel = normalizeWhitespace(attr(attrs, "aria-label") || linkText || attr(attrs, "title") || "");
+    const candidateText = domLocation === "footer" && isExactPrivacyPolicyLinkLabel(footerLabel)
+      ? footerLabel
+      : normalizeWhitespace(`${linkText} ${attributeText}`).slice(0, 220) || href;
     const normalizedUrl = normalizeUrl(href, baseUrl);
     if (!normalizedUrl) {
       continue;
@@ -4870,7 +4953,6 @@ export function extractCandidates(baseUrl: string, html: string, visibleText: st
     // or be revived by the generic PDF/index fallback.
     if (nonPolicyDocumentReason({ url: normalizedUrl, linkText: candidateText }) === "research_or_reference_not_policy_document") continue;
     const surroundingTextExcerpt = surroundingText(visibleText, linkText, visibleTextLower);
-    const domLocation = domLocationFor(html, match.index);
     const deterministicBase = classifySurface({
       linkText: candidateText,
       url: normalizedUrl,
@@ -4925,7 +5007,10 @@ export function extractCandidates(baseUrl: string, html: string, visibleText: st
       url: href,
       normalizedUrl,
       linkText: candidateText,
-      linkSourcePageUrl: deterministic.surfaceType === "terms" ? exactPolicySourceUrl(baseUrl) : undefined,
+      linkSourcePageUrl: deterministic.surfaceType === "terms" ||
+        (domLocation === "footer" && isExactPrivacyPolicyLinkLabel(candidateText))
+        ? exactPolicySourceUrl(baseUrl)
+        : undefined,
       surroundingTextExcerpt,
       domLocation,
       sameOrigin: sameOrigin(baseUrl, normalizedUrl),
@@ -5248,11 +5333,12 @@ async function extractRenderedCandidates(
     }, MAX_RENDERED_POLICY_DISCOVERY_TEXT_CHARS).catch(() => undefined);
     const visibleText = textInspection?.text ?? "";
     nextStage("DOM policy links");
-    const collectPolicyCandidates = ({ maxCandidates, cmpScopes, vendorPattern, priorityPhrases }: {
+    const collectPolicyCandidates = ({ maxCandidates, cmpScopes, vendorPattern, priorityPhrases, privacyPolicyLabels }: {
       maxCandidates: number;
       cmpScopes: typeof CMP_POLICY_SCOPES;
       vendorPattern: string;
       priorityPhrases: string[];
+      privacyPolicyLabels: string[];
     }, diagnostics: ReturnType<typeof createPrivacyChoiceDomDiagnostics>) => {
       type RawCandidate = {
         cmpProvider?: string;
@@ -5288,7 +5374,7 @@ async function extractRenderedCandidates(
       }
 
       function domLocationForElement(element: Element): RawCandidate["domLocation"] {
-        if (element.closest("footer")) return "footer";
+        if (element.closest("footer, [role='contentinfo']")) return "footer";
         if (element.closest("header")) return "header";
         if (element.closest("nav")) return "nav";
         return "body";
@@ -5379,7 +5465,13 @@ async function extractRenderedCandidates(
             return priorityPhrases.some((phrase) => label.includes(phrase));
           });
           const isRectVisible = (element: Element) => [...element.getClientRects()].some((rect) => rect.width > 0 && rect.height > 0);
+          const footerPolicyLink = allElements.find(element => element.matches("a[href]") &&
+            domLocationForElement(element) === "footer" && isRectVisible(element) &&
+            privacyPolicyLabels.includes(normalizeText(
+              element.getAttribute("aria-label") || element.textContent || element.getAttribute("title"),
+            ).normalize("NFKC").toLowerCase()));
           const priority = [
+            ...(footerPolicyLink ? [footerPolicyLink] : []),
             ...priorityMatches.filter(isRectVisible),
             ...priorityMatches.filter((element) => !isRectVisible(element)),
           ].slice(0, Math.min(40, remaining));
@@ -5602,6 +5694,8 @@ async function extractRenderedCandidates(
       priorityPhrases: PRIVACY_SURFACE_PHRASE_REGISTRY
         .filter((phrase) => ["do_not_sell_or_share", "your_privacy_choices"].includes(phrase.surfaceType) && ["direct", "equivalent"].includes(phrase.strength))
         .map((phrase) => phrase.phrase.normalize("NFKC").toLowerCase()),
+      privacyPolicyLabels: PRIVACY_EVIDENCE_LOCALE_REGISTRY.flatMap(entry => entry.privacyPolicyLabels)
+        .map(label => normalizeWhitespace(label).normalize("NFKC").toLowerCase()),
     });
     frameCheckpointHandle = await page.evaluateHandle(
       `(() => { const __name = (fn) => fn;
@@ -6709,6 +6803,24 @@ function isObservedFetchablePrivacyCandidate(candidate: PolicySurfaceCandidate):
     !isObviousCommercePolicyFalsePositive(candidate);
 }
 
+function isExplicitFooterPrivacyLink(candidate: PolicySurfaceCandidate): boolean {
+  return candidate.linkVisibility !== "hidden" && hasExplicitFooterPrivacyLabel(candidate);
+}
+
+function hasExplicitFooterPrivacyLabel(candidate: PolicySurfaceCandidate): boolean {
+  return candidate.discoveryMethod === "footer_link" && candidate.domLocation === "footer" &&
+    isDirectlyLinkedPolicyCandidate(candidate) && isObservedFetchablePrivacyCandidate(candidate) &&
+    isExactPrivacyPolicyLinkLabel(candidate.linkText);
+}
+
+function isIrelandCookiePolicyLink(candidate: PolicySurfaceCandidate): boolean {
+  return candidate.deterministicSurfaceType === "cookie_policy" && candidate.deterministicMatchStrength === "direct" &&
+    candidate.discoveryMethod === "page_text_link" && candidate.linkVisibility === "visible" &&
+    Boolean(candidate.accessibleNameSource && candidate.accessibleNameSource !== "none") &&
+    Boolean(candidate.linkSourcePageUrl && isIrelandPolicyRoute(candidate.linkSourcePageUrl)) &&
+    isObservedFetchableCookieCandidate(candidate);
+}
+
 function isObservedFetchableCookieCandidate(candidate: PolicySurfaceCandidate): boolean {
   return candidate.fetchable && !candidate.observationOnly && candidate.deterministicScore >= 0.5 &&
     isDirectlyLinkedPolicyCandidate(candidate) && !isCommonPathFallbackCandidate(candidate) &&
@@ -6719,8 +6831,10 @@ function isObservedFetchableCookieCandidate(candidate: PolicySurfaceCandidate): 
 }
 
 function observedPolicyDocumentPriority(candidate: PolicySurfaceCandidate): number {
-  if (isObservedFetchablePrivacyCandidate(candidate)) return 0;
-  return isObservedFetchableCookieCandidate(candidate) ? 1 : 2;
+  if (isExplicitFooterPrivacyLink(candidate)) return 0;
+  if (isIrelandCookiePolicyLink(candidate)) return 1;
+  if (isObservedFetchablePrivacyCandidate(candidate)) return 2;
+  return isObservedFetchableCookieCandidate(candidate) ? 3 : 4;
 }
 
 export function capPolicyCandidatesWithSurfaceDiversity(
@@ -6738,19 +6852,21 @@ export function capPolicyCandidatesWithSurfaceDiversity(
   const selectedSurfaceTypes = new Set<PolicySurfaceCandidate["deterministicSurfaceType"]>();
   const diverse: PolicySurfaceCandidate[] = [];
 
-  // Reserve observed privacy destinations before diversity consumes the cap.
-  // Preserve incoming rank among them, then use the remaining slots for other
-  // surfaces and fallbacks. Reapplying the cap cannot put guesses ahead of them.
-  for (const candidate of candidates) {
+  // Keep the exact footer and the separately observed Ireland banner in the
+  // bounded list, even if weaker URL-matched privacy candidates fill it.
+  const observedDocuments = candidates
+    .filter(candidate => isObservedFetchablePrivacyCandidate(candidate) || isIrelandCookiePolicyLink(candidate))
+    .sort((left, right) => observedPolicyDocumentPriority(left) - observedPolicyDocumentPriority(right));
+  for (const candidate of observedDocuments) {
     if (diverse.length >= limit) break;
     const key = candidateKey(candidate);
-    if (!isObservedFetchablePrivacyCandidate(candidate) || selected.has(key)) continue;
+    if (selected.has(key)) continue;
     selected.add(key);
     selectedSurfaceTypes.add(candidate.deterministicSurfaceType);
     diverse.push(candidate);
   }
 
-  const observedCookie = candidates.find(isObservedFetchableCookieCandidate);
+  const observedCookie = selectedSurfaceTypes.has("cookie_policy") ? undefined : candidates.find(isObservedFetchableCookieCandidate);
   if (observedCookie && diverse.length < limit) {
     selected.add(candidateKey(observedCookie));
     // A choice-labeled cookie destination fills the cookie slot. Keep the
@@ -8011,6 +8127,43 @@ function normalizedEntityToken(value: string | undefined): string | undefined {
     return undefined;
   }
   return normalized.length >= 2 ? normalized.slice(0, 240) : undefined;
+}
+
+/**
+ * The retained Armor All international footer declares Energizer Auto as the
+ * trademark owner and links to this notice. Energizer Holdings lists Armor All
+ * among its brands and Energizer Auto, Inc. in its FY26 Exhibit 21.
+ * https://energizerholdings.com/brands/
+ * https://www.sec.gov/Archives/edgar/data/1632790/000163279026000113/exhibit21fy26listofsubsidi.htm
+ *
+ * Bind the reviewed EEA controller declaration to the exact normalized body.
+ * A later notice can change its website scope or introduce an override.
+ */
+function reviewedArmorAllPolicyOwnership(
+  candidate: PolicySurfaceCandidate,
+  targetUrl: string,
+  finalUrl: string,
+  title: string | undefined,
+  text: string,
+): ReturnType<typeof classifyPolicyDocumentOwnership> | undefined {
+  const source = "https://armorall.com/intl/";
+  const notice = "https://energizergrouplegal.com/Energizer-Privacy-Notice-USA.html";
+  if ((targetUrl !== "https://armorall.com/" && targetUrl !== source) ||
+      candidate.linkSourcePageUrl !== source || candidate.normalizedUrl !== notice || finalUrl !== notice ||
+      !hasExplicitFooterPrivacyLabel(candidate) || candidate.linkVisibility !== "visible" ||
+      !candidate.accessibleNameSource || candidate.accessibleNameSource === "none" ||
+      title !== "Energizer Privacy Notice") return undefined;
+
+  const normalizedText = normalizeWhitespace(text);
+  if (normalizedText.length !== 15_986 ||
+      sha256Text(normalizedText) !== "985bd6f632e2395e31fc27eee026d66b5b9a050dc86c9f8358dbbae70b2ba687") return undefined;
+
+  return {
+    documentOwnerEntity: "Energizer Holdings, Inc.",
+    targetRelationship: "first_party_brand",
+    ownershipConfidence: 0.95,
+    ownershipReasonCodes: ["cross_site_document", "reviewed_armor_all_energizer_eea_notice.v1"],
+  };
 }
 
 export function classifyPolicyDocumentOwnership(input: {
@@ -12721,23 +12874,33 @@ export function dedupeCandidates(candidates: PolicySurfaceCandidate[]): PolicySu
     const provenanceRelevant = Boolean(candidate.cmpDiscovery?.length || existing?.cmpDiscovery?.length ||
       candidate.seedSource || existing?.seedSource || isCommonPathFallbackCandidate(candidate) ||
       (existing && isCommonPathFallbackCandidate(existing)));
-    const preferCandidate = !existing || (candidate.fetchable && !existing.fetchable) ||
+    const footerPriority = existing
+      ? Number(isExplicitFooterPrivacyLink(candidate)) - Number(isExplicitFooterPrivacyLink(existing))
+      : 0;
+    const preferCandidate = !existing || footerPriority > 0 || (footerPriority === 0 && (
+      (candidate.fetchable && !existing.fetchable) ||
       (!provenanceRelevant && candidate.deterministicScore > existing.deterministicScore) ||
       (provenanceRelevant && candidate.fetchable === existing.fetchable && (
         policyCandidateDiscoveryPriority(candidate) < policyCandidateDiscoveryPriority(existing) ||
         (policyCandidateDiscoveryPriority(candidate) === policyCandidateDiscoveryPriority(existing) && candidate.deterministicScore > existing.deterministicScore)
-      ));
+      ))
+    ));
     const preferred = preferCandidate ? candidate : existing!;
     const other = preferCandidate ? existing : candidate;
-    const visibleLink = [preferred, other].find((item) =>
+    // Do not let a different anchor lend its locator or visibility to the
+    // footer link merely because it has the same destination.
+    const linkSources = hasExplicitFooterPrivacyLabel(preferred)
+      ? [preferred, other].filter(item => item && hasExplicitFooterPrivacyLabel(item))
+      : [preferred, other];
+    const visibleLink = linkSources.find((item) =>
       item?.clickable && item.linkVisibility === "visible" &&
       item.accessibleNameSource && item.accessibleNameSource !== "none" &&
       item.linkSourcePageUrl
     );
-    const retainedLinkEvidence = visibleLink ?? [preferred, other].find((item) =>
+    const retainedLinkEvidence = visibleLink ?? linkSources.find((item) =>
       item?.linkVisibility && item.linkSourcePageUrl
     );
-    const renderedLink = [existing, candidate].find((item) =>
+    const renderedLink = linkSources.find((item) =>
       item?.clickable && item.renderedSourcePageUrl &&
       isPolicySessionPrimerCompatible(item.renderedSourcePageUrl, candidate.normalizedUrl)
     );

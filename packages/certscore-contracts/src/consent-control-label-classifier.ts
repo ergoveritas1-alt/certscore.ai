@@ -6,7 +6,8 @@ import {
 import type { ConsentControlLinkDestination } from "./consent-control-link";
 
 const CUSTOMIZE_OR_DENY_ALL = "customize or deny all";
-export const CONSENT_CONTROL_LABEL_REGISTRY_VERSION = "consent-control-label-registry.v40";
+export const CONSENT_CONTROL_LABEL_REGISTRY_VERSION = "consent-control-label-registry.v41";
+export const OSANO_STORAGE_PREFERENCES_OBSERVATION_RECIPE = "osano.storage_preferences.v1";
 const NO_REJECT_COOKIES_LABEL = "no, reject cookies";
 export const ONETRUST_ITALIAN_ACCEPT_LABEL = "Accetto i cookie";
 
@@ -292,6 +293,8 @@ export const CONSENT_CONTROL_PHRASE_REGISTRY: ConsentControlTerm[] = [
   { locale: "pt", phrase: "gerenciar cookies", intent: "options", strength: "direct", requiresConsentContext: true, observationOnly: true },
   ...en([
     { phrase: "show details", intent: "options", strength: "direct", requiresConsentContext: true, observationOnly: true, requiredObservationRecipe: "Cookiebot.options.v1" },
+    { phrase: "storage preferences", intent: "options", strength: "direct", requiresConsentContext: true,
+      exactLabelOnly: true, observationOnly: true, requiredObservationRecipe: OSANO_STORAGE_PREFERENCES_OBSERVATION_RECIPE },
     ...["agree to all", "allow"].map((phrase): TermInput => ({ phrase, intent: "accept", strength: "direct", requiresConsentContext: true, observationOnly: true })),
     { phrase: "accept additional cookies", intent: "accept", strength: "direct", requiresConsentContext: true, exactLabelOnly: true },
     ...["reject non-necessary cookies", "reject unnecessary cookies"].map((phrase): TermInput => ({ phrase, intent: "reject", strength: "direct", requiresConsentContext: true, observationOnly: true })),
