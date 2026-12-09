@@ -305,6 +305,22 @@ export interface GpcResponse {
   evidenceUrl: string;
 }
 
+export interface SiteRejectCoverage {
+  pagesScanned: number;
+  clickCompletedPages: number;
+  cmpConfirmedPages: number;
+  activityMeasuredPages: number;
+  /** Each row describes an independent visit to that page. */
+  pages: Array<{
+    pageId: string;
+    url: string;
+    clickCompleted: boolean;
+    cmpConfirmed: boolean;
+    /** A null activity means measurement is unavailable. A complete measurement may have zero requests. */
+    activity: { windowMs: number; requestCount: number; coverage: "complete" | "limited" } | null;
+  }>;
+}
+
 export type CrossPageRejectItemDetail =
   | { id: "analytics" | "replay" | "nonessential_request"; kind: "request"; label: string; method: "GET" | "POST" | "HEAD" | "other"; resource: string; httpStatus: number }
   | { id: "storage"; kind: "storage"; label: string; storageKey: string; state: "present" };
@@ -452,7 +468,6 @@ export type IndividualSelectionAssessment = {
 });
 
 export interface SiteAssessment {
-  individualSelection?: IndividualSelectionAssessment;
   scope: "full_site";
   gdprEprivacyScore: number | null;
   ccpaCpraScore: number | null;
@@ -468,6 +483,7 @@ export interface SiteAssessment {
     gpcDelivered: number;
     visibleGpcAcknowledgments: number;
   };
+  rejectCoverage?: Omit<SiteRejectCoverage, "pages">;
   crossPageReject?: CrossPageRejectAssessment;
   individualSelection?: IndividualSelectionAssessment;
   withdrawalAfterAccept?: WithdrawalAssessment;
