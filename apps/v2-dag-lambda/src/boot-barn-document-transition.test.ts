@@ -97,13 +97,9 @@ for (const sameUrl of [false, true]) {
     const [originalLoader, replacementLoader] = passiveCommits.map(commit => commit.loader);
     assert.notEqual(originalLoader, replacementLoader);
     assert.deepEqual(rows.map(row => [row.documentUrl, row.documentIdentity?.token]), [
-      [storefront, originalLoader], [replacementUrl, replacementLoader],
+      [replacementUrl, replacementLoader],
     ]);
-    assert.equal(new Set(rows.map(row => row.observationId)).size, 2);
-    const [early, late] = rows;
-    assert.ok(early!.acceptControlObserved && early!.managePreferencesControlObserved);
-    assert.equal(early!.rejectControlObserved, false);
-    assert.ok(early!.controls.some(control => control.selectorHint === "#onetrust-accept-btn-handler" && control.label === "Accept All"));
+    const [late] = rows;
     assert.equal(late!.acceptControlObserved || late!.managePreferencesControlObserved || late!.rejectControlObserved, false);
     assert.deepEqual(late!.controls, []);
     assert.deepEqual(clicks, []);

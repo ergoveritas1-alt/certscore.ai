@@ -271,6 +271,7 @@ async function main() {
     // The browser remains restricted to the fixture origin. Only the server-side
     // reviewer can send an image to the fixed moderation endpoint.
     screenshotSafetyClassifier = createOpenAiScreenshotSafetyClassifier({
+      NODE_ENV: process.env.NODE_ENV ?? "development",
       OPENAI_API_KEY: process.env.OPENAI_API_KEY,
       CERTSCORE_SCREENSHOT_SAFETY_MODEL: process.env.CERTSCORE_SCREENSHOT_SAFETY_MODEL,
       CERTSCORE_SCREENSHOT_SAFETY_TIMEOUT_MS: process.env.CERTSCORE_SCREENSHOT_SAFETY_TIMEOUT_MS,

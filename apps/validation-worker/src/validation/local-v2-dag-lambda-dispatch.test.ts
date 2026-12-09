@@ -111,7 +111,7 @@ test("durable publisher uses the conditional opt-in without replacing Accept or 
   } finally {keys.forEach((key,i)=>{if(before[i]===undefined)delete process.env[key];else process.env[key]=before[i];});}
 });
 
-test("durable publisher forwards the owned-canary Reject observation contract", () => {
+test("durable publisher uses the standard Reject contract on former canary targets", () => {
   for (let number = 1; number <= 4; number += 1) {
     const scanId = `4f75b34a-9755-468d-b8f9-bec6042e94d${number}`;
     const payload = buildDurableLocalV2DagLambdaDispatchPayload({
@@ -142,11 +142,11 @@ test("durable publisher forwards the owned-canary Reject observation contract", 
     assert.equal(payload.postRefusalObservation?.rolloutMode, "all_eligible");
     assert.equal(payload.postRefusalObservation?.dispatchDelayMs, 500);
     assert.equal(payload.postRefusalObservation?.actionSearchTimeoutMs, 14_000);
-    assert.equal(payload.postRefusalObservation?.interactionAuthorization.kind, "owned_canary");
+    assert.equal(payload.postRefusalObservation?.interactionAuthorization.kind, "scan_target_resolution");
   }
 });
 
-test("durable publisher forwards the independently enabled owned-canary Accept contract", () => {
+test("durable publisher leaves the retired owned-canary-only Accept mode inactive", () => {
   const scanId = "4f75b34a-9755-468d-b8f9-bec6042e94a0";
   const payload = buildDurableLocalV2DagLambdaDispatchPayload({
     scanId,
@@ -172,11 +172,7 @@ test("durable publisher forwards the independently enabled owned-canary Accept c
     },
   });
 
-  assert.equal(payload.postAcceptObservation?.enabled, true);
-  assert.equal(payload.postAcceptObservation?.rolloutMode, "owned_canary");
-  assert.equal(payload.postAcceptObservation?.dispatchDelayMs, 1_000);
-  assert.equal(payload.postAcceptObservation?.resolver.kind, "canonical_cmp_registry");
-  assert.equal(payload.postAcceptObservation?.interactionAuthorization.kind, "owned_canary");
+  assert.equal(payload.postAcceptObservation, undefined);
   assert.equal(payload.postRefusalObservation, undefined);
 });
 
