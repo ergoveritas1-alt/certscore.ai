@@ -108,7 +108,6 @@ import {
 } from "./shadow-report-data";
 
 type ShadowScanReportProps = {
-  individualSelectionEvidence?: ReactNode;
   crawlPageId?: string;
   journeyInventory?: FullSiteJourneyInventory;
   individualSelectionEvidence?: ReactNode;
@@ -1755,7 +1754,6 @@ export function EvidenceDirectory({ report, compact = false, additionalEvidence,
 }
 
 function VariantBody({
-  individualSelectionEvidence,
   allowRestrictedScanOptions,
   crawlPageId,
   defaultScanFrom,
@@ -1769,7 +1767,6 @@ function VariantBody({
   if (variant === "triage") return <TriageVariant report={report} />;
   if (variant === "timeline") return (
     <TimelineVariant
-      individualSelectionEvidence={individualSelectionEvidence}
       allowRestrictedScanOptions={allowRestrictedScanOptions}
       crawlPageId={crawlPageId}
       defaultScanFrom={defaultScanFrom}
@@ -1786,7 +1783,6 @@ function VariantBody({
 }
 
 export function ShadowScanReport({
-  individualSelectionEvidence,
   header,
   canExportPdf = false,
   crawlPageId,
@@ -1822,7 +1818,6 @@ export function ShadowScanReport({
   ) : (
     <>
       <VariantBody
-        individualSelectionEvidence={individualSelectionEvidence}
         allowRestrictedScanOptions={allowRestrictedScanOptions}
         crawlPageId={crawlPageId}
         defaultScanFrom={defaultScanFrom}
