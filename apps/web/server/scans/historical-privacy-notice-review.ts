@@ -69,7 +69,12 @@ const WITHDRAWAL = /\b(?:(?:withdraw|revoke)\s+(?:your |the )?consent\b[^.!?]{0,
 const CONSENT_BASIS_WITHDRAWAL = /\bconsent, which you can (?:withdraw|revoke) at any time\b/i;
 const WITHDRAWAL_ROUTE_CONTINUATION = /^(?:All you need to do is send us an informal e-mail|Please make the appropriate settings via our banner)\.$/i;
 const IMAGE_USE_WITHDRAWAL = /\b(?:remove or stop using|stop using) your images upon request\b/i;
-const COMPLAINT = /\bright to (?:lodge|file|submit|make|bring) (?:a |your )?complaint\b[^.!?]{0,140}\bsupervisory authority\b/i;
+const COMPLAINT = /\bright to (?:lodge|file|submit|make|bring) (?:a |your )?complaint\b[^.!?]{0,140}\b(?:supervisory|data (?:privacy|protection)) authority\b/i;
+const EEA_CONTROLLER_CONTACT = /(?:^|(?<=[.!?] ))(?!No |Not |Neither )[\p{Lu}][\p{L}&’'-]*(?: [\p{Lu}][\p{L}&’'-]*){0,6} is the [Dd]ata [Cc]ontroller of all personal (?:information|data) collected in the (?:EEA|European Economic Area)(?:, except where a supplemental policy says otherwise)?\. If you have questions about or need further information concerning the legal basis for any specific processing activity or which to contact the [Dd]ata [Cc]ontroller, please contact at [\w.+%-]+@\s?[\w.-]+\.[a-zA-Z]{2,}\./gu;
+const PROMOTION_PURPOSE = /\bWe (?:may )?use contact information provided to us through our promotions website to (?:provide|deliver) the (?:prize(?: or give ?away)?|give ?away) for the promotion\./gi;
+const PROMOTION_RETENTION = /^ Once the promotion is over, we delete that information from our systems\./i;
+const REQUESTED_SERVICE_RETENTION = /\bWe retain your personal (?:information|data) for the period necessary to:\s*provide you with the services you have requested of us(?:,(?:e\.g\.|[^.!?\n]){0,390})?\./gi;
+const GOVERNING_EEA_INTEREST = /(?<=\bwe will collect personal (?:information|data) from you only where we have your consent to do so,[^.!?]{0,190}\bor )where the processing is in our legitimate interests\s*\(\s*such as processing for administrative purposes, preventing fraud or criminals? acts and in support of information security\) and not overridden by your data protection interests or fundamental rights and freedoms\./gi;
 const EMAIL = /[\w.+%-]+@[\w.-]+\.[a-z]{2,}\b/gi;
 const CONTACT = /\b(?:e-?mail|phone|tel\.?\s*:|postal address)\b|[\w.+%-]+@[\w.-]+\.[a-z]{2,}\b/i;
 const DPO = /\b(?:data protection officer|dpo)\b/i;
@@ -77,8 +82,8 @@ const PROCESSOR = /\b(?:data |order )?processors?\b/i;
 const CONTROLLER = /\b(?:data controller|controller pursuant to|controller (?:is|contact)|joint controllers?)\b/i;
 const RIGHTS = {
   access: /\b(?:right (?:of|to) access|right to (?:obtain|receive) (?:a copy of|information about)|request access to)\b/i,
-  rectification: /\b(?:right (?:of|to) rectification|right to (?:request )?(?:the )?correction|request (?:the )?(?:correction|rectification))\b/i,
-  erasure: /\b(?:right (?:of|to) erasure|right to (?:request )?(?:the )?(?:deletion|erasure)|(?:correction|rectification) or (?:deletion|erasure) of)\b/i,
+  rectification: /\b(?:right (?:of|to) rectification|right to (?:request )?(?:the )?correction|request (?:the )?(?:correction|rectification)|request access to or corrections? to your personal (?:data|information))\b/i,
+  erasure: /\b(?:right (?:of|to) erasure|right to (?:request )?(?:the )?(?:deletion|erasure)|request access to or deletion of your personal (?:data|information)|(?:correction|rectification) or (?:deletion|erasure) of)\b/i,
   restriction: /\b(?:right to (?:request )?(?:the )?restriction|right to restrict processing)\b/i,
   objection: /\bright to object\s+to\s+(?:the |our )?(?:processing|collection|direct marketing)\b/i,
   portability: /\b(?:right to (?:data )?portability|right to have data.{0,145}(?:handed over|transmitted|transferred))\b/i,
@@ -202,6 +207,32 @@ function activitySections(document: ReviewDocument): ActivityPassage[] {
     .concat(document.tableRows);
 }
 
+function governingActivityClauses({ source }: ReviewDocument): ActivityPassage[] {
+  const text = source.text ?? "";
+  const subject = "Website promotions";
+  const promotions = [...text.matchAll(PROMOTION_PURPOSE)].slice(0, 4).flatMap(match => {
+    const start = match.index;
+    const end = start + match[0].length;
+    const retention = PROMOTION_RETENTION.exec(text.slice(end, end + 100));
+    return [
+      { subject, passage: { ...passage(source.surface.observationId, text, start, end), activityTopic: "purpose" as const } },
+      ...(retention ? [{ subject, passage: {
+        ...passage(source.surface.observationId, text, end + 1, end + retention[0].length), activityTopic: "retention" as const,
+      } }] : []),
+    ];
+  });
+  const matchClaim = (pattern: RegExp, subject: string, topics: ActivityTopic[]): ActivityPassage[] =>
+    [...text.matchAll(pattern)].slice(0, 1).flatMap(match => topics.map(activityTopic => ({
+      subject,
+      passage: { ...passage(source.surface.observationId, text, match.index, match.index + match[0].length), activityTopic },
+    })));
+  return [
+    ...promotions,
+    ...matchClaim(REQUESTED_SERVICE_RETENTION, "Delivery of requested services", ["retention"]),
+    ...matchClaim(GOVERNING_EEA_INTEREST, "Administration, fraud prevention and information security", ["legal_basis", "legitimate_interest"]),
+  ];
+}
+
 /** Recover exact claims from bounded, named subsections in flattened text. */
 function newsletterAndSearchActivities(document: ReviewDocument) {
   const text = document.source.text ?? "";
@@ -290,7 +321,8 @@ function governingRecipientDisclosures({ source, passages }: ReviewDocument): An
         "The notice describes what information the suppliers receive and limits its use to the service they were engaged to deliver.",
         [{ ...passage(row.documentId, source.text!, row.start, next.end), recipient: { kind: "category", label: supplier[1] } }]));
     }
-    const general = row.text.match(/^(?:Data Processors )?(?<statement>We use (?<category>trusted third parties) to process personal data on our behalf\.)$/i)?.groups ??
+    const general = row.text.match(/^(?:WITH THIRD PARTIES )?(?<statement>We (?:may )?share your personal (?:data|information) with (?<category>third[- ]party service providers)\.)$/i)?.groups ??
+      row.text.match(/^(?:Data Processors )?(?<statement>We use (?<category>trusted third parties) to process personal data on our behalf\.)$/i)?.groups ??
       row.text.match(/^(?<statement>Whenever we share personal information about our customers or visitors to our website with our (?<category>service providers), we will put in place contracts which require the service provider to protect the information and keep it secure\.)$/i)?.groups;
     if (general?.statement && general.category) {
       const quote = passage(row.documentId, source.text!, row.end - general.statement.length, row.end);
@@ -377,16 +409,22 @@ export function buildHistoricalPrivacyNoticeReview(input: {
     !DPO.test(row.text) && !PROCESSOR.test(row.text));
   const explicitControllers = passages.filter(row => /\b(?:the |our )?(?:data )?controller (?:is|:)\s*\w/i.test(row.text) &&
     CONTACT.test(row.text) && !DPO.test(row.text) && !PROCESSOR.test(row.text) && !excludesAssertion(row.text));
-  const controllers = references([...controllerSections, ...explicitControllers]);
+  const governingDocument = docs.find(doc => doc.source === governing);
+  const governingText = governingDocument?.source.text ?? "";
+  const joinedController = governingDocument?.source.artifactVerificationStatus === "verified" &&
+    governingDocument.source.artifact &&
+    governingDocument.source.surface.documentTextCoverage?.status === "complete" ?
+    [...governingText.matchAll(EEA_CONTROLLER_CONTACT)].slice(0, 1).map(match =>
+      passage(governingDocument.source.surface.observationId, governingText, match.index, match.index + match[0].length)) : [];
+  const controllers = references([...controllerSections, ...explicitControllers, ...joinedController]);
   results["DSE-002"] = [controllers.length
-    ? { ...positive("Controller identity and stated contact details", "The retained controller wording identifies the party and contact details in the same clause or structural section.", controllers), contactRole: "controller" }
+    ? { ...positive("Controller identity and stated contact details", "The retained controller wording identifies the party and gives its contact details.", controllers), contactRole: "controller" }
     : fallback("DSE-002", "Controller identity and stated contact details", all.filter(row => CONTROLLER.test(row.text)).slice(0, 6))];
   const roleContacts = [
     ...all.filter(row => PROCESSOR.test(row.text) && CONTACT.test(row.text))
       .map(row => ({ role: "processor" as const, passage: row })),
   ].filter(row => !CONTROLLER.test(row.passage.text) && !DPO.test(row.passage.text));
 
-  const governingDocument = docs.find(doc => doc.source === governing);
   const rightsRequest = governingDocument && rightsRequestPassage(governingDocument);
   for (const [right, pattern] of Object.entries(RIGHTS)) {
     if (rightsRequest && ROUTED_RIGHTS.has(right)) {
@@ -406,7 +444,11 @@ export function buildHistoricalPrivacyNoticeReview(input: {
   for (const row of docs.flatMap(doc => [
     ...activitySections(doc),
     ...(scopedActivities.get(doc) ?? []).flatMap(activity => activity.passages.map(passage => ({ subject: activity.subject, passage }))),
-    ...(doc.source === governing && doc.source.artifact ? scopedLegitimateInterestActivities(doc) : []),
+    ...(doc.source === governing && doc.source.artifact ? [
+      ...scopedLegitimateInterestActivities(doc),
+      ...(doc.source.artifactVerificationStatus === "verified" &&
+        doc.source.surface.documentTextCoverage?.status === "complete" ? governingActivityClauses(doc) : []),
+    ] : []),
   ])) {
     const key = `${row.passage.documentId}:${row.subject.toLowerCase()}`;
     const existing = activities.get(key);
@@ -426,7 +468,8 @@ export function buildHistoricalPrivacyNoticeReview(input: {
     const eligible = [...activities.values()].filter(activity => {
       if (reviewedOnly(activity)) {
         const legitimateBasis = activity.rows.some(({ passage }) => passage.activityTopic === "legal_basis" &&
-          (LEGITIMATE_BASIS.test(passage.text) || /\bNecessary for our legitimate interests\b/i.test(passage.text)));
+          (LEGITIMATE_BASIS.test(passage.text) ||
+            /\b(?:necessary for|the processing is in) our legitimate interests\b/i.test(passage.text)));
         if (id === "DSE-015") return legitimateBasis;
         if (legitimateBasis) return id === "DSE-004" || id === "DSE-005";
         if (id === "DSE-016") return activity.rows.some(({ passage }) =>

@@ -377,3 +377,44 @@ test("a delivery supplier category retains both sentences, and general recipient
   const separated = review({ ...document, text: text.replace(role, `New purpose. ${role}`) }, { governingDocumentId: documentId });
   assert.ok(separated.results["DSE-014"].every(row => row.passages.every(passage => passage.recipient?.kind !== "category")));
 });
+
+
+test("verified governing text retains EEA controller contact, promotion purpose and retention, recipient category and complaint wording", () => {
+  const controller = "Example Holdings is the Data Controller of all personal information collected in the EEA, except where a supplemental policy says otherwise. If you have questions about or need further information concerning the legal basis for any specific processing activity or which to contact the Data Controller, please contact at PRIVACY@ EXAMPLE.COM.";
+  const purpose = "We may use contact information provided to us through our promotions website to provide the prize or give away for the promotion.";
+  const retention = "Once the promotion is over, we delete that information from our systems.";
+  const recipient = "We may share your personal data with third party service providers.";
+  const complaint = "In many countries you have a right to lodge a complaint with the appropriate data privacy authority if you have concerns.";
+  const serviceRetention = "We retain your personal information for the period necessary to: provide you with the services you have requested of us, as needed to comply with legal obligations (e.g., legal hold requirements).";
+  const interest = "where the processing is in our legitimate interests( such as processing for administrative purposes, preventing fraud or criminals acts and in support of information security) and not overridden by your data protection interests or fundamental rights and freedoms.";
+  const rights = "You may request access to or corrections to your personal data. You may request access to or deletion of your personal information.";
+  const text = [controller, "TO COMMUNICATE", purpose, retention, serviceRetention, "WITH THIRD PARTIES", recipient,
+    complaint, `However, we will collect personal information from you only where we have your consent to do so, where we have a legal obligation to do so or ${interest}`, rights].join(" ");
+  const doc = { ...reviewedGoverningSection(text, purpose), artifactVerificationStatus: "verified" };
+  const result = review(doc, { governingDocumentId: documentId });
+  for (const [id, quote] of [
+    ["DSE-002", controller], ["DSE-004", purpose], ["DSE-006", retention],
+    ["DSE-014", recipient], ["DSE-017", complaint],
+    ["DSE-005", interest], ["DSE-015", interest], ["DSE-006", serviceRetention],
+  ] as const) {
+    assert.ok(result.results[id].some(row =>
+      row.status === "passage_supported" && row.passages.some(passage => passage.text === quote)), id);
+  }
+  const category = result.results["DSE-014"].find(row => row.status === "passage_supported")?.passages[0]?.recipient;
+  assert.equal(category?.kind, "general");
+  assert.deepEqual(result.results["DSE-003"].filter(row => row.status === "passage_supported").map(row => row.subject),
+    ["access", "rectification", "erasure"]);
+  assertExact(text, result);
+
+  const unverified = review({ ...doc, artifactVerificationStatus: "local_unverified" }, { governingDocumentId: documentId });
+  assert.ok(!unverified.results["DSE-002"].some(row => row.status === "passage_supported"));
+  assert.ok(!unverified.results["DSE-006"].some(row => row.status === "passage_supported"));
+  const quoted = text.replace("we will collect personal information", "we do not collect personal information");
+  const quotedDoc = { ...reviewedGoverningSection(quoted, purpose), artifactVerificationStatus: "verified" };
+  assert.ok(!review(quotedDoc, { governingDocumentId: documentId }).results["DSE-015"]
+    .some(row => row.status === "passage_supported"));
+  const unrelated = text.replace(retention, `Marketing preferences have their own rules. ${retention}`);
+  const unrelatedDoc = { ...reviewedGoverningSection(unrelated, purpose), artifactVerificationStatus: "verified" };
+  assert.ok(!review(unrelatedDoc, { governingDocumentId: documentId }).results["DSE-006"]
+    .some(row => row.status === "passage_supported" && row.passages.some(passage => passage.text === retention)));
+});

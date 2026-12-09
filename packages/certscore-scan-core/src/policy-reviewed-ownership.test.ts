@@ -151,7 +151,7 @@ test("Armor All retained evidence verifies the exact Energizer notice and reject
 
 const energizerGeometry = process.env.CERTSCORE_ENERGIZER_RETAINED_GEOMETRY;
 
-test("Energizer retained banner evidence stays unverified with only a partial notice", {
+test("Energizer retained banner evidence requires complete text and a positive EEA scope", {
   skip: !energizerGeometry,
 }, async () => {
   const [geometry, bundle] = await Promise.all([
@@ -184,10 +184,29 @@ test("Energizer retained banner evidence stays unverified with only a partial no
     targetUrl: page, linkSourcePageUrl: page, documentUrl: noticeUrl, documentTitle: row.title,
     text: row.textExcerpt, directlyLinkedFromScannedPage: true,
   });
+  const candidate = { ...anchor, linkSourcePageUrl: page, linkVisibility: row.linkVisibility,
+    accessibleNameSource: row.accessibleNameSource };
   assert.equal(privacyDocumentCandidateFromRetainedBody({
-    candidate: { ...anchor, linkSourcePageUrl: page, linkVisibility: row.linkVisibility,
-      accessibleNameSource: row.accessibleNameSource },
-    scannedPageUrl: page, title: row.title, text: row.textExcerpt,
+    candidate, scannedPageUrl: page, title: row.title, text: row.textExcerpt,
     completeTextRetentionAvailable: row.documentTextCoverage?.status === "complete", ...ownership,
   }), undefined);
+
+  // The other scan archived the complete body at the same URL. Use it to
+  // exercise a new capture, never as replacement evidence for this scan.
+  if (retainedDir) {
+    const text = await readFile(path.join(retainedDir, "notice.txt"), "utf8");
+    assert.equal(createHash("sha256").update(text).digest("hex"),
+      "985bd6f632e2395e31fc27eee026d66b5b9a050dc86c9f8358dbbae70b2ba687");
+    const complete = {
+      candidate, scannedPageUrl: page, title: row.title, text, completeTextRetentionAvailable: true,
+      ...classifyPolicyDocumentOwnership({ directlyLinkedFromScannedPage: true, linkSourcePageUrl: page,
+        documentTitle: row.title, documentUrl: noticeUrl, targetUrl: page, text }),
+    };
+    assert.equal(privacyDocumentCandidateFromRetainedBody(complete)?.deterministicSurfaceType, "privacy_policy");
+    assert.equal(privacyDocumentCandidateFromRetainedBody({
+      ...complete, text: `This privacy notice excludes website visitors in Ireland. ${text}`,
+    }), undefined);
+    const controllerWithoutWebsiteScope = text.replace("This privacy notice explains how our websites", "More about our websites");
+    assert.equal(privacyDocumentCandidateFromRetainedBody({ ...complete, text: controllerWithoutWebsiteScope }), undefined);
+  }
 });

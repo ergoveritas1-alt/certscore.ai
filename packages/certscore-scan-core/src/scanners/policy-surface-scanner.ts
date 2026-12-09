@@ -3506,16 +3506,25 @@ function retainedPolicyCoversIreland(text: string, input: { localFooterDocument:
   if (retainedPolicyExplicitlyExcludesWebsiteVisitors(text)) return false;
   // Match a geographic declaration within a clause of the notice. A rights
   // list, EU representative address or URL market suffix supplies no scope.
-  const clauses = normalizeWhitespace(text).replace(/\bU\.S\.(?:A\.)?/gi, "US").split(/[.!?;](?:\s+|$)/);
+  const normalized = normalizeWhitespace(text).replace(/\bU\.S\.(?:A\.)?/gi, "US");
+  const clauses = normalized.split(/[.!?;](?:\s+|$)/);
   const irelandOrEu = /\b(?:Ireland|Irish|European (?:Union|Economic Area)|EU(?:\s*\/\s*EEA)?|EEA)\b/i;
   const notice = /\b(?:this|our|the) (?:website |global )?(?:privacy )?(?:policy|notice|statement)\b/i;
   const scope = /\b(?:applies? to|covers?|governs?|is (?:intended )?for|sets? out how we (?:collect|process|use))\b/i;
   const exclusive = /\b(?:only|solely|exclusively|limited to|does not (?:apply|cover)|excludes?|except|outside)\b/i;
   const otherMarket = /\b(?:United States|Canada|California|North America)\b/i;
-  if (clauses.some(clause =>
-    (notice.test(clause) || /\b(?:websites?|sites?|visitors|users)\b/i.test(clause)) && exclusive.test(clause) &&
-    (irelandOrEu.test(clause) || otherMarket.test(clause) || /\bUSA?\b/.test(clause)))) return false;
-  return input.localFooterDocument || clauses.some(clause => {
+  if (clauses.some(clause => {
+    // The heading limits the legal-basis section to EEA visitors. It does not
+    // limit the website notice to, or exclude it from, a market.
+    const statement = clause.replace(/^LEGAL BASIS FOR OUR USE \(EEA Visitors Only\)\s+(?=If you are in the European Economic Area\b)/i, "");
+    return (notice.test(statement) || /\b(?:websites?|sites?|visitors|users)\b/i.test(statement)) &&
+      exclusive.test(statement) && (irelandOrEu.test(statement) || otherMarket.test(statement) || /\bUSA?\b/.test(statement));
+  })) return false;
+  const websiteScope = /\bThis privacy notice explains how our websites?\b[^.!?;]{0,350}\buse your personal (?:information|data)\b/i
+    .test(normalized.slice(0, 2_000));
+  const eeaController = /(?:^|(?<=[.!?] ))(?!No |Not |Neither )[\p{Lu}][\p{L}&’'-]*(?: [\p{Lu}][\p{L}&’'-]*){0,6} is the [Dd]ata [Cc]ontroller of all personal (?:information|data) collected in the (?:EEA|European Economic Area)(?=\b[.,;])/u
+    .test(normalized);
+  return input.localFooterDocument || (websiteScope && eeaController) || clauses.some(clause => {
     if (clause.length > 500 || exclusive.test(clause)) return false;
     const scopeStart = scope.exec(clause);
     if (!scopeStart || !notice.test(clause.slice(0, scopeStart.index))) return false;
