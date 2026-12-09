@@ -3357,7 +3357,7 @@ test("summarizePolicySurfaces does not project a privacy-policy index as a gover
   assert.deepEqual(summary.article13DisclosureTypesObserved, []);
 });
 
-test("summarizePolicySurfaces accepts a typed cross-site first-party brand policy", async () => {
+test("summarizePolicySurfaces requires retained ownership evidence for a cross-site brand policy", async () => {
   const { dedupePolicySurfaces, summarizePolicySurfaces } = await loadLocalV2DagReport();
   const surfaces = dedupePolicySurfaces([
     {
@@ -3382,7 +3382,15 @@ test("summarizePolicySurfaces accepts a typed cross-site first-party brand polic
     },
   ] as never, "https://www.tensorflow.org/");
 
-  const summary = summarizePolicySurfaces(surfaces, "tensorflow.org");
+  const unverified = summarizePolicySurfaces(surfaces, "tensorflow.org");
+  assert.equal(unverified.privacyPolicyPresent, false);
+  assert.deepEqual(unverified.observedTopics, []);
+
+  const proven = surfaces.map(row => ({
+    ...row,
+    surface: { ...row.surface, ownershipReasonCodes: ["canonical_first_party_brand_relationship"] },
+  }));
+  const summary = summarizePolicySurfaces(proven, "tensorflow.org");
   assert.equal(summary.privacyPolicyPresent, true);
   assert.deepEqual(summary.observedTopics, ["processing_purposes"]);
 });

@@ -33,7 +33,7 @@ const crossPageReject = {
                 type: "object", additionalProperties: false, required: ["id", "kind", "label", "method", "resource", "httpStatus"],
                 properties: {
                   id: { type: "string", enum: ["analytics", "replay", "nonessential_request"] },
-                  kind: { type: "string", const: "request" },
+                  kind: { type: "string", enum: ["request"] },
                   label: { type: "string" },
                   method: { type: "string", enum: ["GET", "POST", "HEAD", "other"] },
                   resource: { type: "string", description: "Filename of the observed resource, without query parameters." },
@@ -43,11 +43,11 @@ const crossPageReject = {
               {
                 type: "object", additionalProperties: false, required: ["id", "kind", "label", "storageKey", "state"],
                 properties: {
-                  id: { type: "string", const: "storage" },
-                  kind: { type: "string", const: "storage" },
+                  id: { type: "string", enum: ["storage"] },
+                  kind: { type: "string", enum: ["storage"] },
                   label: { type: "string" },
                   storageKey: { type: "string" },
-                  state: { type: "string", const: "present" },
+                  state: { type: "string", enum: ["present"] },
                 },
               },
             ] },
@@ -80,7 +80,7 @@ const crossPageReject = {
                 properties: {
                   requestCount: { type: ["integer", "null"], minimum: 0, description: "Null when capture could not verify a total." },
                   earlierDocumentRequestsExcluded: count,
-                  attribution: { type: "string", const: "nested", description: "Both iframe parent links were verified for this capture." },
+                  attribution: { type: "string", enum: ["nested"], description: "Both iframe parent links were verified for this capture." },
                 },
               },
               workerAnalytics: {
@@ -95,7 +95,7 @@ const crossPageReject = {
                 type: "object", additionalProperties: false, required: ["key", "onReject", "onReturn"],
                 properties: {
                   key: { type: "string", pattern: "^[a-zA-Z0-9_:-]{1,80}$" },
-                  onReject: { type: "string", const: "denied" },
+                  onReject: { type: "string", enum: ["denied"] },
                   onReturn: {
                     type: "object", additionalProperties: false, required: ["start", "end"],
                     properties: {
@@ -182,6 +182,17 @@ export const siteAssessmentOpenApi = {
     pagesScanned: { type: "integer", minimum: 0, description: "Completed and partially captured pages in the crawl, including the starting page when captured." },
     scoredPages: { type: ["integer", "null"], minimum: 0 },
     limitedPages: { type: ["integer", "null"], minimum: 0 },
+    rejectCoverage: {
+      type: "object", additionalProperties: false,
+      description: "Verified Reject observations, counted once per completed or partially captured crawl page. Each observation comes from an independent visit to that page.",
+      required: ["pagesScanned", "clickCompletedPages", "cmpConfirmedPages", "activityMeasuredPages"],
+      properties: {
+        pagesScanned: { type: "integer", minimum: 0 },
+        clickCompletedPages: { type: "integer", minimum: 0 },
+        cmpConfirmedPages: { type: "integer", minimum: 0 },
+        activityMeasuredPages: { type: "integer", minimum: 0, description: "Pages with retained request measurement after the click. A complete window can contain zero requests, and a limited window counts when requests were observed." },
+      },
+    },
     pageScores: {
       type: "object", description: "Retained GDPR/ePrivacy and California scores keyed by crawl page ID.",
       additionalProperties: {
