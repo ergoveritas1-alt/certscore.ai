@@ -21,7 +21,7 @@ export async function dispatchLocalInventory(job: {pageId:string;attemptId:strin
     await new Promise<void>((resolve, reject) => {
       const child = spawn(process.execPath, ["--import", "tsx", "../v2-dag-lambda/src/local-full-site-runner.ts", output], {
         cwd: path.resolve(__dirname, "../.."),
-        env: { ...process.env, AWS_REGION: job.region, CERTSCORE_FULL_SITE_INVENTORY_WORKER: "1", CERTSCORE_FULL_SITE_LOCAL_BRIDGE: "1", CERTSCORE_PUBLIC_NETWORK_GUARD_FORCE: "true" },
+        env: { ...process.env, TSX_TSCONFIG_PATH: path.resolve(__dirname, "../../../..", "tsconfig.base.json"), AWS_REGION: job.region, CERTSCORE_FULL_SITE_INVENTORY_WORKER: "1", CERTSCORE_FULL_SITE_LOCAL_BRIDGE: "1", CERTSCORE_PUBLIC_NETWORK_GUARD_FORCE: "true" },
         stdio: ["pipe", "ignore", "inherit"],
       });
       const timer=setTimeout(() => child.kill("SIGKILL"), grant.pagePrivacy ? 80000 : 35000);
@@ -39,6 +39,6 @@ export async function dispatchLocalInventory(job: {pageId:string;attemptId:strin
   }
   const origin=new URL(process.env.CERTSCORE_WEB_BASE_URL ?? "http://localhost:3000");
   if(!["localhost","127.0.0.1","[::1]"].includes(origin.hostname)) throw new Error("Local bridge requires loopback control plane");
-  const finish=await fetch(new URL("/api/internal/full-site/page",origin),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...message,...response.finish}),signal:AbortSignal.timeout(10000),redirect:"error"});
-  if(!finish.ok) throw new Error(`Local inventory persistence failed (${finish.status})`);
+  const finish=await fetch(new URL("/api/internal/full-site/page",origin),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...message,...response.finish}),signal:AbortSignal.timeout(30000),redirect:"error"});
+  if(!finish.ok || !(await finish.json()).accepted) throw new Error(`Local inventory persistence failed (${finish.status})`);
 }

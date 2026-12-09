@@ -182,10 +182,12 @@ test("pre-consent scanner uses strict TLS probe and records transport-security e
     assert.equal(observation.summary.scannedPagesUseHttps, true);
     assert.equal(observation.tlsProbe.attempted, true);
     assert.equal(observation.tlsProbe.validCertificate, false);
+    assert.match(observation.tlsProbe.negotiatedProtocol ?? "", /^TLSv1\.[23]$/);
     assert.equal(observation.tlsProbe.errorCategory, "tls_or_certificate_failure");
     assert.equal(typeof observation.tlsProbe.certificateValidTo, "string");
     assert.equal(observation.tlsCertificateObservations.length, 1);
     assert.equal(observation.tlsCertificateObservations[0]?.validTo, observation.tlsProbe.certificateValidTo);
+    assert.equal(observation.tlsCertificateObservations[0]?.negotiatedProtocol, observation.tlsProbe.negotiatedProtocol);
     assert.equal(observation.tlsCertificateObservations[0]?.validationError, "DEPTH_ZERO_SELF_SIGNED_CERT");
     assert.equal(observation.summary.validTlsCertificate, false);
     assert.equal(observation.summary.mixedContentObserved, true);
@@ -208,6 +210,7 @@ test("pre-consent scanner uses strict TLS probe and records transport-security e
       await readFile(path.join(tempRoot, "out", "TransportSecurityObservation.json"), "utf8"),
     ) as typeof observation;
     assert.equal(artifact.tlsProbe.validCertificate, false);
+    assert.equal(artifact.tlsProbe.negotiatedProtocol, observation.tlsProbe.negotiatedProtocol);
     assert.equal(artifact.summary.insecureFormTransportObserved, true);
     assert.deepEqual(artifact.formTransports.find(form => form.formId === insecureForm.formId)?.personalDataFieldCategories,
       insecureForm.personalDataFieldCategories);

@@ -44,6 +44,7 @@ const reasons: Record<string, string> = {
   max_pages_unvisited: "The scan's page limit was reached before this page completed.",
   max_pages: "The scan's page limit was reached.",
   max_pages_homepage_only: "The scan was limited to the starting page.",
+  ergoveritas_three_page_roster: "The scan was limited to the ErgoVeritas homepage, A Dirty, and A Clean.",
   wall_clock_limit: "The crawl's total time limit was reached.",
   user_cancelled: "The crawl was cancelled by the user.",
   parent_cancelled_or_failed: "The parent scan was cancelled or failed.",
@@ -122,7 +123,7 @@ export function coverageCsvOutcome(page: CoverageCsvPage) {
       : has("robots_delay_exceeds_crawl_budget") ? "robots.txt delay limit"
       : has("robots_unavailable_or_blocked", "not_scanned_crawl_permission_unverified") ? "robots.txt not verified"
       : has("outside_validated_hostname_scope") ? "outside crawl scope"
-      : has("max_pages", "max_pages_unvisited", "max_pages_homepage_only") ? "page limit reached"
+      : has("max_pages", "max_pages_unvisited", "max_pages_homepage_only", "ergoveritas_three_page_roster") ? "page limit reached"
       : has("wall_clock_limit") ? "crawl time limit"
       : has("crawl_trap_depth", "query_variant_limit", "section_trap_limit") ? "crawl safety limit"
       : has("user_cancelled", "parent_cancelled_or_failed") || page.crawl_status === "cancelled" ? "cancelled"

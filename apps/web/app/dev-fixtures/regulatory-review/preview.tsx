@@ -47,7 +47,7 @@ export function RegulatoryReviewPreview() {
     {mode === "ccpa_cpra" && <p className="text-xs text-zinc-500">Coverage is illustrative. Combined and empty scenarios have no shared assessment.</p>}
     <section id="evidence" className="mt-8 rounded-xl border border-zinc-200 p-5">
       <h2 className="text-base font-semibold">Preview evidence destinations</h2><p className="mt-2 text-sm text-zinc-600">Links below represent the same evidence destinations used by reports. This preview contains illustrative copy only.</p>
-      {display.map(finding => <p id={findingEvidenceAnchor(finding.id, finding.evidenceJson.presentationGroup)} key={finding.id} className="mt-3 scroll-mt-6 text-sm"><strong>{finding.title}:</strong> {finding.summary}</p>)}
+      {display.map(finding => <p id={findingEvidenceAnchor(finding.id, finding.evidenceJson.presentationGroup, finding.title)} key={finding.id} className="mt-3 scroll-mt-6 text-sm"><strong>{finding.title}:</strong> {finding.summary}</p>)}
     </section>
     <details className="mt-8 rounded-xl border border-zinc-200 p-5" open={mode === "ccpa_cpra"}>
       <summary className="cursor-pointer text-base font-semibold">Coverage decisions: why not 30 per mode?</summary>

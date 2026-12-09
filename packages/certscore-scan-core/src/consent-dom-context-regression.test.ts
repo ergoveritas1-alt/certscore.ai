@@ -101,3 +101,45 @@ test("A/R/O DOM inventory excludes navigation labels as their own consent contex
     await browser.close();
   }
 });
+
+test("first-layer inventory and geometry agree on browser-resolved cookie settings links", async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1366, height: 900 } });
+    const url = "https://consent-fixture.test/catalogue/";
+    const requests: string[] = [];
+    await page.route("**/*", route => {
+      const requestUrl = route.request().url();
+      requests.push(requestUrl);
+      return requestUrl === url
+        ? route.fulfill({ contentType: "text/html", body: "<!doctype html><body></body>" })
+        : route.abort();
+    });
+    await page.goto(url);
+
+    for (const [baseUrl, inOrigin] of [
+      ["https://consent-fixture.test/en-gb/privacy/", true],
+      ["https://external-fixture.test/en-gb/privacy/", false],
+    ] as const) {
+      await page.setContent(`<!doctype html><head><base href="${baseUrl}"></head>
+        <section role="dialog" id="cookie-banner" aria-label="Cookie consent" style="position:fixed;bottom:0">
+          <p>We use cookies and similar technologies. Choose your cookie preferences.</p>
+          <button>Accept all</button><button>Reject all</button>
+          <a href="cookies/settings">Manage preferences</a>
+        </section>`);
+      const observation = await readRapidFirstLayerConsentUiObservation(page, Date.now(), 1_500, "retry");
+      const geometry = await captureConsentControlGeometry(page);
+      const destination = inOrigin ? "same_origin_cookie_preferences" : "other_document";
+      assert.equal(observation.managePreferencesControlObserved, inOrigin);
+      assert.equal(observation.basis.includes("unresolved_visible_consent_decision"), !inOrigin);
+      assert.equal(observation.controls.find(control => control.label === "Manage preferences")?.linkDestination,
+        inOrigin ? destination : undefined);
+      assert.equal(geometry.summary.firstLayerOptions, inOrigin);
+      assert.equal(geometry.candidates.find(control => control.label === "Manage preferences")?.linkDestination, destination);
+    }
+    assert.equal(page.url(), url);
+    assert.deepEqual(requests, [url]);
+  } finally {
+    await browser.close();
+  }
+});

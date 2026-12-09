@@ -16,6 +16,8 @@ import test from "node:test";
 import type { ScanDetailResponse } from "./get-scan-by-id";
 import { buildCanonicalReportExport } from "./report-export";
 import { renderCanonicalReportPdf } from "./report-export-pdf";
+import { pdfPriorityReview } from "./report-pdf-priorities";
+import type { WithdrawalPage } from "@certscore/api-contracts";
 import { aggregateFullSite } from "@website-signal-risk-scanner/shared";
 import { completedActionProjection } from "../../lib/scans/test-fixtures/action-execution-projection";
 import { observedControlAssessment } from "../../lib/scans/test-fixtures/observed-control-assessment";
@@ -590,6 +592,25 @@ test("usable reports retain both posture scores across persistence, API and expo
   assert.equal(api.postureScores?.ccpaCpra.score,100);
   assert.equal(api.postureScores?.gdprEprivacy.score,73);
   assert.equal(JSON.parse(JSON.stringify(exported)).californiaScore.score,100);
+
+  const withdrawal: WithdrawalPage = {
+    pageId: record.scan.id, auditedUrl: CA_FIXTURE_URL, status: "completed",
+    readback: { cookie: false, manager: null }, terminalReadback: { cookie: false, manager: null },
+    readbackLabel: "Withdrawal read back as denied", windowMs: 8000, extended: false, itemCount: 1,
+    requests: [{ label: "Session replay", method: "POST", resource: "/replay", purpose: "session_replay",
+      httpStatus: 200, phase: "confirmed_withdrawal", awaitingResponseAtEnd: false, startedAtMs: 750 }],
+  };
+  const scored = { ...restored, snapshot: { ...restored.snapshot, certscore_overall: 58 },
+    runtimeArtifacts: { ...restored.runtimeArtifacts, withdrawalAfterAccept: withdrawal } };
+  const apiWithWithdrawal = buildApiV2ScanResource(scored);
+  assert.equal(apiWithWithdrawal.postureScores?.gdprEprivacy.score, 58);
+  assert.equal(apiWithWithdrawal.postureScores?.ccpaCpra.score, 93);
+  for (const focus of ["gdpr_eprivacy", "ccpa_cpra"]) {
+    const report = buildCanonicalReportExport(scored, undefined, focus)!;
+    assert.equal(report.score.value, 58);
+    assert.equal(report.californiaScore.score, 93);
+    assert(pdfPriorityReview(report).topIssues.some(issue => issue.id === "nonessential_activity_after_withdrawal"));
+  }
 });
 
 test("source-bound short policy and separate provider evidence preserve canonical California findings and exports",async()=>{

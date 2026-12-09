@@ -11,6 +11,8 @@ test("shared labelled inventory preserves literal fields across shadow tables, d
     await page.setContent(`<section id="panel"><table><tbody>
       <tr><th>Cookie name</th><th>Provider</th><th>Purpose</th><th>Duration</th></tr>
       <tr><td>_ga</td><td>Google Analytics</td><td>Audience measurement</td><td>2 years</td></tr></tbody></table>
+      <table><thead><tr><th>Service</th><th>Provider</th><th>Purpose</th><th>Storage period</th></tr></thead>
+      <tbody><tr><td>Pageview analytics</td><td>Google Analytics</td><td>Audience measurement</td><td>No browser storage (request only)</td></tr></tbody></table>
       <dl><div><dt>Cookie name</dt><dd>session</dd><dt>Provider</dt><dd>Example Service</dd><dt>Description</dt><dd>Account session</dd><dt>Expiry</dt><dd>Session</dd></div></dl>
       <div id="shadow"></div></section>`);
     await page.locator("#shadow").evaluate(e => { e.attachShadow({mode:"open"}).innerHTML = '<div role="table"><div role="row"><span role="columnheader">Cookie name</span><span role="columnheader">Vendor</span><span role="columnheader">Purpose</span></div><div role="row"><span role="cell">pref</span><span role="cell">Preference Service</span><span role="cell">Remember settings</span></div></div>'; });
@@ -20,6 +22,10 @@ test("shared labelled inventory preserves literal fields across shadow tables, d
       ["_ga", "Audience measurement", "2 years"], ["session", "Account session", "Session"], ["pref", "Remember settings", ""],
     ]);
     assert.deepEqual(projected.services.map(row => row.name), ["Google Analytics", "Example Service", "Preference Service"]);
+    assert.deepEqual(projected.serviceDisclosures, [{
+      name: "Pageview analytics", provider: "Google Analytics", purpose: "Audience measurement",
+      duration: "No browser storage (request only)", sourceRef: "table:1/row:0",
+    }]);
     assert.ok(projected.services.every(row => row.source === "cmp_visible_inventory" && row.sourceRef));
     assert.equal(result.truncated, false);
     assert.equal(result.unresolvedRecords, 0);

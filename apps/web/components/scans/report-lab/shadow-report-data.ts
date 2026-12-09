@@ -1,3 +1,4 @@
+import type { CookieRetentionReviewPresentation } from "../../../lib/scans/cookie-retention-review";
 import type { SitePriorityFinding } from "../../../lib/scans/full-site-priority-review";
 import type { SiteIntegrityReportFinding } from "../../../lib/scans/site-integrity-report";
 import type { ChoicePathExecution } from "@certscore/contracts";
@@ -74,6 +75,7 @@ export function isShadowReportVariant(value: string): value is ShadowReportVaria
 }
 
 export type ShadowFinding = {
+  cookieRetention?: CookieRetentionReviewPresentation;
   severity?: "critical" | "high" | "medium" | "low";
   priority?: "high";
   correctionSteps: string[];
@@ -170,6 +172,9 @@ export type ShadowReportData = {
   cmsSecurity?: import("@certscore/contracts").CmsSecurityProjection | null;
   siteMetadata?: import("@certscore/contracts").SiteMetadataProjection | null;
   fullSite?: import("@website-signal-risk-scanner/shared").CrawlOptions;
+  rejectJourneys?: import("../../../lib/scans/cross-page-reject-summary").RejectJourneyReport;
+  withdrawal?: import("@certscore/api-contracts").WithdrawalPage;
+  withdrawalInventory?: import("../../../lib/scans/single-page-resource-inventory").SinglePageResourceInventory;
   gpcResourceInventory?: import("../../../lib/scans/action-resource-inventory").ActionResourceInventory | null;
   actionInventories?: Partial<Record<"accept" | "reject", import("../../../lib/scans/action-resource-inventory").ActionResourceInventory | null>>;
   resourceInventory?: import("../../../lib/scans/single-page-resource-inventory").SinglePageResourceInventory;

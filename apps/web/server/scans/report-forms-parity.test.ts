@@ -59,17 +59,25 @@ test("missing receipts, mismatched target proof and unobserved Accept cannot sup
 test("initial and later observations with the same form reference remain separate phase records", () => {
   const scan = reportFormsScanFixture(), canonical = scan.canonicalReportProjection!;
   const projection = postAcceptReportProjectionSchema.parse(scan.runtimeArtifacts!.postAcceptEvidenceProjection);
-  const form = projection.formSnapshotCapture!.inventory.forms[0]!;
+  const form = projection.formSnapshotCapture!.inventory.forms.find(candidate => candidate.formRef === "collection_form_0");
+  assert.ok(form);
   canonical.collectionSurfaceAssessment = { ...canonical.collectionSurfaceAssessment!, assessmentStatus: "observed", forms: [form] };
   const inventory = projectReportFormInventory(scan);
   assert.equal(inventory.rows.length, 3); assert.equal(inventory.summary?.totalObserved, 3);
-  assert.equal(inventory.rows[0]!.capturePhase, undefined); assert.equal(inventory.rows[1]!.capturePhase, "after_accept");
-  assert.notEqual(inventory.rows[0]!.id, inventory.rows[1]!.id);
+  const matches = inventory.rows.filter(row => row.form.formRef === form.formRef);
+  assert.equal(matches.length, 2);
+  const initial = matches.find(row => row.capturePhase === undefined);
+  const afterAccept = matches.find(row => row.capturePhase === "after_accept");
+  assert.ok(initial);
+  assert.ok(afterAccept);
+  assert.notEqual(initial.id, afterAccept.id);
 });
 
 test("full-site forms replace the passive homepage inventory and retain the after-Accept records", () => {
-  const scan = reportFormsScanFixture(), later = projectReportFormInventory(scan).rows;
-  const page = { ...later[0]!, id: "additional-page:collection_form_0", capturePhase: undefined, form: { ...later[0]!.form, pageUrl: "https://example.test/contact" } };
+  const scan = reportFormsScanFixture();
+  const later = projectReportFormInventory(scan).rows.find(row => row.form.formRef === "collection_form_0");
+  assert.ok(later);
+  const page = { ...later, id: "additional-page:collection_form_0", capturePhase: undefined, form: { ...later.form, pageUrl: "https://example.test/contact" } };
   const inventory = projectReportFormInventory(scan, scan.canonicalReportProjection!, { rows: [page], limitedPages: 1, pagesWithoutInventory: 0 });
   assert.equal(inventory.scope, "full_site"); assert.equal(inventory.rows.length, 3); assert.equal(inventory.passiveObserved, 1); assert.equal(inventory.passiveLimited, true);
   const report = buildCanonicalReportExport(scan, {

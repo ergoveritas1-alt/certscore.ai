@@ -122,6 +122,38 @@ test("bound loaded Cookiebot cards resolve factual inventory through canonical c
   assert.equal(report.rows.find(row=>row.id==="cookie_information")?.supportingEvidence?.inventory?.declarations?.[0]?.source,"cmp_loaded_inventory");
   assert.ok(concerns.filter(c=>c.originKey.startsWith("consent.cmp_audit.")).every(c=>!c.scoreEffects?.length));
   assert.deepEqual(input,original);
+  const bound = structuredClone(input);
+  bound.completedAt = "2026-10-13T00:00:10.000Z";
+  bound.scanLaneRuns = [{ laneId: "runtime_evidence", accessOutcome: "representative_page", executionOutcome: "success",
+    challengeDetected: false, firstHttpStatus: 200, firstEffectiveUrl: bound.url }] as CanonicalEvidenceBundle["scanLaneRuns"];
+  const snapshot = bound.cookieSnapshots[0]!;
+  snapshot.capturedAtMs = 5000;
+  snapshot.cookies = [{ name: "_ga", domain: "google.com" }, { name: "unlisted", domain: "google.com" }];
+  snapshot.captureCoverage = { version: "bound_cookie_snapshot.v1", scope: "browser_context_point_in_time", documentUrl: bound.url,
+    targetUrl: bound.url, documentToken: "runtime-loader", startedAtMs: 4900, completedAtMs: 5000, status: "completed" };
+  bound.runtimeMetadataSnapshots = [{ url: bound.url, capturedAtMs: 4800, consentStateAtTime: "pre_consent",
+    documentIdentity: { source: "cdp_loader_id", token: "runtime-loader" } }] as CanonicalEvidenceBundle["runtimeMetadataSnapshots"];
+  const cookies = (sample: CanonicalEvidenceBundle) => deriveCmpAuditAssessment(sample)?.rows
+    .find(row => row.id === "found_not_declared")?.inventory?.cookies;
+  const matched = structuredClone(bound);
+  matched.cmpPreferencesEvidence!.loadedInventory!.records[0]!.provider = "google.com";
+  assert.deepEqual(cookies(matched)?.[0]?.declarationMatch, {
+    status: "matched", basis: "exact_name", providerBasis: "exact_domain", observedDomain: "google.com", pageUrl: matched.url,
+    observationRef: "CanonicalEvidenceBundle.json#cookieSnapshots.0.cookies.0", visitRelation: "separate_visits",
+    declaration: { name: "_ga", purpose: "Audience measurement", duration: "2 years", provider: "google.com",
+      source: "cmp_loaded_inventory", ref: "CanonicalEvidenceBundle.json#cmpPreferencesEvidence.loadedInventory.records.0" },
+  });
+  assert.equal(cookies(matched)?.[1]?.matchedPattern, null);
+  assert.equal(cookies(matched)?.[1]?.declarationMatch, undefined, "A vendor's declaration does not cover its other cookies");
+  const conflictingCookie = structuredClone(matched);
+  conflictingCookie.cookieSnapshots[0]!.cookies.push({ name: "_ga", domain: "other.test" });
+  assert.deepEqual(cookies(conflictingCookie)?.[0]?.declarationMatch, { status: "ambiguous_cookie" });
+  const conflictingDeclaration = structuredClone(matched);
+  const records = conflictingDeclaration.cmpPreferencesEvidence!.loadedInventory!.records;
+  records.push({ ...records[0]!, provider: "other.test", sourceRef: "provider:2/record:0" });
+  assert.deepEqual(cookies(conflictingDeclaration)?.[0]?.declarationMatch, { status: "ambiguous_declaration" });
+  snapshot.cookies[0]!.domain = "unrelated.test";
+  assert.deepEqual(cookies(bound)?.[0]?.declarationMatch, { status: "provider_unresolved" });
   for(const mutate of [
     (p:typeof packet)=>{p.documentToken="stale"},
     (p:typeof packet)=>{p.declarations[0]!.purpose="invented"},

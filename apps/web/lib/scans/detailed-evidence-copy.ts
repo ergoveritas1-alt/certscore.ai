@@ -64,7 +64,6 @@ export function detailedEvidenceCopy(input: { id?: string; status?: string; titl
       transport_security_https_delivery: "The scanned page used HTTPS.",
       transport_security_tls_certificate: "The website's HTTPS certificate passed validation.",
       transport_security_http_redirect: "HTTP redirected to HTTPS.",
-      transport_security_mixed_content: "No insecure HTTP resources were found on the scanned HTTPS page.",
       transport_security_form_transport: "No insecure form destinations were found during this scan.",
     };
     if (id && positive[id]) summary = positive[id];

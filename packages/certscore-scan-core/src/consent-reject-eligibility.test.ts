@@ -379,16 +379,26 @@ test("independent worker separates sibling consent choices while guarding same-i
         await proof.boundElement.evaluate(element => element.replaceWith(element.cloneNode(true)));
       }
       let commitCount = 0;
+      const inspections: Parameters<NonNullable<Parameters<typeof buildConsentActionControlProof>[0]["onLabelInspection"]>>[0][] = [];
       const deadlineAtMs = Date.now() + 2_000;
       const result = dispatchWorkerDiscoveredConsentControl({
         page, requestedUrl: url, control: proof.boundElement, proof: proof.proof, deadlineAtMs,
         assertCurrent: () => {}, commit: () => {commitCount++;},
+        ...(action === "reject" ? {onLabelInspection: snapshot => inspections.push(snapshot)} : {}),
       });
       if (change === "none") {
         const clicked = await result;
         assert.ok(deadlineAtMs - clicked.completedAtMs >= 200);
         assert.equal(commitCount, 1);
         assert.equal(await page.locator("#cookie-choices").getAttribute("data-clicked"), label);
+        if (action === "reject") {
+          assert.notEqual(clicked.control.selectorHint, selector);
+          assert.ok(inspections.some(snapshot =>
+            snapshot.binding?.selectorSha256 === hash(clicked.control.selectorHint) &&
+            snapshot.binding.frameIdentitySha256 === clicked.control.frameIdentitySha256 &&
+            snapshot.binding.labelSources.includes(clicked.control.labelSource) &&
+            snapshot.controlLabels.includes(clicked.control.accessibleLabel)));
+        }
       } else {
         await assert.rejects(result, /worker_consent_(?:control_changed|exact_selector_unavailable)/, change);
         assert.equal(commitCount, 0);

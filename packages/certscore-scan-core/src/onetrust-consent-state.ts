@@ -162,7 +162,8 @@ export async function captureOneTrustBaseline(context: BrowserContext, scope: Pa
 }
 
 export async function verifyOneTrustCookieDecision(context: BrowserContext, scope: Page | Frame,
-  baseline: OneTrustBaseline, diagnostic?: (reason: ConsentConfirmationReason) => void): Promise<SemanticState | undefined> {
+  baseline: OneTrustBaseline, diagnostic?: (reason: ConsentConfirmationReason) => void,
+  { readOnlyCurrent = false }: { readOnlyCurrent?: boolean } = {}): Promise<SemanticState | undefined> {
   for (const reason of baseline.diagnosticReasons ?? []) diagnostic?.(reason);
   if (baseline.status !== "verified") {
     diagnostic?.(baseline.diagnosticReason ?? (baseline.reason === "cookie_groups_malformed" ? "receipt_malformed" :
@@ -187,7 +188,14 @@ export async function verifyOneTrustCookieDecision(context: BrowserContext, scop
   if (!current) { diagnostic?.("receipt_malformed"); return undefined; }
   if ([...current.keys()].some(id => !configuration.groups.some(group => group.id === id))) { diagnostic?.("receipt_groups_unconfigured"); return undefined; }
   if (current.size !== configuration.groups.length) { diagnostic?.("group_universe_incomplete"); return undefined; }
-  if (hash(cookie.value) === baseline.valueHash) { diagnostic?.("no_fresh_decision"); return undefined; }
+  if (hash(cookie.value) === baseline.valueHash) {
+    if (!readOnlyCurrent || baseline.coverage !== "complete") { diagnostic?.("no_fresh_decision"); return undefined; }
+    const optional = configuration.groups.filter(group => !group.alwaysActive);
+    if (!optional.length || configuration.groups.some(group => group.alwaysActive && current.get(group.id) !== true)) return undefined;
+    const decision = optional.every(group => current.get(group.id) === true) ? "granted"
+      : optional.every(group => current.get(group.id) === false) ? "denied" : "mixed";
+    return { key: cookie.name, stateHash: baseline.valueHash, decision };
+  }
   const groups = [...current].map(([id, consent]) => ({ id, consent, alwaysActive: configuration.groups.find((group) => group.id === id)?.alwaysActive }));
   const proof = oneTrustGroupEvidenceSchema.safeParse({
     // V1 keeps its complete-baseline contract. V2 permits only a known subset

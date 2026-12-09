@@ -1,3 +1,134 @@
+const count = { type: "integer", minimum: 0 } as const;
+const nullableCount = { type: ["integer", "null"], minimum: 0 } as const;
+const prompt = { type: "string", enum: ["visible", "hidden", "unknown"] } as const;
+const crossPageReject = {
+  type: "object", additionalProperties: false,
+  description: "Verified full-site evidence from returning to an audited page after rejecting on another page. A null item count means activity could not be counted.",
+  required: ["itemCount", "lowerBound", "measuredPages", "incompletePages", "completedWithoutCount", "verifiedClicks", "pages"],
+  properties: {
+    itemCount: nullableCount,
+    lowerBound: { type: "boolean" },
+    measuredPages: count,
+    incompletePages: count,
+    completedWithoutCount: count,
+    verifiedClicks: count,
+    pages: {
+      type: "array",
+      items: {
+        type: "object", additionalProperties: false,
+        required: ["auditedUrl", "status", "verifiedClick", "itemCount", "observedItems"],
+        properties: {
+          auditedUrl: { type: "string", format: "uri" },
+          rejectUrl: { type: "string", format: "uri" },
+          status: { type: "string", enum: ["completed", "link_unavailable", "reject_unverified", "return_incomplete", "baseline_incomplete", "unavailable"] },
+          reason: { type: "string" },
+          verifiedClick: { type: "boolean" },
+          itemCount: nullableCount,
+          observedItems: { type: "array", items: { type: "string", enum: ["analytics", "replay", "storage", "nonessential_request"] } },
+          observedItemDetails: {
+            type: "array", maxItems: 32,
+            description: "Details for the items already listed in observedItems. Return-cookie review records are separate.",
+            items: { oneOf: [
+              {
+                type: "object", additionalProperties: false, required: ["id", "kind", "label", "method", "resource", "httpStatus"],
+                properties: {
+                  id: { type: "string", enum: ["analytics", "replay", "nonessential_request"] },
+                  kind: { type: "string", const: "request" },
+                  label: { type: "string" },
+                  method: { type: "string", enum: ["GET", "POST", "HEAD", "other"] },
+                  resource: { type: "string", description: "Filename of the observed resource, without query parameters." },
+                  httpStatus: { type: "integer", minimum: 100, maximum: 599 },
+                },
+              },
+              {
+                type: "object", additionalProperties: false, required: ["id", "kind", "label", "storageKey", "state"],
+                properties: {
+                  id: { type: "string", const: "storage" },
+                  kind: { type: "string", const: "storage" },
+                  label: { type: "string" },
+                  storageKey: { type: "string" },
+                  state: { type: "string", const: "present" },
+                },
+              },
+            ] },
+          },
+          returned: {
+            type: "object", additionalProperties: false,
+            required: ["observedWindowMs", "decisionCookie", "decisionReadback", "prompt"],
+            properties: {
+              observedWindowMs: count,
+              itemCountScope: { type: "string", enum: ["permitted_same_origin_requests", "same_origin_items"] },
+              crossOriginAnalytics: {
+                type: "object", additionalProperties: false, required: ["requestCount", "earlierDocumentRequestsExcluded"],
+                description: "Cross-origin analytics activity attributed to the main return document. Counts do not contribute to itemCount.",
+                properties: {
+                  requestCount: { type: ["integer", "null"], minimum: 0, description: "Null when capture could not verify a total." },
+                  earlierDocumentRequestsExcluded: count,
+                },
+              },
+              iframeAnalytics: {
+                type: "object", additionalProperties: false, required: ["requestCount", "earlierDocumentRequestsExcluded"],
+                description: "Analytics activity attributed to same-origin iframes of the return document. Counts do not contribute to itemCount or crossOriginAnalytics.",
+                properties: {
+                  requestCount: { type: ["integer", "null"], minimum: 0, description: "Null when capture could not verify a total." },
+                  earlierDocumentRequestsExcluded: count,
+                },
+              },
+              crossOriginIframeAnalytics: {
+                type: "object", additionalProperties: false, required: ["requestCount", "earlierDocumentRequestsExcluded"],
+                description: "Requests attributed to cross-origin iframes of the return document, with a separate count of requests excluded because they started in earlier iframes.",
+                properties: {
+                  requestCount: { type: ["integer", "null"], minimum: 0, description: "Null when capture could not verify a total." },
+                  earlierDocumentRequestsExcluded: count,
+                  attribution: { type: "string", const: "nested", description: "Both iframe parent links were verified for this capture." },
+                },
+              },
+              workerAnalytics: {
+                type: "object", additionalProperties: false, required: ["requestCount", "earlierDocumentRequestsExcluded"],
+                description: "Analytics activity attributed to dedicated workers of the return document. These counts are separate from same-origin, main-document cross-origin, and iframe counts.",
+                properties: {
+                  requestCount: { type: ["integer", "null"], minimum: 0, description: "Null when capture could not verify a total." },
+                  earlierDocumentRequestsExcluded: count,
+                },
+              },
+              localStorageDecision: {
+                type: "object", additionalProperties: false, required: ["key", "onReject", "onReturn"],
+                properties: {
+                  key: { type: "string", pattern: "^[a-zA-Z0-9_:-]{1,80}$" },
+                  onReject: { type: "string", const: "denied" },
+                  onReturn: {
+                    type: "object", additionalProperties: false, required: ["start", "end"],
+                    properties: {
+                      start: { type: "string", enum: ["denied", "accepted", "absent", "unknown"] },
+                      end: { type: "string", enum: ["denied", "accepted", "absent", "unknown"] },
+                    },
+                  },
+                },
+              },
+              decisionCookie: { type: "string", enum: ["sent", "not_sent", "unknown"] },
+              decisionReadback: { type: "string", enum: ["denied", "undecided", "accepted", "unknown"] },
+              decisionReadbackLabel: { type: "string", minLength: 1, description: "Display label for the raw decisionReadback value, such as Accept read back on return or Reject read back on return." },
+              reviewCookies: {
+                type: "array", maxItems: 32,
+                description: "Classified return cookies used in California collection review. Excluded from itemCount and observedItems. Cookie values are omitted.",
+                items: {
+                  type: "object", additionalProperties: false, required: ["name", "entity", "purpose"],
+                  properties: {
+                    name: { type: "string" },
+                    entity: { type: "string" },
+                    purpose: { type: "string" },
+                  },
+                },
+              },
+              prompt: { type: "object", additionalProperties: false, required: ["start", "end"], properties: { start: prompt, end: prompt } },
+            },
+          },
+        },
+      },
+    },
+  },
+} as const;
+
 export const siteAssessmentOpenApi = {
   type: "object", additionalProperties: false,
   description: "Retained site-wide scores and counts of pages with verified consent evidence.",
@@ -9,6 +140,17 @@ export const siteAssessmentOpenApi = {
     pagesScanned: { type: "integer", minimum: 0, description: "Completed and partially captured pages in the crawl, including the starting page when captured." },
     scoredPages: { type: ["integer", "null"], minimum: 0 },
     limitedPages: { type: ["integer", "null"], minimum: 0 },
+    pageScores: {
+      type: "object", description: "Retained GDPR/ePrivacy and California scores keyed by crawl page ID.",
+      additionalProperties: {
+        type: "object", additionalProperties: false, required: ["eu", "ca"],
+        properties: {
+          eu: { type: ["integer", "null"], minimum: 0, maximum: 100 },
+          ca: { type: ["integer", "null"], minimum: 0, maximum: 100 },
+        },
+      },
+    },
+    crossPageReject,
     choiceCoverage: {
       type: "object", additionalProperties: false,
       required: ["verifiedAcceptClicks", "verifiedRejectClicks", "gpcDelivered", "visibleGpcAcknowledgments"],

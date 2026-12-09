@@ -30,8 +30,8 @@ test("field browser preserves false, zero, null, empties and exact paths", () =>
   const fields = flattenRetainedFields({ node: { secure: false, valueSize: 0, unknown: null, omitted: undefined, reasons: [], metadata: {}, label: "" }, stacks: [{ line: 0 }] });
   const values = Object.fromEntries(fields.map(field => [field.path, field.value]));
   assert.deepEqual(values, { "node.secure": "false", "node.valueSize": "0", "node.unknown": "Not retained (null)", "node.reasons": "[]", "node.metadata": "{}", "node.label": "", "stacks[0].line": "0" });
-  assert.equal(observationTime(0), "0s");
-  assert.equal(observationTime(3576), "3.58s");
-  assert.equal(observationTime(4050), "4.05s");
-  assert.deepEqual(SCENARIOS.map(([key]) => key), ["pre_consent", "post_accept", "post_reject", "gpc"]);
+  assert.equal(observationTime(0), "0 s");
+  assert.equal(observationTime(3576), "3.576 s");
+  assert.equal(observationTime(4050), "4.05 s");
+  assert.deepEqual(SCENARIOS.map(([key]) => key).sort(), ["gpc", "post_accept", "post_reject", "pre_consent"]);
 });

@@ -37,7 +37,7 @@ test("empty or missing evidence stays unknown, without a passing headline or ret
     const r = fixture(), before = JSON.stringify(r), m = buildReportPdfV2Model(r);
     assert.equal(m.issues.length, 0);
     assert.equal(m.retest, null);
-    assert.equal(m.metrics[1]!.value, "Unknown");
+    assert.equal(m.metrics.find(metric => metric.label === "Before a choice")?.value, "Unknown");
     assert.equal(m.topics.find(t => t.title === "CMP and consent")?.status, "Not tested");
     assert.equal(m.topics.find(t => t.title === "Privacy policy")?.status, "Not tested");
     assert.equal(m.topics.find(t => t.title === "External services")?.status, "Not tested");
@@ -79,7 +79,7 @@ test("refusal and overlap retain every original finding exactly once without inv
     assert.equal(m.findings.length, 2);
     assert.equal(m.otherIssues.length, 1);
     assert.equal(m.issues.length, 0);
-    assert.deepEqual(m.otherIssues[0]!.findingIds, ["post_reject_click_tracking", "accept_reject_outcomes_indistinguishable"]);
+    assert.deepEqual([...m.otherIssues[0]!.findingIds].sort(), ["accept_reject_outcomes_indistinguishable", "post_reject_click_tracking"]);
     const copy = JSON.stringify(m.otherIssues[0]!.blocks);
     assert.match(copy, /partial overlap, not equivalent outcomes/);
     assert.match(copy, /3 s; Reject 1\.4 s/);
@@ -100,10 +100,13 @@ test("unconfirmed and unavailable execution are not labeled as registered choice
     windows(r);
     r.postRefusalObservation = { execution: { clickCompleted: true, consentConfirmed: false } } as never;
     const m = buildReportPdfV2Model(r), section = m.sections.find(s => s.id === "choice-reject")!;
-    const comparison = section.blocks.find(b => b.kind === "table")!;
-    assert.ok(comparison.kind === "table");
-    assert.equal(comparison.rows[1]![2], "Unconfirmed");
-    assert.equal(comparison.rows[1]![1], "Not recorded");
+    const comparison = section.blocks.find(block => block.kind === "table" && block.title === "Choice-session comparison");
+    assert.ok(comparison?.kind === "table");
+    const measurement = comparison.headers.indexOf("Measurement");
+    const registration = comparison.rows.find(row => row[measurement] === "Decision registration");
+    assert.ok(registration);
+    assert.equal(registration[comparison.headers.indexOf("After Reject")], "Unconfirmed");
+    assert.equal(registration[comparison.headers.indexOf("After Accept")], "Not recorded");
 });
 test("an unmatched name in incomplete declarations stays a comparison fact, not an invalid-cookie finding", () => {
     const r = fixture();

@@ -46,7 +46,7 @@ test("only projected integrity findings render a separate review callout and det
   for (const scannedPages of [1, 10]) {
     const summary = renderToStaticMarkup(<FullSiteExecutiveSummary pending={false} scannedPages={scannedPages}
       score={{ value: 100, scoredPages: scannedPages, priorityReview: [] }} />);
-    assert.match(summary, /score 100 out of 100/);
+    assert.match(summary, /aria-label="(?:Site score|Score) 100 out of 100"/);
     assert.doesNotMatch(summary, /separate site-integrity observation/);
     assert.match(summary, /0 priority issues/);
   }

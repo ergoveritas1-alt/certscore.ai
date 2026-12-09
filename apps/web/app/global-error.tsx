@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import {
   getChunkLoadRecoveryKey,
-  isChunkLoadError
+  isChunkLoadError,
+  isLocalDevNetworkError,
 } from "../lib/errors/chunk-load-recovery";
 
 type GlobalErrorProps = {
@@ -17,11 +18,14 @@ export default function GlobalError({ error, reset }: GlobalErrorProps) {
   const [refreshing, setRefreshing] = useState(false);
 
   useEffect(() => {
-    if (!staleBundle) {
+    const localNetworkError = isLocalDevNetworkError(error, window.location.hostname);
+    if (!staleBundle && !localNetworkError) {
       return;
     }
 
-    const recoveryKey = getChunkLoadRecoveryKey(error, window.location.pathname);
+    const recoveryKey = localNetworkError
+      ? `certscore:local-network-recovery:${window.location.pathname}`
+      : getChunkLoadRecoveryKey(error, window.location.pathname);
     try {
       if (window.sessionStorage.getItem(recoveryKey)) {
         return;
@@ -38,7 +42,7 @@ export default function GlobalError({ error, reset }: GlobalErrorProps) {
   }, [error, staleBundle]);
 
   const retry = () => {
-    if (staleBundle) {
+    if (staleBundle || isLocalDevNetworkError(error, window.location.hostname)) {
       setRefreshing(true);
       window.location.reload();
       return;

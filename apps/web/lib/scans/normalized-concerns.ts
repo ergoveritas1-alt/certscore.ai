@@ -951,9 +951,8 @@ function extractEvidenceFromRaw(rawEvidence: Record<string, unknown> | null | un
       addSourceUrl(cookie.sourceRequestUrl);
       addEntity(entities, "runtimeRequestUrls", [cookie.sourceRequestUrl]);
     }
-    runtimeArtifacts.add(
-      `${cookie.name} on ${cookie.domain} was observed on ${cookie.pageUrl} with an expiry around ${Math.round(cookie.durationDays ?? 0)} days (${cookie.classification ?? cookie.category}).`
-    );
+    for (const ref of cookie.sourceRefs ?? []) runtimeArtifacts.add(ref);
+    if (!cookie.sourceRefs?.length) runtimeArtifacts.add(`${cookie.name} on ${cookie.domain} was recorded on ${cookie.pageUrl}.`);
   }
   if (cookieRetentionEvidence.length > 0) {
     counts.cookieRetentionEvidenceCount = cookieRetentionEvidence.length;

@@ -4,17 +4,14 @@ import { EVIDENCE_WORKER_SCAN_BUDGET_MS, actionReleaseStore, newActionPreparatio
 import { readConsentEvidenceWorkerStream } from "./consent-evidence-stream.js";
 import { buildConsentClickCheckpoint, CONSENT_CLICK_CHECKPOINT_FILES, REJECT_CLICK_CHECKPOINT_MAX_BYTES,
   verifyConsentClickCheckpoint, type VerifiedConsentClickCheckpoint } from "./reject-click-checkpoint.js";
-import { acceptFirstLayerProofMatches, readAcceptFirstLayerProof, scopedConsentActionWindowMs, type AcceptFirstLayerGeometrySource,
+import { acceptFirstLayerProofMatches, readAcceptFirstLayerProof, type AcceptFirstLayerGeometrySource,
   type AcceptFirstLayerProof } from "@certscore/scan-core/accept-first-layer-gate";
 import { acceptGateProofDigest, readAcceptGateWorkerRecheck, type AcceptGateWorkerRecheck } from "@certscore/scan-core/accept-gate-shadow-receipt";
 import { readRejectFirstLayerProof, readRejectGateWorkerRecheck, rejectFirstLayerProofMatches,
   type RejectFirstLayerProof, type RejectGateWorkerRecheck } from "@certscore/scan-core/reject-gate-shadow-receipt";
-import { buildProductionConsentGateShadow, evaluateConsentGateShadow, evaluatePreparationGateRejectFirst,
+import { buildProductionConsentGateShadow, evaluateConsentGateShadow,
   type ProductionConsentGateShadowFields } from "./consent-gate-production-shadow.js";
 import { consentActionStage } from "./consent-action-stage.js";
-import { isRejectPreparationId, newRejectPreparationId, rejectPreparationCanaryEnabled, REJECT_PREPARATION_RELEASE_TIMEOUT_MS,
-  prepareRejectProofSender, takeRejectPreparationRelease, warmRejectPreparationClassifier, withPreparedRejectBrowser,
-  type RejectPreparationGate } from "./reject-preparation-canary.js";
 import type { Browser } from "playwright";
 import { prepareConsentActionPage, shareConsentActionBrowser, type PreparedConsentActionPage, type DeferredConsentProof } from "@certscore/scan-core/consent-action-browser";
 import type { PostRefusalObserverInput } from "@certscore/scan-core/post-refusal-observer";
@@ -24,17 +21,12 @@ import { assessGpcCmpStateComparison } from "@certscore/scan-core/gpc-cmp-state-
 import { isLoopbackPostRefusalTarget } from "@certscore/scan-core/post-refusal-target-authorization";
 import { runtimeEvidenceClockSchema } from "@certscore/contracts";
 import { boundRuntimeDocumentStatus, getUsableRuntimeVisitSnapshot, reviewedRuntimeViewport, RUNTIME_VIEWPORT_FILENAME, RUNTIME_VIEWPORT_ID } from "@certscore/contracts";
-import { claimRedHatCanary, type RedHatCanaryOptions } from "./redhat-opt-out-canary";
 import {claimReviewedOptOutRollout, reviewedRouteDispatch} from "./reviewed-opt-out-rollout";
-import {redHatConditionalDispatch} from './redhat-opt-out-dispatch';
-import {REDHAT_OPT_OUT_POLICY} from '@certscore/contracts';
 import { conditionalOptOutCandidate, type ConditionalOptOutDecision } from "./conditional-opt-out";
 import {CALIFORNIA_RIGHTS_REVIEW_SCORE_VERSION, CALIFORNIA_COMBINED_OPT_OUT_POLICY} from "@certscore/contracts";
 import { assertPrivacyCaptureProfile, PRESENCE_ONLY_CAPTURE_PROFILE, CONDITIONAL_OPT_OUT_CAPTURE_PROFILE, type PrivacyCaptureProfile } from "@certscore/contracts";
-import { describeCaptureFailure } from "@certscore/contracts";
-import { saleSharingOptOutDispatchSchema, saleSharingOptOutEvidenceSchema, saleSharingOptOutMatchesDispatch, SALE_SHARING_OPT_OUT_POLICY, SALE_SHARING_OPT_OUT_WORKER_BUDGET_MS, SALE_SHARING_OPT_OUT_CAPTURE_BUDGET_MS, SALE_SHARING_OPT_OUT_ARTIFACT_BUDGET_MS, type SaleSharingOptOutDispatch } from "@certscore/contracts";
-import {activeSaleSharingCanaryCampaign,assertSaleSharingCanary,consumeSaleSharingCanary,type SaleSharingCanaryCampaign,type SaleSharingCanaryLedger} from "@certscore/contracts";
-import {createSaleSharingCanaryStore} from "./sale-sharing-canary-store";
+import { classifyConsentControlLabel, describeCaptureFailure } from "@certscore/contracts";
+import { saleSharingOptOutDispatchSchema, saleSharingOptOutEvidenceSchema, saleSharingOptOutMatchesDispatch, SALE_SHARING_OPT_OUT_POLICY, SALE_SHARING_REDIRECT_POLICY, SALE_SHARING_OPT_OUT_WORKER_BUDGET_MS, SALE_SHARING_OPT_OUT_CAPTURE_BUDGET_MS, SALE_SHARING_OPT_OUT_ARTIFACT_BUDGET_MS, type SaleSharingOptOutDispatch } from "@certscore/contracts";
 import { cmpPreferenceBudgetMs, cmpPreferenceDispatchSchema, cmpPreferencesEvidenceSchema, CMP_PREFERENCE_JOIN_MS, CMP_PREFERENCE_POLICY_VERSION, type CmpPreferenceDispatch } from "@certscore/contracts";
 import { actionWorkerCheckpoints, retainedActionStage } from "./action-worker-checkpoints.js";
 import { assertOriginalRuntimeVisitForReport, buildRuntimeVisitEligibilityDiagnostic, hasRepresentativeRuntimeEvidence } from "./runtime-representative-evidence.js";
@@ -66,6 +58,7 @@ import {
   verifyRuntimeEvidenceGraph,
   type RuntimeGraphDispatch,
   classifyV2DagLambdaResultDisposition,
+  CROSS_PAGE_REJECT_PILOT_VERSION,
   CALIFORNIA_POLICY_DATE_VERSION,
   CALIFORNIA_ADDITIONAL_REVIEW_VERSION,
   derivePolicySurfaceInspectionOutcome,
@@ -100,7 +93,7 @@ import type { RunScanInput } from "@certscore/scan-core";
 import { applyGoverningPolicySelection, mergePolicySurfaceObservations } from "@certscore/scan-core/policy-surface-projection";
 import { buildScanEvidenceLaneAssessment } from "@certscore/scan-core/scan-evidence-lane-assessment";
 import { chromiumContextOptions, chromiumLaunchArgs, chromiumLaunchOptions, isAwsLambdaRuntime, lambdaChromiumSingleProcessEnabled } from "@certscore/scan-core/playwright-runtime";
-import { assertPublicNetworkUrl, publicNetworkGuardEnabled, PublicNetworkGuardError, type PublicNetworkGuardDiagnostic } from "@certscore/scan-core/public-network-guard";
+import { assertPublicNetworkUrl, isLocalKlaroFixtureHomepage, isLocalKlaroScanTarget, publicNetworkGuardEnabled, PublicNetworkGuardError, type PublicNetworkGuardDiagnostic } from "@certscore/scan-core/public-network-guard";
 import { buildGpcResponseAssessment } from "@certscore/scan-core/gpc-response-assessment";
 import { buildGpcProductionAssessment } from "@certscore/scan-core/gpc-production-observation";
 import { buildGpcActivityComparison, buildGpcMeasurementInventory } from "@certscore/scan-core/gpc-activity-comparison";
@@ -112,6 +105,7 @@ import {
   applyHomepageScreenshotSafetyGate,
   createHomepageScreenshotSafetyReviewCoordinator,
   type HomepageScreenshotSafetyReviewCoordinator,
+  type ScreenshotSafetyClassifier,
 } from "./screenshot-safety.js";
 
 export const LOCAL_V2_DAG_LAMBDA_AWS_REGIONS = ["eu-central-1", "eu-west-1", "us-west-1"] as const;
@@ -139,6 +133,7 @@ const ACCEPT_FINAL_CHECKPOINT_PROBE_DELAY_MS = 500;
 const ACCEPT_FINAL_CHECKPOINT_READ_BUDGET_MS = 250;
 const ACCEPT_LATE_CHECKPOINT_PACKET_TAIL_MS = 3_500;
 export const POST_ACCEPT_LATE_FORM_ADDITIONAL_TAIL_WAIT_MS = 12_000;
+const POST_ACCEPT_WITHDRAWAL_ADDITIONAL_TAIL_WAIT_MS = 14_000;
 export const POST_REFUSAL_REJECT_WORKER_MAX_TAIL_WAIT_MS =
   POST_REFUSAL_CANONICAL_BARRIER_MAX_TAIL_WAIT_MS;
 const DEDICATED_REJECT_OBSERVATION_WINDOW_MS = 8_000;
@@ -202,7 +197,6 @@ export type LocalV2DagLambdaDispatchPayload = {
   rejectFirstLayerProof?: RejectFirstLayerProof;
   /** Isolated browser preparation identifies a one-use, proof-bound release. */
   actionPreparation?: ActionPreparation;
-  rejectPreparationId?: string;
   /** Exact digest of the coordinator dispatch, propagated only to workers. */
   parentDispatchSha256?: string;
   saleSharingOptOut?: SaleSharingOptOutDispatch;
@@ -218,7 +212,6 @@ export type LocalV2DagLambdaDispatchPayload = {
   resultQueueUrl: string;
   scanId: string;
   scannerRuntime: typeof LOCAL_V2_DAG_SCANNER_RUNTIME;
-  strongEvidenceMode?: "webmd";
   targetEnvironment: "local" | "production";
   targetUrl: string;
   vpcMode: "none" | "vpc";
@@ -492,7 +485,6 @@ type LocalV2DagLambdaDebugOverrides = {
   privacyControlUrls?: string[];
   scenarioConcurrency?: number;
   scenarioResourceMode?: "normal" | "lean" | "cmp_safe";
-  strongEvidenceMode?: "webmd";
 };
 type LocalV2DagLambdaCoordinatorPlanSummary = {
   actionRecipe?: LocalV2DagLambdaConsentActionRecipe;
@@ -639,6 +631,7 @@ export function notifyObservedActionLanes(
 }
 
 type HandlerOptions = {
+  localScreenshotSafetyClassifier?: ScreenshotSafetyClassifier;
   inlineConsentBrowser?: InlineConsentBrowser;
   callerSignal?: AbortSignal;
   localGpcAdaptiveParticipant?: RunScanInput["localGpcAdaptiveParticipant"];
@@ -767,9 +760,6 @@ function parseDebugOverrides(value: unknown): LocalV2DagLambdaDebugOverrides | u
   const overrides: LocalV2DagLambdaDebugOverrides = {};
   if (record.scenarioResourceMode === "normal" || record.scenarioResourceMode === "lean" || record.scenarioResourceMode === "cmp_safe") {
     overrides.scenarioResourceMode = record.scenarioResourceMode;
-  }
-  if (record.strongEvidenceMode === "webmd") {
-    overrides.strongEvidenceMode = "webmd";
   }
   if (record.oneTrustHiddenActionMode === "off" || record.oneTrustHiddenActionMode === "diagnostic") {
     overrides.oneTrustHiddenActionMode = record.oneTrustHiddenActionMode;
@@ -945,7 +935,6 @@ export function parseLocalV2DagLambdaDispatchPayload(event: unknown): LocalV2Dag
     resultQueueUrl: requireString(record, "resultQueueUrl"),
     scanId,
     scannerRuntime: LOCAL_V2_DAG_SCANNER_RUNTIME,
-    ...(record.strongEvidenceMode === "webmd" || asRecord(record.debugOverrides).strongEvidenceMode === "webmd" ? { strongEvidenceMode: "webmd" as const } : {}),
     targetEnvironment: record.targetEnvironment === "production" ? "production" : "local",
     targetUrl: requireString(record, "targetUrl"),
     vpcMode: record.vpcMode === "vpc" ? "vpc" : "none",
@@ -1013,15 +1002,8 @@ export function parseLocalV2DagLambdaDispatchPayload(event: unknown): LocalV2Dag
         auth.scanId !== payload.scanId || auth.requestedUrl !== payload.targetUrl) throw new Error("action_preparation_not_allowed");
     payload.actionPreparation = attempt;
   }
-  if (record.rejectPreparationId !== undefined) {
-    if (!gatedActionDispatch || !isRejectPreparationId(record.rejectPreparationId) || payload.rejectFirstLayerProof ||
-        payload.orchestrationMode !== "worker" || payload.workerLane !== "reject_observation" ||
-        !productionConsentGateEnforced(payload,"reject") || !rejectPreparationCanaryEnabled(payload)) {
-      throw new Error("reject_preparation_canary_not_authorized");
-    }
-    payload.rejectPreparationId = record.rejectPreparationId;
-  }
-  if (gatedActionDispatch && !payload.acceptFirstLayerProof && !payload.rejectFirstLayerProof && !payload.rejectPreparationId && !payload.actionPreparation) {
+  if (record.rejectPreparationId !== undefined) throw new Error("reject_preparation_canary_not_authorized");
+  if (gatedActionDispatch && !payload.acceptFirstLayerProof && !payload.rejectFirstLayerProof && !payload.actionPreparation) {
     throw new Error("consent_gated_action_dispatch_requires_exact_proof");
   }
   return payload;
@@ -1122,8 +1104,7 @@ function productionConsentGateEnforced(payload: LocalV2DagLambdaDispatchPayload,
 
 function earlyConsentNavigationEnabled(payload: LocalV2DagLambdaDispatchPayload, action: ActionLane) {
   if (process.env.CERTSCORE_EARLY_CONSENT_NAVIGATION_ENABLED !== "1" || payload.awsRegion !== "us-west-1" ||
-      !payload.actionPreparation || !productionConsentGateEnforced(payload, action) ||
-      rejectPreparationCanaryEnabled(payload)) return false;
+      !payload.actionPreparation || !productionConsentGateEnforced(payload, action)) return false;
   const config = action === "accept" ? payload.postAcceptObservation : payload.postRefusalObservation;
   return config?.rolloutMode === "all_eligible" && config.interactionAuthorization.kind === "scan_target_resolution";
 }
@@ -1454,6 +1435,7 @@ export function buildLocalV2DagLambdaLaneRun(input: {
 export async function runLocalV2DagLambdaArtifactChain(
   payload: LocalV2DagLambdaDispatchPayload,
   options: {
+    localScreenshotSafetyClassifier?: ScreenshotSafetyClassifier;
     localGpcAdaptiveParticipant?: RunScanInput["localGpcAdaptiveParticipant"];
     localPolicyNanoAssistProvider?: RunScanInput["localPolicyNanoAssistProvider"];
     allowedConsentFlowScenarios?: ConsentFlowScenario[];
@@ -1486,8 +1468,8 @@ export async function runLocalV2DagLambdaArtifactChain(
   shards?: LocalV2DagLambdaShardResult[];
 }> {
   if (options.localPolicyNanoAssistProvider && (payload.targetEnvironment !== "local" ||
-      !isLoopbackPostRefusalTarget(payload.targetUrl))) {
-    throw new Error("A local policy-assist fixture is restricted to local loopback scans.");
+      (!isLoopbackPostRefusalTarget(payload.targetUrl) && !isLocalKlaroScanTarget(payload.targetUrl)))) {
+    throw new Error("A local policy-assist fixture requires an authorized local simulator target.");
   }
   const workspaceRoot = options.workspaceRoot ?? process.cwd();
   const artifactRoot = path.resolve(workspaceRoot, options.artifactRoot);
@@ -1497,6 +1479,11 @@ export async function runLocalV2DagLambdaArtifactChain(
   const screenshotSafetyReviewCoordinator = createHomepageScreenshotSafetyReviewCoordinator({
     artifactRoot,
     signal: options.artifactSignal ?? options.signal,
+    classifier: payload.orchestrationMode === "worker" && payload.workerLane === "consent_proof" &&
+      payload.targetEnvironment === "local" && payload.resultPurpose === "synthetic_verification" &&
+      payload.artifactOnly && !payload.productionFindingIntegration &&
+      isLoopbackPostRefusalTarget(payload.targetUrl)
+      ? options.localScreenshotSafetyClassifier : undefined,
   });
   const egressPreflightPromise = timeLambdaPhase(
     phaseTimings,
@@ -2360,7 +2347,6 @@ export function postRefusalParentDispatchSha256(
     resultQueueUrl: payload.resultQueueUrl,
     scanId: payload.scanId,
     scannerRuntime: payload.scannerRuntime,
-    ...(payload.strongEvidenceMode ? { strongEvidenceMode: payload.strongEvidenceMode } : {}),
     targetEnvironment: payload.targetEnvironment,
     targetUrl: payload.targetUrl,
     vpcMode: payload.vpcMode,
@@ -2678,6 +2664,17 @@ export async function prepareDedicatedConsentWorker(input: {
   }
 }
 
+let consentActionClassifierWarmed = false;
+function warmConsentActionClassifier() {
+  if (consentActionClassifierWarmed) return;
+  consentActionClassifierWarmed = true;
+  for (const label of ["Decline all", "Accept all"]) {
+    classifyConsentControlLabel({
+      label, usage: "action", classifierProfile: "multilingual_v1", hasConsentContext: true,
+    });
+  }
+}
+
 export async function startBlankExactActionBrowser(timeoutMs: number) {
   const { chromium } = await import("playwright");
   const options = chromiumLaunchOptions({ headless: true });
@@ -2687,7 +2684,7 @@ export async function startBlankExactActionBrowser(timeoutMs: number) {
     timeout: timeoutMs,
   });
   // This is synchronous CPU work. Start the separate Chromium process first.
-  setImmediate(warmRejectPreparationClassifier);
+  setImmediate(warmConsentActionClassifier);
   const browser = await browserReady;
   if (browser.contexts().length !== 0) {
     await browser.close().catch(() => undefined);
@@ -2703,7 +2700,6 @@ export async function runLocalV2DagLambdaPostRefusalArtifactChain(
     earlyActionPage?: Promise<PreparedConsentActionPage>;
     deferredProof?: DeferredConsentProof<RejectFirstLayerProof>;
     onRejectPacketReady?: (receipt: RejectPacketReady) => void;
-    prepared?: { browser: Browser; gate: RejectPreparationGate };
     s3Client?: S3PutClient;
     signal?: AbortSignal;
   },
@@ -2715,29 +2711,8 @@ export async function runLocalV2DagLambdaPostRefusalArtifactChain(
     throw new Error(`Post-refusal worker requires ${POST_REFUSAL_REJECT_WORKER_FEATURE_FLAG}=1.`);
   }
   const config = payload.postRefusalObservation;
-  const preparationId = payload.rejectPreparationId;
-  if (preparationId) {
-    if (!isRejectPreparationId(preparationId) || !rejectPreparationCanaryEnabled(payload) ||
-        !productionConsentGateEnforced(payload,"reject") || !payload.parentDispatchSha256 || payload.rejectFirstLayerProof) {
-      throw new Error("reject_preparation_canary_not_authorized");
-    }
-    const browserOptions = chromiumLaunchOptions({ headless: true });
-    const { chromium } = await import("playwright");
-    const binding = {scanId:payload.scanId,targetUrl:payload.targetUrl,
-      parentDispatchSha256:payload.parentDispatchSha256,preparationId};
-    return withPreparedRejectBrowser({
-      launch:() => chromium.launch({ ...browserOptions, timeout: 2_500,
-        args: [...(browserOptions.args ?? []), "--disable-background-networking"] }),
-      takeProof:signal => takeRejectPreparationRelease(binding, signal),
-      run: (browser, gate) => {
-        warmRejectPreparationClassifier();
-        return runLocalV2DagLambdaPostRefusalArtifactChain(
-          { ...payload, rejectPreparationId: undefined },
-          { ...options, prepared: { browser, gate } },
-        );
-      },
-      signal:options.signal,
-    });
+  if (config.interactionAuthorization.kind === "owned_canary") {
+    throw new Error("site_specific_consent_authorization_retired");
   }
   if (
     config.interactionAuthorization.kind === "loopback" && payload.targetEnvironment !== "local"
@@ -2746,13 +2721,9 @@ export async function runLocalV2DagLambdaPostRefusalArtifactChain(
   }
   let firstLayerProof = payload.rejectFirstLayerProof;
   const enforce = productionConsentGateEnforced(payload,"reject");
-  const prepared = options.prepared;
-  if (prepared && (!enforce || firstLayerProof || !payload.parentDispatchSha256 || !rejectPreparationCanaryEnabled(payload))) {
-    throw new Error("reject_preparation_canary_not_authorized");
-  }
   if (options.deferredProof && (!enforce || firstLayerProof || !options.earlyActionPage ||
       !earlyConsentNavigationEnabled(payload, "reject"))) throw new Error("reject_early_navigation_not_allowed");
-  if (!prepared && !options.deferredProof && (enforce || firstLayerProof) && (!enforce || !rejectFirstLayerProofMatches(firstLayerProof,payload.scanId,payload.targetUrl,payload.parentDispatchSha256,Date.now()))) {
+  if (!options.deferredProof && (enforce || firstLayerProof) && (!enforce || !rejectFirstLayerProofMatches(firstLayerProof,payload.scanId,payload.targetUrl,payload.parentDispatchSha256,Date.now()))) {
     throw new Error("reject_gate_worker_proof_missing_invalid_or_expired");
   }
   let workerDiscoveredClick: WorkerDiscoveredClick | undefined;
@@ -2831,16 +2802,6 @@ export async function runLocalV2DagLambdaPostRefusalArtifactChain(
         parentDispatchSha256: options.deferredProof.parentDispatchSha256,
         take: async (signal: AbortSignal) => {
           const proof = await options.deferredProof!.take(signal);
-          firstLayerProof = proof;
-          onExactRejectClickCompleted = clickSink(proof);
-          return proof;
-        },
-      } } : {}),
-      ...(prepared ? { browser: prepared.browser, preparedFirstLayer: {
-        parentDispatchSha256: payload.parentDispatchSha256!,
-        signal: prepared.gate.signal,
-        waitForProof: async () => {
-          const proof = await prepared.gate.waitForProof();
           firstLayerProof = proof;
           onExactRejectClickCompleted = clickSink(proof);
           return proof;
@@ -2932,6 +2893,7 @@ export async function runLocalV2DagLambdaPostAcceptArtifactChain(
     deferredProof?: DeferredConsentProof<AcceptFirstLayerProof>;
     s3Client?: S3PutClient;
     signal?: AbortSignal;
+    deadlineAtMs?: number;
   },
 ): Promise<ArtifactChainResult> {
   if (payload.workerLane !== "accept_observation" || !payload.postAcceptObservation) {
@@ -2941,6 +2903,9 @@ export async function runLocalV2DagLambdaPostAcceptArtifactChain(
     throw new Error(`Post-accept worker requires ${POST_ACCEPT_WORKER_FEATURE_FLAG}=1.`);
   }
   const config = payload.postAcceptObservation;
+  if (config.interactionAuthorization.kind === "owned_canary") {
+    throw new Error("site_specific_consent_authorization_retired");
+  }
   if (config.interactionAuthorization.kind === "loopback" && payload.targetEnvironment !== "local") {
     throw new Error("Loopback post-accept authorization requires the local target environment.");
   }
@@ -2959,7 +2924,25 @@ export async function runLocalV2DagLambdaPostAcceptArtifactChain(
   const checkpoint = actionWorkerCheckpoints(options.artifactRoot, "accept");
   await checkpoint("observation_started");
   let lateFormProgressUpload: Promise<void> | undefined;
-  const recipes = config.resolver.kind === "canonical_cmp_registry"
+  let withdrawalProgressUpload: Promise<void> | undefined;
+  const starterFixture = payload.targetEnvironment === "local" && config.interactionAuthorization.kind === "loopback" &&
+    payload.scanId === process.env.CERTSCORE_LOCAL_INDIVIDUAL_SELECTION_SCAN_ID &&
+    payload.targetUrl.startsWith("https:") && isLocalKlaroFixtureHomepage(payload.targetUrl);
+  const recipes = starterFixture ? [{
+    artifactVersion: "certscore.post_accept_action_recipe.v1",
+    recipeId: "local-klaro-starter-accept-v1",
+    cmpId: "Klaro",
+    resolverMethod: "local_fixture_recipe",
+    controlSelector: "#klaro #klaro-cookie-notice button.cm-btn-success",
+    controlExpectedNormalizedLabel: "accept all",
+    bannerSelector: "#klaro-cookie-notice",
+    confirmation: { kind: "cmp_cookie_values_equal", cookies: [{
+      name: "certscore_klaro_fixture", path: "/",
+      expectedValue: encodeURIComponent(JSON.stringify({
+        "fixture-analytics": true, "fixture-performance": true, "fixture-advertising": true,
+      })),
+    }] },
+  } satisfies import("@certscore/scan-core/post-accept-observer").PostAcceptActionRecipe] : config.resolver.kind === "canonical_cmp_registry"
     ? buildCanonicalPostAcceptActionRecipes()
     : [buildPostAcceptCmpActionRecipe({
         cmpCanonicalName: config.resolver.cmpCanonicalName,
@@ -3001,6 +2984,19 @@ export async function runLocalV2DagLambdaPostAcceptArtifactChain(
       formSnapshotReviewer: createFormSnapshotSafetyClassifier(),
       runtimeGraph: payload.runtimeGraph,
       onActionDispatchCommitted: () => { void checkpoint("action_dispatched"); },
+      observeWithdrawal: true,
+      localKlaroStarterWithdrawal: starterFixture,
+      boundControlDispatch: starterFixture,
+      withdrawalDeadlineAtMs: options.deadlineAtMs,
+      onWithdrawalReady: () => {
+        const body = JSON.stringify({ contractVersion: "certscore.post_accept_withdrawal_progress.v1",
+          scanId: payload.scanId, parentDispatchSha256: payload.parentDispatchSha256,
+          targetSha256: createHash("sha256").update(payload.targetUrl).digest("hex") });
+        withdrawalProgressUpload = (options.s3Client ?? localV2DagLambdaS3Client(payload.awsRegion)).send(new PutObjectCommand({
+          Body: body, Bucket: requireArtifactBucket(), ContentType: "application/json",
+          Key: `${artifactKeyPrefix(payload)}/WithdrawalProgress.json`,
+        }), { abortSignal: AbortSignal.timeout(1_200) }).then(() => undefined).catch(() => undefined);
+      },
       onLateFormDetected: () => {
         const body = JSON.stringify({ contractVersion: "certscore.post_accept_late_form_progress.v1",
           scanId: payload.scanId, parentDispatchSha256: payload.parentDispatchSha256,
@@ -3010,7 +3006,7 @@ export async function runLocalV2DagLambdaPostAcceptArtifactChain(
           Key: `${artifactKeyPrefix(payload)}/LateFormCaptureProgress.json`,
         }), { abortSignal: AbortSignal.timeout(1_200) }).then(() => undefined).catch(() => undefined);
       },
-      allowCanonicalAcceptDiscovery: config.resolver.kind === "canonical_cmp_registry",
+      allowCanonicalAcceptDiscovery: !starterFixture && config.resolver.kind === "canonical_cmp_registry",
       actionSearchTimeoutMs: config.actionSearchTimeoutMs,
       confirmationTimeoutMs: config.confirmationTimeoutMs,
       dispatchDelayMs: 0,
@@ -3037,7 +3033,7 @@ export async function runLocalV2DagLambdaPostAcceptArtifactChain(
       url: payload.targetUrl,
     });
   });
-  await lateFormProgressUpload;
+  await Promise.all([lateFormProgressUpload, withdrawalProgressUpload]);
   const body = Buffer.from(JSON.stringify(postAcceptEvidencePacketSchema.parse(packet)));
   await checkpoint("packet_validated");
   const sha256 = createHash("sha256").update(body).digest("hex");
@@ -3085,36 +3081,21 @@ export async function runLocalV2DagLambdaPostAcceptArtifactChain(
   };
 }
 
-export async function authorizeSaleSharingCanaryStage(payload:LocalV2DagLambdaDispatchPayload,stage:"coordinator"|"worker",
-  options:{signal?:AbortSignal;deadlineAtMs?:number;campaign?:SaleSharingCanaryCampaign|null;ledger?:SaleSharingCanaryLedger;
-    runtime?:{buildGitSha?:string;functionVersion?:string;region?:string;memoryMb?:number;functionName?:string};redHat?:RedHatCanaryOptions}={}) {
-  const config=payload.saleSharingOptOut;
-  if(!config||config.policyVersion===SALE_SHARING_OPT_OUT_POLICY)return;
-  if(process.env.CERTSCORE_REVIEWED_OPT_OUT_ROLLOUT_ENABLED==="1" && (config.policyVersion===REDHAT_OPT_OUT_POLICY || config.rolloutSource)){
-    await claimReviewedOptOutRollout({stage,scanId:payload.scanId,targetUrl:payload.targetUrl,region:payload.awsRegion,functionName:payload.functionName,dispatch:config,parentDispatchSha256:stage==="coordinator"?postRefusalParentDispatchSha256(payload):payload.parentDispatchSha256},options);
-    return;
+export async function authorizeSaleSharingCanaryStage(
+  payload: LocalV2DagLambdaDispatchPayload,
+  stage: "coordinator" | "worker",
+  options: Parameters<typeof claimReviewedOptOutRollout>[1] = {},
+) {
+  const config = payload.saleSharingOptOut;
+  if (!config || config.policyVersion === SALE_SHARING_OPT_OUT_POLICY) return;
+  if (config.policyVersion !== SALE_SHARING_REDIRECT_POLICY || !config.rolloutSource) {
+    throw new Error("sale_sharing_route_not_supported_for_new_scan");
   }
-  if(config.policyVersion===REDHAT_OPT_OUT_POLICY){
-    if(payload.privacyCaptureProfile!==CONDITIONAL_OPT_OUT_CAPTURE_PROFILE)throw Error("redhat_canary_requires_conditional_profile");
-    await claimRedHatCanary({stage,scanId:payload.scanId,targetUrl:payload.targetUrl,region:payload.awsRegion,functionName:payload.functionName,
-      dispatch:config,parentDispatchSha256:stage==="coordinator"?postRefusalParentDispatchSha256(payload):payload.parentDispatchSha256},
-      {...options.redHat,signal:options.signal,deadlineAtMs:options.deadlineAtMs});
-    return;
-  }
-  const campaign=options.campaign===undefined?activeSaleSharingCanaryCampaign():options.campaign;
-  const runtime=options.runtime??{buildGitSha:process.env.BUILD_GIT_SHA,functionVersion:process.env.AWS_LAMBDA_FUNCTION_VERSION,region:process.env.AWS_REGION,memoryMb:Number(process.env.AWS_LAMBDA_FUNCTION_MEMORY_SIZE)};
-  const validate=()=>assertSaleSharingCanary({authorization:config.canaryAuthorization,scanId:payload.scanId,targetUrl:payload.targetUrl,region:payload.awsRegion,functionName:payload.functionName,policyVersion:config.policyVersion,route:config.exactRouteAuthorization,runtime},campaign);
-  const authorization=validate();
-  if(!campaign)throw Error("sale_sharing_canary_inactive");
-  const remaining=Math.min(500,(options.deadlineAtMs??Infinity)-Date.now());
-  if(remaining<=0)throw Error("sale_sharing_canary_deadline");
-  const signal=AbortSignal.any([AbortSignal.timeout(Math.max(1,Math.floor(remaining))),...(options.signal?[options.signal]:[])]);
-  const ledger=options.ledger??createSaleSharingCanaryStore(campaign,signal);
-  let onAbort:()=>void=()=>{};
-  const aborted=new Promise<never>((_,reject)=>{onAbort=()=>reject(Error("sale_sharing_canary_deadline"));signal.addEventListener("abort",onAbort,{once:true});if(signal.aborted)onAbort();});
-  try{await Promise.race([consumeSaleSharingCanary(authorization,stage,ledger,stage==="coordinator"?postRefusalParentDispatchSha256(payload):payload.parentDispatchSha256),aborted]);}
-  finally{signal.removeEventListener("abort",onAbort);}
-  signal.throwIfAborted();validate();
+  await claimReviewedOptOutRollout({
+    stage, scanId: payload.scanId, targetUrl: payload.targetUrl, region: payload.awsRegion,
+    functionName: payload.functionName, dispatch: config,
+    parentDispatchSha256: stage === "coordinator" ? postRefusalParentDispatchSha256(payload) : payload.parentDispatchSha256,
+  }, options);
 }
 
 export async function runSaleSharingOptOutArtifactChain(payload: LocalV2DagLambdaDispatchPayload,
@@ -3201,7 +3182,6 @@ export async function runLocalV2DagLambdaShardedArtifactChain(
   phaseTimings: LocalV2DagLambdaPhaseTiming[];
 }> {
   assertPrivacyCaptureProfile(payload);
-  if(payload.saleSharingOptOut?.policyVersion===REDHAT_OPT_OUT_POLICY)throw Error("redhat_canary_requires_verified_consent");
   if(payload.saleSharingOptOut?.rolloutSource)throw Error("reviewed_rollout_requires_verified_consent");
   const coordinatorStartedAtMs = Date.now();
   await authorizeSaleSharingCanaryStage(payload,"coordinator",{...options.canary,signal:options.signal});
@@ -3262,9 +3242,8 @@ export async function runLocalV2DagLambdaShardedArtifactChain(
       if(options.signal?.aborted || optOutController.signal.aborted) return skip("cancelled");
       if(process.env.CERTSCORE_SALE_SHARING_OPT_OUT_ENABLED !== "1")return skip("worker_disabled");
       if(!consent || !result.artifactMetadata?.scanArtifactUri?.sha256)return skip("source_unverified");
-      const redHat=redHatConditionalDispatch({bundle:consent,scanId:payload.scanId,targetUrl:payload.targetUrl,sourceSha256:result.artifactMetadata.scanArtifactUri.sha256,enabled:process.env.CERTSCORE_REDHAT_OPT_OUT_RELOAD_ENABLED==='1'});
       const reviewedRoute=process.env.CERTSCORE_REVIEWED_OPT_OUT_ROLLOUT_ENABLED==="1"?reviewedRouteDispatch({bundle:consent,scanId:payload.scanId,targetUrl:payload.targetUrl,sourceSha256:result.artifactMetadata.scanArtifactUri.sha256}):null;
-      const selected=redHat??reviewedRoute;
+      const selected=reviewedRoute;
       const candidate=selected?.decision??conditionalOptOutCandidate({bundle:consent,scanId:payload.scanId,targetUrl:payload.targetUrl,sourceSha256:result.artifactMetadata.scanArtifactUri.sha256,boundControls:payload.saleSharingOptOut?.controlPolicy==="explicit_opt_out_controls.v1"});
       if(candidate.reason!=="supported_control")return finish(candidate);
       const timeLeft=()=>options.deadlineAtMs===undefined?undefined:Math.min(600000,Math.max(0,options.deadlineAtMs-Date.now()));
@@ -3324,21 +3303,12 @@ export async function runLocalV2DagLambdaShardedArtifactChain(
     accept: californiaWorkerConsentDiscoveryEnabled(payload, "accept"),
     reject: californiaWorkerConsentDiscoveryEnabled(payload, "reject"),
   };
-  const usePreparedReject = enforced.reject && rejectPreparationCanaryEnabled(payload);
   function actionDispatchDelayMs(action: ActionLane, configuredMs: number | undefined, defaultMs: number) {
     // Worker-owned discovery starts alongside passive capture. Gated actions
     // already wait for sealed passive proof, so neither needs the legacy stagger.
     const delayMs = configuredMs ?? defaultMs;
-    return (discoveryActions[action] || enforced[action] && !usePreparedReject) && delayMs === defaultMs ? 0 : delayMs;
+    return (discoveryActions[action] || enforced[action]) && delayMs === defaultMs ? 0 : delayMs;
   }
-  let finishRejectRelease: (() => void) | undefined;
-  const rejectReleaseSettled = usePreparedReject ? new Promise<void>(resolve => {
-    finishRejectRelease = resolve;
-  }) : undefined;
-  const sendRejectProof = usePreparedReject ? prepareRejectProofSender() : undefined;
-  if (usePreparedReject) setImmediate(() => {
-    if (!options.signal?.aborted) warmRejectPreparationClassifier();
-  });
   let resolveRejectProof!: (value?: ReturnType<typeof evaluateConsentGateShadow>["reject"]) => void;
   const rejectProofReady = new Promise<ReturnType<typeof evaluateConsentGateShadow>["reject"]>(resolve => {
     let released = false;
@@ -3356,11 +3326,8 @@ export async function runLocalV2DagLambdaShardedArtifactChain(
   const consentGateDispatchDeadlineMs = {accept:options.deadlineAtMs ?? Infinity,reject:options.deadlineAtMs ?? Infinity};
   const consentParentSha256 = postRefusalParentDispatchSha256(payload);
   const dispatchedProofs: { accept?: AcceptFirstLayerProof; reject?: RejectFirstLayerProof } = {};
-  const preparedActionWindows: Partial<Record<ActionLane, number>> = {};
-  function preparedReleaseDeadline(action: ActionLane, ordinaryMs: number) {
-    const extraMs = Math.max(0, (preparedActionWindows[action] ?? ordinaryMs) - ordinaryMs);
-    return Math.min(options.deadlineAtMs ?? Infinity, consentGateDispatchDeadlineMs[action] + extraMs);
-  }
+  const preparedReleaseDeadline = (action: ActionLane) =>
+    Math.min(options.deadlineAtMs ?? Infinity, consentGateDispatchDeadlineMs[action]);
   const qualifiedForAction = () => {
     if (!shadowPassive) return;
     const accept = shadowPassive.accept, reject = shadowPassive.reject;
@@ -3431,72 +3398,46 @@ export async function runLocalV2DagLambdaShardedArtifactChain(
       postRefusalWorkerSignal,
     )
       .then(async () => {
-        const preparationId = usePreparedReject ? newRejectPreparationId() : undefined;
-        const prepared = preparationId ? invokeLocalV2DagLambdaWorker({
-          lambdaClient:options.lambdaClient, parentPayload:payload,parentScanId:payload.scanId,
-          signal:postRefusalWorkerSignal,rejectPreparationId:preparationId,workerLane:"reject_observation",
-        }) : undefined;
-        let preparationError: unknown;
-        void prepared?.catch(error => { preparationError = error; });
         const decision = enforced.reject ? await rejectProofReady : undefined;
         const proof = decision?.outcome === "qualified" ? {...decision,scanId:payload.scanId} : undefined;
 
-        try {
-          postRefusalWorkerSignal.throwIfAborted();
-          const nowMs = Date.now();
-          const scopedWindow = proof && scopedConsentActionWindowMs("reject", proof.exactSelector, proof.binding);
-          if (scopedWindow && !prepared && nowMs < Math.min(proof.expiresAtMs, consentGateDispatchDeadlineMs.reject) &&
-              rejectFirstLayerProofMatches(proof, payload.scanId, payload.targetUrl, consentParentSha256, nowMs)) {
-            preparations.observe("reject");
-          }
-          const preparedLane = preparations.decide("reject");
-          if (enforced.reject && (nowMs >= consentGateDispatchDeadlineMs.reject || !(rejectFirstLayerProofMatches(proof,payload.scanId,payload.targetUrl,consentParentSha256,nowMs)))) {
-            await preparedLane?.decline().catch(() => undefined);
-            gateDeclines.reject = decision?.outcome === "blocked" ? decision.reason :
-              decision?.outcome === "qualified" ? "proof_expired" : "source_unavailable";
-            postRefusalState.error = gateDeclines.reject;
-            postRefusalState.outcomeObservedAtMs = nowMs;
-            postRefusalState.settled = true;
-            return undefined;
-          }
-          if (preparationError) throw preparationError;
-          if (preparedLane && proof) {
-            preparedActionWindows.reject = scopedWindow;
-            const released = await preparedLane.release(proof, () => preparedReleaseDeadline("reject", POST_REFUSAL_REJECT_WORKER_MAX_TAIL_WAIT_MS), renewed => {
-              dispatchedProofs.reject = renewed;
-              postRefusalState.dispatchStartedAtMs = renewed.issuedAtMs;
-            });
-            if (released) {
-              dedicatedRejectReleased = true;
-              return preparedLane.result;
-            }
-            delete preparedActionWindows.reject;
-            if (Date.now() >= Math.min(proof.expiresAtMs, consentGateDispatchDeadlineMs.reject)) throw new Error("action_release_expired");
-          }
-          if (proof && !preparationId && payload.postRefusalObservation?.observationWindowMs === DEDICATED_REJECT_OBSERVATION_WINDOW_MS) {
-            rejectContinuation = proof.binding.labelSource === "aria_label" ? "aria_label" :
-              proof.exactSelector === "#onetrust-reject-all-handler" ? "onetrust_native" : undefined;
-          }
-          postRefusalState.dispatchStartedAtMs = Date.now();
-          if (preparationId && proof && prepared && sendRejectProof) {
-            await sendRejectProof({
-              scanId: payload.scanId, targetUrl: payload.targetUrl,
-              parentDispatchSha256: consentParentSha256, preparationId,
-            }, proof, postRefusalWorkerSignal);
-            return prepared;
-          }
-          return invokeLocalV2DagLambdaWorker({
-            lambdaClient: options.lambdaClient,
-            parentPayload: payload,
-            parentScanId: payload.scanId,
-            signal: postRefusalWorkerSignal,
-            ...(proof ? {rejectFirstLayerProof:proof} : {}),
-            ...(proof && useCloudConsentHandoff ? { onRejectPacketReady: receiveRejectPacket } : {}),
-            workerLane: "reject_observation",
-          });
-        } finally {
-          finishRejectRelease?.();
+        postRefusalWorkerSignal.throwIfAborted();
+        const nowMs = Date.now();
+        const preparedLane = preparations.decide("reject");
+        if (enforced.reject && (nowMs >= consentGateDispatchDeadlineMs.reject || !(rejectFirstLayerProofMatches(proof,payload.scanId,payload.targetUrl,consentParentSha256,nowMs)))) {
+          await preparedLane?.decline().catch(() => undefined);
+          gateDeclines.reject = decision?.outcome === "blocked" ? decision.reason :
+            decision?.outcome === "qualified" ? "proof_expired" : "source_unavailable";
+          postRefusalState.error = gateDeclines.reject;
+          postRefusalState.outcomeObservedAtMs = nowMs;
+          postRefusalState.settled = true;
+          return undefined;
         }
+        if (preparedLane && proof) {
+          const released = await preparedLane.release(proof, () => preparedReleaseDeadline("reject"), renewed => {
+            dispatchedProofs.reject = renewed;
+            postRefusalState.dispatchStartedAtMs = renewed.issuedAtMs;
+          });
+          if (released) {
+            dedicatedRejectReleased = true;
+            return preparedLane.result;
+          }
+          if (Date.now() >= Math.min(proof.expiresAtMs, consentGateDispatchDeadlineMs.reject)) throw new Error("action_release_expired");
+        }
+        if (proof && payload.postRefusalObservation?.observationWindowMs === DEDICATED_REJECT_OBSERVATION_WINDOW_MS) {
+          rejectContinuation = proof.binding.labelSource === "aria_label" ? "aria_label" :
+            proof.exactSelector === "#onetrust-reject-all-handler" ? "onetrust_native" : undefined;
+        }
+        postRefusalState.dispatchStartedAtMs = Date.now();
+        return invokeLocalV2DagLambdaWorker({
+          lambdaClient: options.lambdaClient,
+          parentPayload: payload,
+          parentScanId: payload.scanId,
+          signal: postRefusalWorkerSignal,
+          ...(proof ? {rejectFirstLayerProof:proof} : {}),
+          ...(proof && useCloudConsentHandoff ? { onRejectPacketReady: receiveRejectPacket } : {}),
+          workerLane: "reject_observation",
+        });
       })
       .then((result) => {
         if (!result) return;
@@ -3511,7 +3452,6 @@ export async function runLocalV2DagLambdaShardedArtifactChain(
         postRefusalState.settled = true;
       })
       .catch((error) => {
-        finishRejectRelease?.();
         if (postRefusalState.timedOut || postRefusalState.cancelledNoReject) return;
         postRefusalState.error = error instanceof Error ? error.message : String(error);
         postRefusalState.outcomeObservedAtMs = Date.now();
@@ -3560,12 +3500,6 @@ export async function runLocalV2DagLambdaShardedArtifactChain(
 
         postAcceptWorkerSignal.throwIfAborted();
         const nowMs = Date.now();
-        const scopedWindow = proof && scopedConsentActionWindowMs("accept", proof.exactSelector, proof);
-        if (scopedWindow && proof.parentDispatchSha256 === consentParentSha256 &&
-            nowMs < Math.min(proof.expiresAtMs, consentGateDispatchDeadlineMs.accept) &&
-            acceptFirstLayerProofMatches(proof, payload.scanId, payload.targetUrl, nowMs)) {
-          preparations.observe("accept");
-        }
         const preparedLane = preparations.decide("accept");
         if (enforced.accept && (nowMs >= consentGateDispatchDeadlineMs.accept || !(proof?.exactSelector && proof.parentDispatchSha256 === consentParentSha256 &&
             acceptFirstLayerProofMatches(proof,payload.scanId,payload.targetUrl,nowMs)))) {
@@ -3578,13 +3512,11 @@ export async function runLocalV2DagLambdaShardedArtifactChain(
           return undefined;
         }
         if (preparedLane && proof) {
-          preparedActionWindows.accept = scopedWindow;
-          const released = await preparedLane.release(proof, () => preparedReleaseDeadline("accept", POST_ACCEPT_WORKER_MAX_TAIL_WAIT_MS), renewed => {
+          const released = await preparedLane.release(proof, () => preparedReleaseDeadline("accept"), renewed => {
             dispatchedProofs.accept = renewed;
             postAcceptState.dispatchStartedAtMs = renewed.issuedAtMs;
           });
           if (released) return preparedLane.result;
-          delete preparedActionWindows.accept;
           if (Date.now() >= Math.min(proof.expiresAtMs, consentGateDispatchDeadlineMs.accept)) throw new Error("action_release_expired");
         }
         postAcceptState.dispatchStartedAtMs = Date.now();
@@ -3637,7 +3569,7 @@ export async function runLocalV2DagLambdaShardedArtifactChain(
     }, true).then(evidence => {
       if (!options.signal?.aborted) {
         const decisions = evaluateConsentGateShadow({
-          ...evidence, channels: { accept: enforced.accept && !usePreparedReject, reject: enforced.reject },
+          ...evidence, channels: { accept: enforced.accept, reject: enforced.reject },
           scanId: expected.scanId, targetUrl: expected.targetUrl, parentDispatchSha256: expected.parentDispatchSha256!,
           nowMs: Date.now(), deadlineAtMs: options.deadlineAtMs ?? Infinity,
         });
@@ -3660,8 +3592,8 @@ export async function runLocalV2DagLambdaShardedArtifactChain(
     void verified.catch(() => undefined);
     streamedConsent = { receipt, verified };
   };
-  if (useCloudConsentHandoff && !usePreparedReject) setImmediate(() => {
-    if (!options.signal?.aborted) warmRejectPreparationClassifier();
+  if (useCloudConsentHandoff) setImmediate(() => {
+    if (!options.signal?.aborted) warmConsentActionClassifier();
   });
   let shadowConsentResult: LocalV2DagLambdaShardResult | undefined;
   let earlyConsentMirror: ReturnType<typeof mirrorWorkerArtifactsIntoFinalArtifactRoot> | undefined;
@@ -3718,14 +3650,6 @@ export async function runLocalV2DagLambdaShardedArtifactChain(
       shadowPassive = earlyReject?.outcome === "qualified" &&
           geometry?.sha256 === earlyReject.binding.geometrySha256 && sourceSha256 === earlyReject.binding.sourceSha256
         ? { ...evaluateConsentGateShadow({...input,channels:{...input.channels,reject:false}}), reject:earlyReject }
-        : usePreparedReject
-        ? await evaluatePreparationGateRejectFirst(input, partial => {
-            shadowPassive = partial;
-            resolveRejectProof(partial.reject);
-            return rejectReleaseSettled && withHandlerSafetyTimeout(
-              rejectReleaseSettled, REJECT_PREPARATION_RELEASE_TIMEOUT_MS,
-            ).catch(() => undefined);
-          }, options.signal)
         : evaluateConsentGateShadow(input);
       if (reusableAccept) shadowPassive.accept = reusableAccept;
     }).catch(() => { /* Existing coordinator joins handle artifact failures. */ })
@@ -3917,6 +3841,36 @@ export async function runLocalV2DagLambdaShardedArtifactChain(
     });
     throw error;
   }
+  const homepageIndividualSelection = payload.resourceInventoryCrawl &&
+    payload.targetEnvironment === "local" && process.env.CERTSCORE_FULL_SITE_LOCAL_EXECUTION === "1" &&
+    payload.scanId === process.env.CERTSCORE_LOCAL_INDIVIDUAL_SELECTION_SCAN_ID &&
+    runtimeEvidenceBundle.resourceInventoryContext?.finalUrl === payload.targetUrl &&
+    getUsableRuntimeVisitSnapshot(runtimeEvidenceBundle, runtimeEvidenceBundle.domSnapshots)?.url === payload.targetUrl
+    ? import("./full-site-privacy.js").then(({ runHomepageIndividualSelection }) => runHomepageIndividualSelection(
+      payload.scanId, payload.targetUrl, options.signal ?? new AbortController().signal,
+    )).catch((error: unknown) => {
+      console.warn("[full-site] Individual selection unavailable", { reason: error instanceof Error ? error.name : "unknown" });
+      return undefined;
+    })
+    : undefined;
+  const localFullSite = payload.targetEnvironment === "local" && process.env.CERTSCORE_FULL_SITE_LOCAL_EXECUTION === "1" &&
+    !process.env.AWS_LAMBDA_RUNTIME_API;
+  const inventory = runtimeEvidenceBundle.resourceInventoryContext;
+  const homepageCrossPageReject = payload.resourceInventoryCrawl && (process.env.CERTSCORE_FULL_SITE_CROSS_PAGE_REJECT_SCAN_ID === payload.scanId ||
+    (localFullSite && inventory?.consentChoiceLink && inventory.links.includes(inventory.consentChoiceLink)))
+    ? import("./full-site-privacy.js").then(({ runHomepageCrossPageRejectLane }) => runHomepageCrossPageRejectLane({
+      parentScanId: payload.scanId, url: payload.targetUrl, region: payload.awsRegion, profile: payload.profile,
+      inventory, finalUrl: inventory?.finalUrl ?? null,
+      configurationHash: runtimeEvidenceBundle.resourceInventoryContext?.configurationHash,
+      baselineVerified: !((bundle.scanNoGoAssessment ?? bundle.scan_no_go_assessment)?.decision === "no_go") &&
+        getUsableRuntimeVisitSnapshot(runtimeEvidenceBundle, runtimeEvidenceBundle.domSnapshots)?.url === runtimeEvidenceBundle.resourceInventoryContext?.finalUrl,
+      bucket: requireArtifactBucket(), deadline: Math.min(Date.now() + 36_000, (options.deadlineAtMs ?? Infinity) - 1_000),
+    }, options.signal ?? new AbortController().signal,
+    localFullSite ? "local" : "aws")).catch((error: unknown) => {
+      console.warn("[full-site] homepage cross-page Reject unavailable", { reason: error instanceof Error ? error.name : "unknown" });
+      return undefined;
+    })
+    : undefined;
   if (payload.gpcObservation?.enabled === true) {
     const baselineResult = workerResults.find((result) => result.workerLane === "runtime_evidence");
     const gpcResult = workerResults.find((result) => result.workerLane === "gpc_observation");
@@ -4015,9 +3969,10 @@ export async function runLocalV2DagLambdaShardedArtifactChain(
     ? options.deadlineAtMs ?? Infinity
     : Infinity;
   const acceptOuterTailWaitMs = Math.max(0, acceptOuterDeadlineAtMs - passiveLaneBarrierCompletedAtMs);
-  const normalAcceptTailWaitMs = Math.min(preparedActionWindows.accept ?? POST_ACCEPT_WORKER_MAX_TAIL_WAIT_MS, acceptOuterTailWaitMs);
+  const normalAcceptTailWaitMs = Math.min(POST_ACCEPT_WORKER_MAX_TAIL_WAIT_MS, acceptOuterTailWaitMs);
   let postAcceptMaxTailWaitMs = normalAcceptTailWaitMs;
   let acceptLateFormProgress: Promise<boolean> | undefined;
+  let acceptWithdrawalProgress: Promise<boolean> | undefined;
   const awaitPostAcceptWithinTail = async (workerPromise: Promise<void>, workerAlreadySettled = false): Promise<boolean> => {
     if (postAcceptAbortController.signal.aborted || options.signal?.aborted) {
       void workerPromise.catch(() => undefined);
@@ -4038,6 +3993,8 @@ export async function runLocalV2DagLambdaShardedArtifactChain(
       }
       // The legacy marker can be checked while the click-qualified packet joins.
       acceptLateFormProgress = verifiedPostAcceptLateFormProgress(payload, options.s3GetClient, options.signal);
+      acceptWithdrawalProgress = verifiedPostAcceptProgress(payload, "WithdrawalProgress.json",
+        "certscore.post_accept_withdrawal_progress.v1", options.s3GetClient, options.signal);
       const clickCutoff = passiveLaneBarrierCompletedAtMs + normalAcceptTailWaitMs;
       const activeProof = qualifiedForAction()?.accept;
       if (canReadClickCheckpoint("accept") && activeProof?.outcome === "qualified" &&
@@ -4074,14 +4031,19 @@ export async function runLocalV2DagLambdaShardedArtifactChain(
         postAcceptMaxTailWaitMs = Math.min(normalAcceptTailWaitMs + additionalWaitMs, acceptOuterTailWaitMs);
       }
     }
-    if (acceptLateFormProgress) {
+    if (acceptLateFormProgress && acceptWithdrawalProgress) {
       if (postAcceptMaxTailWaitMs > normalAcceptTailWaitMs && await waitForAccept(new AbortController())) return true;
-      const lateForm = await acceptLateFormProgress;
+      const [lateForm, initialWithdrawal] = await Promise.all([acceptLateFormProgress, acceptWithdrawalProgress]);
       acceptLateFormProgress = undefined;
+      acceptWithdrawalProgress = undefined;
+      const withdrawal = initialWithdrawal || (postAcceptMaxTailWaitMs > normalAcceptTailWaitMs &&
+        await verifiedPostAcceptProgress(payload, "WithdrawalProgress.json",
+          "certscore.post_accept_withdrawal_progress.v1", options.s3GetClient, options.signal));
       const lateFormTailWaitMs = Math.min(
-        normalAcceptTailWaitMs + POST_ACCEPT_LATE_FORM_ADDITIONAL_TAIL_WAIT_MS, acceptOuterTailWaitMs,
+        normalAcceptTailWaitMs + (withdrawal ? POST_ACCEPT_WITHDRAWAL_ADDITIONAL_TAIL_WAIT_MS
+          : POST_ACCEPT_LATE_FORM_ADDITIONAL_TAIL_WAIT_MS), acceptOuterTailWaitMs,
       );
-      if (!lateForm || options.signal?.aborted || lateFormTailWaitMs <= postAcceptMaxTailWaitMs) {
+      if ((!lateForm && !withdrawal) || options.signal?.aborted || lateFormTailWaitMs <= postAcceptMaxTailWaitMs) {
         postAcceptAbortController.abort(new Error("Accept Path exceeded its post-primary join budget."));
         return false;
       }
@@ -4089,7 +4051,7 @@ export async function runLocalV2DagLambdaShardedArtifactChain(
     }
     return waitForAccept(postAcceptAbortController);
   };
-  const initialRejectTailMs = preparedActionWindows.reject ?? POST_REFUSAL_REJECT_WORKER_MAX_TAIL_WAIT_MS;
+  const initialRejectTailMs = POST_REFUSAL_REJECT_WORKER_MAX_TAIL_WAIT_MS;
   let postRefusalMaxTailWaitMs = initialRejectTailMs;
   const readDedicatedRejectCheckpoint = enforced.reject && consentClickCheckpointEnabled(payload, "reject") &&
     payload.postRefusalObservation?.observationWindowMs === DEDICATED_REJECT_OBSERVATION_WINDOW_MS
@@ -4506,6 +4468,10 @@ export async function runLocalV2DagLambdaShardedArtifactChain(
   };
   const workerDiscoveredClicks = discoveredAccept || discoveredReject ?
     {parentDispatchSha256:consentParentSha256, accept:discoveredAccept, reject:discoveredReject} : undefined;
+  const fullSiteCrossPageReject = await homepageCrossPageReject;
+  if (fullSiteCrossPageReject) bundle = { ...bundle, fullSiteCrossPageReject };
+  const individualSelection = await homepageIndividualSelection;
+  if (individualSelection) bundle = { ...bundle, individualSelection };
   const artifacts = await writeAndUploadLocalV2DagLambdaArtifacts({
     workerDiscoveredClicks,
     ...(consentActionStages ? { consentGateShadow: {
@@ -4876,7 +4842,6 @@ export async function invokeLocalV2DagLambdaWorker(input: {
   acceptFirstLayerProof?: AcceptFirstLayerProof;
   rejectFirstLayerProof?: RejectFirstLayerProof;
   actionPreparation?: ActionPreparation;
-  rejectPreparationId?: string;
   coordinatorPlanSummary?: LocalV2DagLambdaCoordinatorPlanSummary;
   inlineConsentBrowser?: InlineConsentBrowser;
   lambdaClient?: LambdaInvokeClient;
@@ -4890,16 +4855,14 @@ export async function invokeLocalV2DagLambdaWorker(input: {
   assertPrivacyCaptureProfile(input.parentPayload, input.workerLane);
   const workerLane = input.workerLane;
   const enforceWorker = input.acceptFirstLayerProof !== undefined || input.rejectFirstLayerProof !== undefined ||
-    input.rejectPreparationId !== undefined || input.actionPreparation !== undefined;
+    input.actionPreparation !== undefined;
   const discoveryWorker = (workerLane === "accept_observation" && californiaWorkerConsentDiscoveryEnabled(input.parentPayload, "accept")) ||
     (workerLane === "reject_observation" && californiaWorkerConsentDiscoveryEnabled(input.parentPayload, "reject"));
-  const lambdaClient = input.rejectPreparationId
-    ? new LambdaClient({ region:input.parentPayload.awsRegion, maxAttempts:1 })
-    : input.lambdaClient ?? new LambdaClient({ region: input.parentPayload.awsRegion,
+  const lambdaClient = input.lambdaClient ?? new LambdaClient({ region: input.parentPayload.awsRegion,
     ...(enforceWorker || discoveryWorker || input.parentPayload.saleSharingOptOut?.canaryAuthorization ||
       input.parentPayload.privacyCaptureProfile===CONDITIONAL_OPT_OUT_CAPTURE_PROFILE ? {maxAttempts:1} : {}) });
   const { gpcObservation: parentGpcObservation, acceptFirstLayerProof: _acceptProof, rejectFirstLayerProof: _rejectProof,
-    actionPreparation: _preparation, rejectPreparationId: _rejectPreparationId,
+    actionPreparation: _preparation,
     ...parentPayloadWithoutGpcObservation } = input.parentPayload;
   const workerPayload: LocalV2DagLambdaDispatchPayload = {
     ...parentPayloadWithoutGpcObservation,
@@ -4915,7 +4878,6 @@ export async function invokeLocalV2DagLambdaWorker(input: {
       ? {
           parentDispatchSha256: postRefusalParentDispatchSha256(input.parentPayload),
           ...(input.rejectFirstLayerProof ? {rejectFirstLayerProof:input.rejectFirstLayerProof} : {}),
-          ...(input.rejectPreparationId ? {rejectPreparationId:input.rejectPreparationId} : {}),
           postRefusalObservation: {
             ...input.parentPayload.postRefusalObservation,
             dispatchDelayMs: 0,
@@ -4948,7 +4910,7 @@ export async function invokeLocalV2DagLambdaWorker(input: {
   let responsePayload: Uint8Array | undefined;
   const onConsentReady = isCloudConsentHandoffPayload(workerPayload) ? input.onConsentEvidenceReady : undefined;
   const onRejectReady = workerLane === "reject_observation" && workerPayload.targetEnvironment === "production" &&
-    !input.lambdaClient && (input.rejectFirstLayerProof || input.actionPreparation) && !input.rejectPreparationId ? input.onRejectPacketReady : undefined;
+    !input.lambdaClient && (input.rejectFirstLayerProof || input.actionPreparation) ? input.onRejectPacketReady : undefined;
   // Conditional action lanes always invoke Lambda. Only passive capture can
   // borrow the coordinator's Chromium process for its first-layer signal.
   if (input.inlineConsentBrowser && workerLane === "consent_proof") {
@@ -5873,15 +5835,21 @@ export async function verifiedPostAcceptLateFormProgress(
   s3GetClient?: S3GetClient,
   signal?: AbortSignal,
 ): Promise<boolean> {
+  return verifiedPostAcceptProgress(payload, "LateFormCaptureProgress.json",
+    "certscore.post_accept_late_form_progress.v1", s3GetClient, signal);
+}
+
+async function verifiedPostAcceptProgress(payload: LocalV2DagLambdaDispatchPayload,
+  file: string, contractVersion: string, s3GetClient?: S3GetClient, signal?: AbortSignal): Promise<boolean> {
   try {
     const response = await (s3GetClient ?? localV2DagLambdaS3Client(payload.awsRegion)).send(new GetObjectCommand({
       Bucket: requireArtifactBucket(),
-      Key: `${artifactKeyPrefix(payload)}/lanes/accept_observation/LateFormCaptureProgress.json`,
+      Key: `${artifactKeyPrefix(payload)}/lanes/accept_observation/${file}`,
     }), { abortSignal: signal ? AbortSignal.any([signal, AbortSignal.timeout(500)]) : AbortSignal.timeout(500) });
     const body = await streamToBuffer(response.Body);
     if (body.byteLength > 512) return false;
     const progress = JSON.parse(body.toString("utf8")) as Record<string, unknown>;
-    return progress.contractVersion === "certscore.post_accept_late_form_progress.v1" &&
+    return progress.contractVersion === contractVersion &&
       progress.scanId === payload.scanId &&
       progress.parentDispatchSha256 === postRefusalParentDispatchSha256(payload) &&
       progress.targetSha256 === createHash("sha256").update(payload.targetUrl).digest("hex");
@@ -6770,7 +6738,6 @@ export function buildLocalV2DagLambdaScanTuning(env: NodeJS.ProcessEnv = process
       min: 350
     }),
     consentFlowScreenshotMode: consentFlowScreenshotModeEnv(env.CERTSCORE_V2_DAG_LAMBDA_CONSENT_FLOW_SCREENSHOT_MODE),
-    evidenceDiagnosticMode: env.CERTSCORE_V2_DAG_LAMBDA_EVIDENCE_DIAGNOSTIC_MODE === "webmd" ? "webmd" as const : "off" as const,
     preConsentScreenshotMode: preConsentScreenshotModeEnv(env.CERTSCORE_V2_DAG_LAMBDA_PRECONSENT_SCREENSHOT_MODE),
     preConsentScreenshotTimeoutMs: boundedIntegerEnv(env.CERTSCORE_V2_DAG_LAMBDA_PRECONSENT_SCREENSHOT_TIMEOUT_MS, {
       defaultValue: LOCAL_V2_DAG_LAMBDA_DEFAULT_PRECONSENT_SCREENSHOT_TIMEOUT_MS,
@@ -6816,9 +6783,6 @@ function effectiveActionFinalSettleMs(
   if (payload.debugOverrides?.actionFinalSettleMs !== undefined) {
     return payload.debugOverrides.actionFinalSettleMs;
   }
-  if (isStrongWebMdEvidenceMode(payload, scanTuning)) {
-    return Math.max(scanTuning.actionFinalSettleMs, 2_000);
-  }
   return scanTuning.actionFinalSettleMs;
 }
 
@@ -6833,7 +6797,7 @@ function effectiveConsentFlowDeadlineMs(
   if (payload.debugOverrides?.consentFlowDeadlineMs !== undefined) {
     return payload.debugOverrides.consentFlowDeadlineMs;
   }
-  return isStrongWebMdEvidenceMode(payload, scanTuning) ? 45_000 : 30_000;
+  return 30_000;
 }
 
 function effectivePreActionObservationMs(payload: LocalV2DagLambdaDispatchPayload) {
@@ -6853,7 +6817,7 @@ function effectiveScenarioConcurrency(
   if (payload.debugOverrides?.scenarioConcurrency !== undefined) {
     return payload.debugOverrides.scenarioConcurrency;
   }
-  return isStrongWebMdEvidenceMode(payload, scanTuning) ? 1 : scanTuning.scenarioConcurrency;
+  return scanTuning.scenarioConcurrency;
 }
 
 function effectiveScenarioResourceMode(
@@ -6861,23 +6825,6 @@ function effectiveScenarioResourceMode(
   scanTuning: ReturnType<typeof buildLocalV2DagLambdaScanTuning>
 ) {
   return payload.debugOverrides?.scenarioResourceMode ?? scanTuning.scenarioResourceMode;
-}
-
-function isStrongWebMdEvidenceMode(
-  payload: LocalV2DagLambdaDispatchPayload,
-  scanTuning: ReturnType<typeof buildLocalV2DagLambdaScanTuning>
-) {
-  return isWebMdTarget(payload.targetUrl) &&
-    (payload.strongEvidenceMode === "webmd" || scanTuning.evidenceDiagnosticMode === "webmd");
-}
-
-function isWebMdTarget(url: string) {
-  try {
-    const hostname = new URL(url).hostname.replace(/^www\./i, "").toLowerCase();
-    return hostname === "webmd.com" || hostname.endsWith(".webmd.com");
-  } catch {
-    return false;
-  }
 }
 
 function boundedIntegerEnv(
@@ -7297,7 +7244,6 @@ async function writeManifest(input: {
     scanId: input.payload.scanId,
     ...(input.payload.privacyCaptureProfile ? {privacyCaptureProfile:input.payload.privacyCaptureProfile} : {}),
     ...(input.payload.coordinatorPlanSummary ? { coordinatorPlanSummary: input.payload.coordinatorPlanSummary } : {}),
-    ...(input.payload.strongEvidenceMode ? { strongEvidenceMode: input.payload.strongEvidenceMode } : {}),
     targetEnvironment: input.payload.targetEnvironment,
     targetUrl: input.payload.targetUrl
   }, null, 2)}\n`, "utf8");
@@ -7892,6 +7838,13 @@ export async function handler(event: unknown, options: HandlerOptions = {}) {
   let policyEvidenceHandoff: Promise<LocalV2DagLambdaPolicyEvidenceMessage | undefined> | undefined;
   let runtimePreviewHandoff: Promise<LocalV2DagLambdaRuntimePreviewMessage | undefined> | undefined;
   const dispatchEvent = unwrapLocalV2DagLambdaDispatchEvent(event);
+  if (asRecord(dispatchEvent.payload).contractVersion === CROSS_PAGE_REJECT_PILOT_VERSION) {
+    if (dispatchEvent.transport !== "direct" || isAwsLambdaRuntime() || process.env.NODE_ENV === "production") {
+      throw new Error("cross_page_reject_pilot_requires_local_direct_dispatch");
+    }
+    const { runCrossPageRejectPilot } = await import("@certscore/scan-core/cross-page-reject-journey");
+    return runCrossPageRejectPilot(dispatchEvent.payload, options.callerSignal);
+  }
   if (asRecord(dispatchEvent.payload).contractVersion === "certscore.full-site-privacy-lane.v1") {
     const {handleSitePrivacyLane} = await import("./full-site-privacy.js");
     return handleSitePrivacyLane(dispatchEvent.payload);
@@ -8027,8 +7980,7 @@ export async function handler(event: unknown, options: HandlerOptions = {}) {
     }
     if (!options.runArtifactChain && !options.lambdaClient &&
         payload.orchestrationMode === "sharded" && payload.targetEnvironment === "production" &&
-        isAwsLambdaRuntime() && (isPostRefusalRejectWorkerEnabled(payload) || isPostAcceptWorkerEnabled(payload)) &&
-        !rejectPreparationCanaryEnabled(payload)) {
+        isAwsLambdaRuntime() && (isPostRefusalRejectWorkerEnabled(payload) || isPostAcceptWorkerEnabled(payload))) {
       // Keep the passive observation callback in the coordinator. Action workers
       // receive only a serializable dispatch and launch their own Chromium.
       const browser = startBlankExactActionBrowser(LOCAL_V2_DAG_LAMBDA_CONSENT_PROOF_SCANNER_WORK_TIMEOUT_MS);
@@ -8074,6 +8026,7 @@ export async function handler(event: unknown, options: HandlerOptions = {}) {
         : dispatchPayload.orchestrationMode === "worker" && dispatchPayload.workerLane === "accept_observation"
         ? runLocalV2DagLambdaPostAcceptArtifactChain(dispatchPayload, {
             artifactRoot: runOptions.artifactRoot,
+            deadlineAtMs: runOptions.deadlineAtMs,
             earlyActionPage,
             ...(takeEarlyProof ? { deferredProof: {
               parentDispatchSha256: dispatchPayload.parentDispatchSha256!,
@@ -8099,6 +8052,7 @@ export async function handler(event: unknown, options: HandlerOptions = {}) {
             workspaceRoot,
           })
         : runLocalV2DagLambdaArtifactChain(dispatchPayload, {
+            localScreenshotSafetyClassifier: options.localScreenshotSafetyClassifier,
             localGpcAdaptiveParticipant: localGpcAdaptiveEnabled(dispatchPayload) ? options.localGpcAdaptiveParticipant : undefined,
             ...runOptions,
             borrowedConsentBrowser: dispatchPayload.workerLane === "consent_proof" ? options.inlineConsentBrowser : undefined,

@@ -20,7 +20,7 @@
     "dev": "turbo run dev --parallel",
     "dev:control-plane": "bash ./scripts/run-validation-dev.sh",
     "dev:all": "bash ./scripts/run-all-dev.sh",
-    "dev:certscore:web": "pnpm --filter @website-signal-risk-scanner/web dev",
+    "dev:certscore:web": "bash ./scripts/run-validation-dev.sh",
     "dev:mcp": "pnpm --filter @certscore/mcp-http dev",
     "dev:storage:local": "bash ./scripts/run-local-minio.sh",
     "dev:scanner:local": "bash ./scripts/run-ws01-scanner-dev.sh",

@@ -5,6 +5,8 @@ import type { CaliforniaChoicePresence, CaliforniaPolicyChoiceMethods, Californi
 import { EvidenceJumpLink } from "./evidence-jump-link";
 import { DisclosureChevron } from "./report-finding-row";
 import { EvidenceStatusBadge } from "./evidence-status-badge";
+import { DetailedEvidenceFinding } from "./detailed-evidence-finding";
+import { ShadowPolicyEvidenceViewer } from "./report-lab/shadow-policy-evidence-viewer";
 import { CaliforniaReviewCoverage as CaliforniaChoiceInspection } from "./california-review-coverage";
 import { californiaPrivacyReviewSchema, type CaliforniaPrivacyReview } from "@certscore/contracts";
 import React from "react";
@@ -51,7 +53,8 @@ function californiaCoverageLabel(coverage: CaliforniaReviewCoverage) {
   if (coverage.contractVersion === "certscore.california-review-coverage.v4") {
     const completed = coverage.families.filter(row=>row.assessmentState === "completed").length;
     const partial = coverage.families.filter(row=>row.assessmentState === "partial").length;
-    return `${completed} assessed${partial ? ` · ${partial} partial` : ""}${gaps ? ` · ${gaps} ${gaps === 1 ? "gap" : "gaps"}` : ""}${limited ? ` · ${limited} limited` : ""}`;
+    const limitedCapture = coverage.families.filter(row=>row.assessmentState === "limited").length;
+    return `${completed} fully assessed${partial ? ` · ${partial} partial` : ""}${limitedCapture ? ` · ${limitedCapture} limited` : ""}${gaps ? ` · ${gaps} ${gaps === 1 ? "gap" : "gaps"}` : ""}`;
   }
   return `${supported} supported${gaps ? ` · ${gaps} assessed ${gaps === 1 ? "gap" : "gaps"}` : ""} · ${review} to review${limited ? ` · ${limited} limited` : ""}`;
 }
@@ -65,13 +68,11 @@ export function CaliforniaCoverageSummary({coverage, choicePresence, policyChoic
   const exceptionReason = !frictionlessGpcException ? "" : frictionlessGpcException.assessment.basis === "qualifying_collection_under_gpc"
     ? "Advertising collection observed under GPC." : frictionlessGpcException.assessment.basis === "required_signal_disclosures_missing"
     ? "Required signal disclosure absent from the complete policy assessment." : "GPC handling and full scope unverified.";
-  const assessed = !coverage ? null : coverage.contractVersion === "certscore.california-review-coverage.v4"
-    ? coverage.families.filter(row=>row.assessmentState === "completed").length
-    : coverage.families.filter(row=>row.status === "observed" || row.status === "not_triggered_in_scope").length;
+  const coverageLabel = coverage ? californiaCoverageLabel(coverage) : optOutLabel;
   return <details suppressHydrationWarning className="group/signal border-b border-zinc-200 py-2" data-california-coverage>
-    <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-xs leading-4 [&::-webkit-details-marker]:hidden">
+    <summary className="flex flex-wrap cursor-pointer list-none items-center justify-between gap-x-3 gap-y-1 text-xs leading-4 [&::-webkit-details-marker]:hidden">
       <span className="text-xs font-medium text-zinc-500">California coverage</span>
-      <span className={signalSnapshotValueClass}>{coverage ? `${assessed} ${coverage.contractVersion === "certscore.california-review-coverage.v4" ? "assessed" : "supported"}` : optOutLabel}<DisclosureChevron className="text-zinc-400 group-open/signal:rotate-180" /></span>
+      <span className={`${signalSnapshotValueClass} max-w-full`}><span>{coverageLabel}</span><DisclosureChevron className="shrink-0 text-zinc-400 group-open/signal:rotate-180" /></span>
     </summary>
     <div className="mt-3 space-y-2 text-xs leading-5 text-zinc-600">
       <div className="border-b border-zinc-200 pb-1" data-california-opt-out-presence>
@@ -148,10 +149,34 @@ export function CaliforniaCoverageSummary({coverage, choicePresence, policyChoic
             {observedEntrance ? <p>Opt-out submission and effectiveness were not verified from these controls.</p> : null}
         </div>
       </details> : null}
-      {coverage ? <p>{californiaCoverageLabel(coverage)}</p> : null}
       <EvidenceJumpLink targetId="california-privacy-evidence" className="inline-block text-xs">View California assessment ↓</EvidenceJumpLink>
     </div>
   </details>;
+}
+
+type CoverageFamily = CaliforniaReviewCoverage["families"][number];
+type CoveragePassage = { label: string; excerpt: string; evidenceRef: string; textSha256?: string };
+
+function coveragePassages(family: CoverageFamily["id"], coverage: CaliforniaReviewCoverage, assessments: CaliforniaCoverageProps): CoveragePassage[] {
+  if (family === "california_rights" && assessments.rightsAssessment)
+    return assessments.rightsAssessment.topics.flatMap(topic => topic.passages.map(passage => ({
+      ...passage, label: `${topic.topic.replaceAll("_", " ")} · ${topic.status.replaceAll("_", " ")} · ${topic.context.replaceAll("_", " ")}`,
+    })));
+  if (family === "sale_sharing" && assessments.saleSharingAssessment)
+    return assessments.saleSharingAssessment.topics.flatMap(topic => topic.passages.map(passage => ({
+      ...passage, label: `${topic.topic.replaceAll("_", " ")} · ${topic.status.replaceAll("_", " ")}`,
+    })));
+  if (family === "collection_notice" && assessments.collectionNoticeAssessment)
+    return assessments.collectionNoticeAssessment.points.filter(point => !("assessmentScope" in point) || point.assessmentScope !== "technical_context")
+      .flatMap(point => point.passages.map(passage => ({ ...passage, label: point.label })));
+  const topics: Record<CoverageFamily["id"], readonly string[]> = {
+    privacy_notice: ["categories", "purposes", "retention"],
+    california_rights: ["right_to_know", "right_to_delete", "right_to_correct", "non_discrimination"],
+    request_methods: ["request_method"], sale_sharing: ["sale_sharing_statement"],
+    collection_notice: [], privacy_choices: [],
+  };
+  return coverage.topics.filter(row => topics[family].includes(row.topic))
+    .map(row => ({ ...row, label: row.topic.replaceAll("_", " ") }));
 }
 
 export function CaliforniaCoverageDetails({coverage,rightsAssessment,collectionNoticeAssessment,saleSharingAssessment}: CaliforniaCoverageProps) {
@@ -160,10 +185,34 @@ export function CaliforniaCoverageDetails({coverage,rightsAssessment,collectionN
   return <section className="text-xs leading-5 text-zinc-600" data-california-assessment-coverage>
     <h3 className="font-semibold text-sm text-zinc-800">Assessment coverage</h3>
     <p className="mt-2">Assessed against CCPA/CPRA requirements assuming the law applies. Business applicability is undetermined.</p>
-    <dl className="mt-2 space-y-2">{coverage.families.map(row=><div key={row.id}>
-      <dt className="font-semibold">{CALIFORNIA_REVIEW_FAMILY_LABELS[row.id]} · {californiaCoverageFamilyLabel(row)}</dt>
-      <dd>{row.reason}</dd>
-    </div>)}</dl>
+    <div className="mt-3 divide-y divide-zinc-200 border-t border-zinc-200">{coverage.families.map(row => {
+      const title = CALIFORNIA_REVIEW_FAMILY_LABELS[row.id];
+      const description = californiaCoverageFamilyLabel(row);
+      const [status, followUp] = description.split(" · ");
+      const tone = row.status === "assessed_gap" ? "concern" : row.status === "unknown" ? "limited"
+        : row.status === "review" ? "review" : row.status === "not_triggered_in_scope" ? "context" : "positive";
+      const passages = coveragePassages(row.id, coverage, {rightsAssessment, collectionNoticeAssessment, saleSharingAssessment})
+        .flatMap(passage => {
+          const source = coverage.sourceDocuments.find(doc => doc.evidenceRef === passage.evidenceRef &&
+            (!passage.textSha256 || doc.sha256 === passage.textSha256));
+          return source && row.evidenceRefs.includes(source.evidenceRef) ? [{ passage, source }] : [];
+        });
+      return <DetailedEvidenceFinding key={row.id} title={title} summary={row.reason}
+        badge={<EvidenceStatusBadge label={status!} description={description} tone={tone} />}
+        headerActions={passages.length > 0 && <ShadowPolicyEvidenceViewer findingLabel={title}>
+          {passages.map(({passage, source}, index) => <section key={index}>
+            <h3 className="font-semibold text-zinc-900">{passage.label}</h3>
+            <blockquote className="my-2 border-l-2 border-sky-200 pl-3">{passage.excerpt}</blockquote>
+            <a className="break-all text-sky-800 underline" href={source.url} target="_blank" rel="noreferrer">{source.url}</a>
+          </section>)}
+        </ShadowPolicyEvidenceViewer>}
+        showEvidenceTools={false} evidenceJson={{}} correctionSteps={[]}>
+        {followUp && <p>Follow-up: {followUp}.</p>}
+        {row.evidenceRefs.length ? <><p className="font-medium">Evidence references</p><ul className="space-y-1 break-all">
+          {row.evidenceRefs.map((ref, i) => <li key={i}>{ref}</li>)}
+        </ul></> : <p>No evidence references retained for this assessment.</p>}
+      </DetailedEvidenceFinding>;
+    })}</div>
     {rightsAssessment ? <details className="mt-3" data-california-rights-clauses><summary className="cursor-pointer font-medium">Rights clause assessment</summary>
       <p className="mt-1">General consumer wording is distinguished from California-specific wording. Retention or security text does not establish a consumer deletion right.</p>
       {rightsAssessment.topics.map(topic=><div key={topic.topic} className="mt-2"><strong>{topic.topic.replaceAll("_"," ")}: {topic.status === "disclosed" ? "Rights wording retained" : topic.status === "not_observed" ? "Not observed" : "Needs interpretation"}</strong>

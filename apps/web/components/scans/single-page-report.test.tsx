@@ -75,6 +75,7 @@ test("a discovered page omits the homepage snapshot and evidence directory in bo
     for (const evidenceReport of [SHADOW_REPORT, null]) {
       const html = renderToStaticMarkup(<FullSiteSelectedPage page={{...page, evidenceReport}} url={url} focus={focus} />);
       assert.doesNotMatch(html, /signal-snapshot|Signal snapshot/i);
+      assert.doesNotMatch(html, /aria-label="Consent controls"/);
       assert.doesNotMatch(html, /Detailed evidence ↓/);
       assert.doesNotMatch(html, /id="evidence"|href="#cmp-details"|href="#evidence"/);
       assert.doesNotMatch(html, /Detailed evidence/i);
@@ -88,6 +89,7 @@ test("the site overview identifies its snapshot as homepage evidence in both rev
   for (const reviewFocus of ["ccpa_cpra", "gdpr_eprivacy"] as const) {
     const html = renderToStaticMarkup(<SignalSnapshot siteOverview report={{ ...SHADOW_REPORT, reviewFocus }} />);
     assert.match(html, /Homepage only/);
+    assert.match(html, /Consent controls/);
     assert.doesNotMatch(html, /Detailed evidence ↓/);
     assert.ok(html.includes(reviewFocus === "ccpa_cpra" ? "California coverage" : "GDPR/ePrivacy coverage"));
   }

@@ -87,9 +87,9 @@ test("California evidence distinguishes identified links from verified visitor-f
   assert.doesNotMatch(html, /data-california-verified-controls/);
 });
 
-test("advanced PDF downloads start with GDPR/ePrivacy while sharing preserves focus without legacy tracking exports", () => {
+test("advanced PDF downloads and sharing preserve California focus without legacy tracking exports", () => {
   const markup = renderToStaticMarkup(<ReportPdfAccessProvider allowed><ShadowReportShareMenu reportUrl="/scan/fixture?reviewFocus=ccpa_cpra" scanId="fixture" siteLabel="example.test" fullSite /></ReportPdfAccessProvider>);
-  assert.match(markup, /format=pdf[^"<]*reviewFocus=gdpr_eprivacy/);
+  assert.match(markup, /format=pdf[^"<]*reviewFocus=ccpa_cpra/);
   assert.doesNotMatch(markup, /format=csv/);
   assert.doesNotMatch(markup, /workpaper=tracking/);
   assert.match(markup, /https%3A%2F%2Fcertscore.ai%2Fscan%2Ffixture%3FreviewFocus%3Dccpa_cpra/);

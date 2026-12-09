@@ -128,7 +128,7 @@ function render(brief: AssessmentBrief, limit: number, required?: Rendered): Ren
 
 function linksFor(text: string, selected: Finding[]): AssessmentHighlightLink[] {
   const links = selected.filter(finding => text.includes(label(finding)))
-    .map(finding => ({ label: label(finding), targetId: findingEvidenceAnchor(finding.id ?? "") }));
+    .map(finding => ({ label: label(finding), targetId: findingEvidenceAnchor(finding.id ?? "", undefined, finding.title) }));
   if (text.includes("Detailed evidence")) links.push({ label: "Detailed evidence", targetId: "evidence" });
   return links;
 }

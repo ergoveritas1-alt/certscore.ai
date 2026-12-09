@@ -16,8 +16,7 @@ test("document exports require accounts and retain workspace branding gates", as
     pdf: `import {state} from 'test-state'; export function renderCanonicalReportPdf(report,options){state.rendered.push(options);return Buffer.from('%PDF-1.4');}`,
     docx: `import {state} from 'test-state'; export const REPORT_DOCX_CONTENT_TYPE="application/vnd.openxmlformats-officedocument.wordprocessingml.document"; export async function renderCanonicalReportDocx(report,options){state.word.push({report,options});return Buffer.from("PK");}`,
     branding: `import {state} from 'test-state'; export async function getWorkspaceBrandingRecord(id){state.settings.push(id);return {name:'Viewer Agency',headerTheme:state.theme};} export async function loadWorkspaceReportLogo(id){state.loaded.push(id);if(state.failLogo)throw new Error('unavailable');return state.logo ? {name:'Viewer Agency',image:{body:Buffer.from('logo'),contentType:'image/png'}} : null;}`,
-    visual: `export function getVisualEvidenceArtifacts(){return [];}`,
-    object: `export async function loadVisualEvidenceObject(){return null;}`,
+    assets: `export async function loadReportBrandLogo(){return null;} export async function loadReportCoverEvidence(){return null;}`,
     options: `import {state} from 'test-state'; export async function readFullSiteOptions(){return {allowed:state.fullSite};}`,
     fullSite: `import {state} from 'test-state'; export async function loadFullSiteExport(){return {scope:'full-site',summary:{state:{status:state.crawlStatus}}};}`,
     gpcInventory: `export async function loadGpcResourceInventory(){return null;}`,
@@ -26,7 +25,7 @@ test("document exports require accounts and retain workspace branding gates", as
   const output = await build({ stdin: { contents: `export {GET} from ${JSON.stringify(route)}; export {state} from 'test-state';`, resolveDir: process.cwd() },
     bundle: true, write: false, format: "esm", platform: "node", plugins: [{ name: "branding-isolation", setup(api) {
       const entries: Record<string, string> = { "next/server": "next", "test-state": "state", "../auth": "auth" };
-      const suffixes: Record<string, string> = { "/gpc-resource-inventory": "gpcInventory", "/server/auth": "auth", "/platform-admin": "admin", "/scan-status-projection": "status", "/scan-report-projection": "projection", "/report-export": "export", "/report-export-pdf": "pdf", "/report-export-docx": "docx", "/report-branding": "branding", "/visual-evidence": "visual", "/visual-evidence-object": "object", "/full-site-options": "options", "/full-site-report": "fullSite", "/tracking-workpaper": "workpaper" };
+      const suffixes: Record<string, string> = { "/gpc-resource-inventory": "gpcInventory", "/server/auth": "auth", "/platform-admin": "admin", "/scan-status-projection": "status", "/scan-report-projection": "projection", "/report-export": "export", "/report-export-pdf": "pdf", "/report-export-docx": "docx", "/report-branding": "branding", "/report-document-assets": "assets", "/full-site-options": "options", "/full-site-report": "fullSite", "/tracking-workpaper": "workpaper" };
       api.onResolve({ filter: /.*/ }, args => {
         const key = entries[args.path] ?? Object.entries(suffixes).find(([suffix]) => args.path.endsWith(suffix))?.[1];
         return key ? { path: key, namespace: "mock" } : undefined;

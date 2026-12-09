@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { buildRegulatoryLenses } from "../../components/scans/executive-summary-card";
-import { evaluateCookieRetentionReview } from "./cookie-retention-review";
+import { describeCookieRetentionReview, evaluateCookieRetentionReview } from "./cookie-retention-review";
 import { projectExecutiveFindingsFromUnifiedPackets } from "./executive-findings-projection";
 import { buildUnifiedFindingPackets, type UnifiedFindingDisplayPacket } from "./unified-findings";
+import { projectReportPriorityFindings } from "./report-priority-projection";
 import { selectTopFindings } from "./rank-findings";
 
 function runtimeCookie(overrides: Record<string, unknown> = {}) {
@@ -233,4 +234,53 @@ test("demotes duplicate long-lived cookie top finding when stronger cookie timin
 
   assert.ok(selected.some((entry) => entry.id === "third_party_cookie_pre_consent"));
   assert.equal(selected.some((entry) => entry.id === "long_lived_cookie_retention_review"), false);
+});
+
+test("retention review reports the canonical inclusive cutoffs and the triggering duration basis", () => {
+  const days = (value: number, classification: string) =>
+    evaluateCookieRetentionReview({ cookieRetentionEvidence: [runtimeCookie({
+      durationDays: undefined, maxAgeSeconds: value, classification
+    })] });
+  for (const [threshold, category] of [[180, "advertising"], [365, "analytics"], [730, "unclassified"]] as const) {
+    assert.equal(days(threshold * 86400 - 1, category).disposition, threshold === 180 ? "suppress" : "audit_only");
+    const exact = describeCookieRetentionReview(days(threshold * 86400, category));
+    assert.equal(exact?.thresholdDays, threshold);
+    assert.equal(exact?.durationDays, threshold);
+    assert.equal(exact?.durationBasis, "max_age");
+    assert.match(exact?.summary ?? "", /met CertScore\.ai’s/);
+    assert.match(describeCookieRetentionReview(days(threshold * 86400 + 1, category))?.summary ?? "", /exceeded CertScore\.ai’s/);
+  }
+  const snapshot = evaluateCookieRetentionReview({ cookies: [runtimeCookie({ durationDays: 400, lifespanSource: "browser_expiry" })] });
+  assert.match(describeCookieRetentionReview(snapshot)?.summary ?? "", /Time remaining at browser inspection was 400 days/);
+  const mixed = evaluateCookieRetentionReview({ cookies: [
+    runtimeCookie({ durationDays: 200 }),
+    runtimeCookie({ cookieName: "unknown_cookie", classification: "unclassified", durationDays: 600 }),
+  ] });
+  assert.equal(describeCookieRetentionReview(mixed)?.durationDays, 200);
+  const legacy = evaluateCookieRetentionReview({ cookies: [runtimeCookie({ durationDays: 365, maxAgeSeconds: 31535999 })] });
+  assert.match(describeCookieRetentionReview(legacy)?.summary ?? "", /Retained runtime duration \(source unspecified\)/);
+});
+
+test("report priority carries the same cookie duration review as the executive finding", () => {
+  const packets = buildRetentionPackets([runtimeCookie({ durationDays: 365, maxAgeSeconds: 31536000, setMethod: "set_cookie_header" })]);
+  const displayPackets = packets.map(displayPacketFromUnified);
+  const executive = projectExecutiveFindingsFromUnifiedPackets(displayPackets).topFindings[0];
+  const report = projectReportPriorityFindings([], displayPackets)[0];
+  assert.equal(report?.status, "Review");
+  assert.equal(report?.summary, executive?.shortSummary);
+  assert.equal(report?.summary, "_fbp on .example.com met CertScore.ai’s 365-day cookie-retention review threshold. Configured lifetime in Set-Cookie (Max-Age) was 365 days.");
+  assert.equal(report?.cookieRetention?.thresholdOperator, "greater_than_or_equal");
+});
+
+test("an Expires-based review keeps the setter observation distinct from a browser snapshot", () => {
+  const expiry = runtimeCookie({ classification: "analytics", durationDays: 365, lifespanSeconds: 31536000,
+    lifespanSource: "expires", expiresAt: "Mon, 25 Oct 2027 20:43:58 GMT", setMethod: "set_cookie_header", setAtMs: 1000 });
+  const project = (cookie: Record<string, unknown>) =>
+    describeCookieRetentionReview(evaluateCookieRetentionReview({ cookies: [cookie] }));
+  assert.equal(project(expiry)?.durationBasis, "expires");
+  assert.match(project(expiry)?.summary ?? "", /Time to configured expiry at Set-Cookie observation was 365 days/);
+  for (const overrides of [{ lifespanSeconds: 31535999 }, { expiresAt: "invalid" }, { setAtMs: null }, { setMethod: "browser_snapshot" }]) {
+    assert.equal(project({ ...expiry, ...overrides })?.durationBasis, "retained_duration");
+  }
+  assert.equal(project({ ...expiry, durationDays: 31535999 / 86400, lifespanSeconds: 31535999 }), undefined);
 });

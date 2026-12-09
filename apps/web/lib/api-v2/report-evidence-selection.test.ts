@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { REPORT_EVIDENCE_SECTIONS, reportEvidencePageSchema } from "@certscore/api-contracts";
+import { apiV2ScanResourceSchema, REPORT_EVIDENCE_SECTIONS, reportEvidencePageSchema } from "@certscore/api-contracts";
 import { selectReportEvidenceSection } from "./report-evidence-selection";
 import { buildReportDisplayExport } from "./report-display-export";
 import { buildReportEvidencePage, ReportPageCursorError } from "./report-evidence-page";
@@ -83,4 +83,25 @@ test("section identity binds cursors even when section payloads happen to be ide
   assert.throws(() => buildReportEvidencePage({ scanId, report, section: "transport", cursor }), ReportPageCursorError);
   assert.throws(() => buildReportEvidencePage({ scanId, report, cursor }), ReportPageCursorError);
   assert.equal(buildReportEvidencePage({ scanId, report }).section, undefined);
+});
+
+test("consent evidence preserves the typed cross-page Reject coverage and keeps unavailable counts null", () => {
+  const crossPageReject = { lowerBound: true, itemCount: 3, measuredPages: 1, incompletePages: 0, completedWithoutCount: 1,
+    verifiedClicks: 2, pages: [
+      { auditedUrl: "https://example.com/", rejectUrl: "https://example.com/privacy/", status: "completed", verifiedClick: true,
+        itemCount: null, observedItems: [], returned: { observedWindowMs: 5006, decisionCookie: "sent",
+          decisionReadback: "denied", prompt: { start: "hidden", end: "hidden" } } },
+      { auditedUrl: "https://example.com/dirty", status: "completed", verifiedClick: true, itemCount: 3, observedItems: ["analytics", "replay", "storage"],
+        observedItemDetails: [
+          { id: "analytics", kind: "request", label: "Simulated analytics request", method: "GET", resource: "analytics.json", httpStatus: 200 },
+          { id: "replay", kind: "request", label: "Synthetic session replay request", method: "GET", resource: "dirty-replay.json", httpStatus: 200 },
+          { id: "storage", kind: "storage", label: "Simulated analytics storage key", storageKey: "optional-analytics", state: "present" },
+        ],
+        returned: { observedWindowMs: 5006, decisionCookie: "sent", decisionReadback: "accepted", decisionReadbackLabel: "Accept read back on return",
+          reviewCookies: [{ name: "fs_uid", entity: "FullStory, Inc.", purpose: "session_replay" }], prompt: { start: "hidden", end: "hidden" } } },
+    ] };
+  const siteAssessment = { scope: "full_site", gdprEprivacyScore: 75, ccpaCpraScore: 81, scoredPages: 2, limitedPages: 0, crossPageReject };
+  const result = buildReportDisplayExport(selectReportEvidenceSection({ scan: { id: scanId }, siteAssessment }, "consent").report);
+  assert.deepEqual((result as Record<string, unknown>).siteAssessment, siteAssessment);
+  assert.deepEqual(apiV2ScanResourceSchema.shape.siteAssessment.parse(siteAssessment), siteAssessment);
 });

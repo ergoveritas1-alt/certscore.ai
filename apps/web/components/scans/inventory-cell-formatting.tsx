@@ -17,7 +17,7 @@ export function InventoryConfidenceDots({ confidence, description }: { confidenc
 
 function inventoryPurposeClasses(purpose: string) {
   const normalized = purpose.toLowerCase();
-  if (/advert|marketing|retarget/.test(normalized)) return "bg-rose-100 text-rose-800";
+  if (/advert|marketing|retarget|session[\s_-]+replay/.test(normalized)) return "bg-rose-100 text-rose-800";
   if (/analytic|audience|measurement|experiment/.test(normalized)) return "bg-amber-100 text-amber-800";
   if (/auth|security|fraud|functional/.test(normalized)) return "bg-emerald-100 text-emerald-800";
   if (/consent|privacy|compliance/.test(normalized)) return "bg-sky-100 text-sky-800";

@@ -1,6 +1,6 @@
 import {projectVisibleCmpInventoryRead} from "./cmp-visible-inventory.js";
 import { cmpInventoryScopeSelector, readCmpScopeInventory } from "./cmp-scope-inventory.js";
-import { cmpBasicEvidenceSchema, projectLoadedCmpInventory, projectSdkCmpServices, type CmpBasicEvidence, type CmpRuntimeObservation, type NetworkEvent, type NetworkResponseEvent } from "@certscore/contracts";
+import { cmpBasicEvidenceSchema, projectLoadedCmpInventory, projectSdkCmpServices, projectVisibleCmpInventory, type CmpBasicEvidence, type CmpRuntimeObservation, type NetworkEvent, type NetworkResponseEvent } from "@certscore/contracts";
 import { KNOWN_CMP_REGISTRY } from "@website-signal-risk-scanner/shared";
 import type { Page } from "playwright";
 import { readBorlabsPreferenceInventory, readPreferenceControls, classifyControls } from "./cmp-preference-inventory-readers.js";
@@ -112,6 +112,14 @@ export async function captureCmpBasicEvidence(input: {
   if (scopeInventory.surface && !definition.initialOptionalOffCloseObservation) {
     const { controls, links, visibleInventory } = scopeInventory.surface;
     if(visibleInventory?.records.length)packet.visibleInventory=projectVisibleCmpInventoryRead(visibleInventory);
+    if (definition.canonicalName === "Klaro" && packet.visibleInventory?.records.length) {
+      packet.declarations = projectVisibleCmpInventory(packet.visibleInventory).declarations;
+      packet.captureProgress!.declarationsAtMs = Date.now() - input.scanStartedAtMs;
+    }
+    if (scopeInventory.klaroCategories.length) {
+      packet.configuredCategories = scopeInventory.klaroCategories;
+      packet.captureProgress!.declarationsAtMs = Date.now() - input.scanStartedAtMs;
+    }
     packet.controls = classifyControls(controls.controls);
     packet.captureProgress!.controlsAtMs = Date.now() - input.scanStartedAtMs;
     if (controls.overflow) packet.limitations.push("control_inventory_overflow");
@@ -145,7 +153,7 @@ export async function captureCmpBasicEvidence(input: {
   const inventory=definition.preferenceInspection?.kind==="borlabs_v3" ? await readBorlabsPreferenceInventory(page)
     : definition.canonicalName==="OneTrust" ? inlineInventory
     : definition.preferenceInventory==="cookieyes_loaded_configuration.v1" ? await readCookieYesPreferenceInventory(page) : undefined;
-  packet.declarations=inventory?.declarations??[];packet.serviceNames=inventory?.services.filter(Boolean)??[];
+  packet.declarations=inventory?.declarations??packet.declarations;packet.serviceNames=inventory?.services.filter(Boolean)??[];
   packet.serviceDisclosures=inventory && "serviceDisclosures" in inventory ? inventory.serviceDisclosures : undefined;
   packet.inventoryManifest=inventory && "inventoryManifest" in inventory ? inventory.inventoryManifest : undefined;
   if(inventory && "configurationVersion" in inventory) packet.limitations.push(inventory.configurationVersion,"loaded_configuration_not_visibility_proof");

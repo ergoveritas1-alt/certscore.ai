@@ -1185,19 +1185,17 @@ test("buildApiV2ScanJobFromPulseStatus preserves a preliminary runtime preview o
 });
 
 test("buildApiV2ScanJobFromPulseStatus preserves a requested page path", () => {
+  const requestedUrl = "https://example.test/resources/privacy.html";
   const status = buildApiV2ScanJobFromPulseStatus({
     jobId: "job-path",
     scanId: "scan-path",
-    domain: "ergoveritas.com",
+    domain: "example.test",
     status: "queued"
   }, {
-    requestedUrl: "https://ergoveritas.com/.well-known/certscore-canary/sentinels/broad-baseline.html"
+    requestedUrl
   });
 
-  assert.equal(
-    status.url,
-    "https://ergoveritas.com/.well-known/certscore-canary/sentinels/broad-baseline.html"
-  );
+  assert.equal(status.url, requestedUrl);
 });
 
 test("buildApiV2ScanJobFromPulseStatus preserves completed status timing for SDK consumers", () => {

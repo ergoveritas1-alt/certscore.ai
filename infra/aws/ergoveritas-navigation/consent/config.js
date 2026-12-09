@@ -2,6 +2,7 @@ const ergoAnalyticsEnabled = document.currentScript?.dataset.ergoAnalytics === "
 let ergoAnalyticsStarted = false;
 
 function applyErgoAnalytics(allowed) {
+  if (!ergoAnalyticsEnabled) return;
   if (allowed !== true) {
     // Klaro saves the new choice before running service callbacks. Reloading
     // clears the running container and starts with that persisted choice.
@@ -53,13 +54,13 @@ window.klaroConfig = {
         feedback.querySelector("form").addEventListener("submit", event => event.preventDefault());
       }
     }
-  }, ...(ergoAnalyticsEnabled ? [{
+  }, {
     name: "ergo-analytics",
     title: "Google Analytics and Microsoft Clarity",
     purposes: ["analytics"],
     callback: applyErgoAnalytics
-  }] : [])]
+  }]
 };
-document.getElementById("ergo-cookie-settings").addEventListener("click", () => {
+document.getElementById("ergo-cookie-settings")?.addEventListener("click", () => {
   window.klaro.show(window.klaroConfig, true);
 });

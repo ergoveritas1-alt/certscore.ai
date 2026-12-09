@@ -1,3 +1,8 @@
+import { withdrawalFinding, withdrawalPoints, withdrawalScorePolicy } from "./withdrawal-report";
+import {
+  CALIFORNIA_REJECT_RETURN_MISMATCH, CALIFORNIA_REJECT_RETURN_MISMATCH_POINTS, CALIFORNIA_REJECT_RETURN_MISMATCH_POLICY,
+  CALIFORNIA_REJECT_RETURN_MISMATCH_SCORE_VERSION, readCaliforniaRejectReturnMismatch, type CaliforniaCrossPageRejectSource,
+} from "./california-cross-page-reject-policy";
 import { CALIFORNIA_POLICY_DATE_FINDING, CALIFORNIA_POLICY_DATE_SCORE_VERSION, CALIFORNIA_CHOICE_FRICTION_FINDING, CALIFORNIA_COLLECTION_NOTICE_FINDING } from "@certscore/contracts";
 import { policySurfaceInspectionOutcomeSchema } from "@certscore/contracts";
 import { isCompletePrivacyPolicyAbsence } from "./privacy-policy-discovery";
@@ -76,7 +81,7 @@ function scoreVersion(version:string, assessment?:CaliforniaPrivacyReview) {
 }
 
 export type CaliforniaRegulatoryScore = {
-  policyVersion: typeof CALIFORNIA_POLICY_DATE_SCORE_VERSION | typeof CALIFORNIA_ADDITIONAL_SCORE_VERSION | typeof CALIFORNIA_MIXED_CONTENT_SCORE_VERSION | typeof CALIFORNIA_TRANSPORT_SCORE_VERSION | typeof CALIFORNIA_RIGHTS_REVIEW_SCORE_VERSION | "california-regulatory-posture.v26-verified-event" | "california-regulatory-posture.v25-presence" | typeof PER_VISIT_SCORE_VERSION | typeof CALIFORNIA_SITE_INTEGRITY_SCORE_VERSION | typeof CALIFORNIA_AGENT_REGISTRATION_SCORE_VERSION | typeof CALIFORNIA_COMBINED_OPT_OUT_SCORE_VERSION | typeof CALIFORNIA_NINE_POINT_LINK_SCORE_VERSION | typeof CALIFORNIA_RUNTIME_LINK_SCORE_VERSION | typeof CALIFORNIA_DISCLOSURE_CHOICE_SCORE_VERSION | "california-regulatory-posture.v17-reject-scope" | "california-regulatory-posture.v16-collection-review" | "california-regulatory-posture.v15-collection-review" | typeof CALIFORNIA_REJECT_SCORE_VERSION | typeof CALIFORNIA_GPP_SCORE_VERSION | typeof CALIFORNIA_REGULATORY_SCORE_VERSION | typeof PRE_OBSERVED_SCORE_VERSION | "california-regulatory-posture.v9" | typeof PRE_TRANSFER_SCORE_VERSION | typeof LEGACY_SCORE_VERSION | typeof COVERAGE_GATED_SCORE_VERSION | typeof CAPTURE_BASED_SCORE_VERSION | typeof CLAUSE_PREDECESSOR_SCORE_VERSION | typeof CLAUSE_SCORE_VERSION | typeof REFINED_SCORE_VERSION;
+  policyVersion: typeof CALIFORNIA_REJECT_RETURN_MISMATCH_SCORE_VERSION | typeof CALIFORNIA_POLICY_DATE_SCORE_VERSION | typeof CALIFORNIA_ADDITIONAL_SCORE_VERSION | typeof CALIFORNIA_MIXED_CONTENT_SCORE_VERSION | typeof CALIFORNIA_TRANSPORT_SCORE_VERSION | typeof CALIFORNIA_RIGHTS_REVIEW_SCORE_VERSION | "california-regulatory-posture.v26-verified-event" | "california-regulatory-posture.v25-presence" | typeof PER_VISIT_SCORE_VERSION | typeof CALIFORNIA_SITE_INTEGRITY_SCORE_VERSION | typeof CALIFORNIA_AGENT_REGISTRATION_SCORE_VERSION | typeof CALIFORNIA_COMBINED_OPT_OUT_SCORE_VERSION | typeof CALIFORNIA_NINE_POINT_LINK_SCORE_VERSION | typeof CALIFORNIA_RUNTIME_LINK_SCORE_VERSION | typeof CALIFORNIA_DISCLOSURE_CHOICE_SCORE_VERSION | "california-regulatory-posture.v17-reject-scope" | "california-regulatory-posture.v16-collection-review" | "california-regulatory-posture.v15-collection-review" | typeof CALIFORNIA_REJECT_SCORE_VERSION | typeof CALIFORNIA_GPP_SCORE_VERSION | typeof CALIFORNIA_REGULATORY_SCORE_VERSION | typeof PRE_OBSERVED_SCORE_VERSION | "california-regulatory-posture.v9" | typeof PRE_TRANSFER_SCORE_VERSION | typeof LEGACY_SCORE_VERSION | typeof COVERAGE_GATED_SCORE_VERSION | typeof CAPTURE_BASED_SCORE_VERSION | typeof CLAUSE_PREDECESSOR_SCORE_VERSION | typeof CLAUSE_SCORE_VERSION | typeof REFINED_SCORE_VERSION;
   score: number | null;
   scope: "starting_page";
   coverage: "bounded" | "limited" | "unavailable";
@@ -157,7 +162,8 @@ export function deriveCaliforniaRegulatoryScore(input: {
   assessment: CaliforniaPrivacyReview | null | undefined;
   checklistRows: GdprEprivacyCoverageChecklistItem[];
   unifiedFindings: UnifiedFindingDisplayPacket[];
-}, choicePages: ReadonlyArray<{ scanId: string; findings: UnifiedFindingDisplayPacket[] }> = []): CaliforniaRegulatoryScore {
+  withdrawalPages?: readonly import("@certscore/api-contracts").WithdrawalPage[];
+}, choicePages: ReadonlyArray<{ scanId: string; findings: UnifiedFindingDisplayPacket[]; crossPageReject?: CaliforniaCrossPageRejectSource }> = []): CaliforniaRegulatoryScore {
   const parsed = californiaPrivacyReviewSchema.safeParse(input.assessment);
   const assessment = parsed.success ? parsed.data : null;
   const unavailable = { policyVersion: CALIFORNIA_REGULATORY_SCORE_VERSION, score: null,
@@ -312,6 +318,13 @@ export function deriveCaliforniaRegulatoryScore(input: {
     if(increment)deductions.push({findingId:CA_POTENTIAL_RISK_FINDING,policyKey:riskVersion,
       label:"Collection under privacy-choice conditions warrants review",points:increment});
   }
+  // One persistence deduction per report scope, independent of the collection family.
+  const returnMismatch = assessment.contractVersion === "certscore.california-privacy-review.v10" &&
+    choicePages.some(page => readCaliforniaRejectReturnMismatch(page.crossPageReject, page.scanId));
+  if (returnMismatch) deductions.push({
+    findingId: CALIFORNIA_REJECT_RETURN_MISMATCH, policyKey: CALIFORNIA_REJECT_RETURN_MISMATCH_POLICY,
+    label: "Reject choice did not carry over", points: CALIFORNIA_REJECT_RETURN_MISMATCH_POINTS,
+  });
   // Separate capped signaling-risk family. It neither changes the recipient
   // union nor interprets a malformed payload as an opt-out being off.
   if (assessment.contractVersion === "certscore.california-privacy-review.v10") {
@@ -399,6 +412,9 @@ export function deriveCaliforniaRegulatoryScore(input: {
       label: rule.label, points: rule.policyDeductionPoints,
     });
   }
+  const withdrawal = scoreAvailable ? withdrawalFinding(input.withdrawalPages ?? [], 1) : undefined;
+  if (withdrawal) deductions.push({ findingId: withdrawal.id, policyKey: withdrawalScorePolicy,
+    label: withdrawal.title, points: withdrawalPoints.ccpa_cpra });
   const score = scoreAvailable
     ? Math.max(CALIFORNIA_REGULATORY_SCORE_FLOOR, 100 - deductions.reduce((sum, row) => sum + row.points, 0))
     : null;
@@ -406,7 +422,7 @@ export function deriveCaliforniaRegulatoryScore(input: {
   const usesRetainedScopePolicy=rejectScopePolicyApplied||(hasRiskDeduction&&(riskVersion===CA_POTENTIAL_RISK_POLICY || riskVersion===CA_RETAINED_SCOPE_RISK_POLICY || riskVersion===CA_IDENTIFIER_RISK_POLICY));
   const conditionalRights = deductions.some(row => usesConditionalRightsWeight(row.findingId, assessment));
   const assessedPolicyDate = assessment.contractVersion === "certscore.california-privacy-review.v10" && assessment.policyDateAssessment;
-  return { policyVersion:assessedPolicyDate ? CALIFORNIA_POLICY_DATE_SCORE_VERSION : additionalDeduction ? CALIFORNIA_ADDITIONAL_SCORE_VERSION : transport.points ? transport.policyVersion : conditionalRights ? CALIFORNIA_RIGHTS_REVIEW_SCORE_VERSION : hasRiskDeduction && riskVersion===CA_VERIFIED_COLLECTION_POLICY ? "california-regulatory-posture.v26-verified-event" : hasRiskDeduction && riskVersion===CA_PRESENCE_RISK_POLICY ? "california-regulatory-posture.v25-presence" : perVisitFull || (hasRiskDeduction && riskVersion === CA_PER_VISIT_RISK_POLICY) ? PER_VISIT_SCORE_VERSION : integrityPoints ? CALIFORNIA_SITE_INTEGRITY_SCORE_VERSION : registration ? CALIFORNIA_AGENT_REGISTRATION_SCORE_VERSION : isDisclosureChoiceScore(policyVersion) ? policyVersion : usesRetainedScopePolicy?"california-regulatory-posture.v17-reject-scope":hasRiskDeduction?(riskVersion===CA_POTENTIAL_RISK_LEGACY_POLICY?"california-regulatory-posture.v15-collection-review":"california-regulatory-posture.v16-collection-review"):rejectChoiceSupported?CALIFORNIA_REJECT_SCORE_VERSION:deductions.some(row=>row.findingId===GPP_PROPAGATION_FINDING_ID)?CALIFORNIA_GPP_SCORE_VERSION:policyVersion,
+  return { policyVersion:returnMismatch ? CALIFORNIA_REJECT_RETURN_MISMATCH_SCORE_VERSION : assessedPolicyDate ? CALIFORNIA_POLICY_DATE_SCORE_VERSION : additionalDeduction ? CALIFORNIA_ADDITIONAL_SCORE_VERSION : transport.points ? transport.policyVersion : conditionalRights ? CALIFORNIA_RIGHTS_REVIEW_SCORE_VERSION : hasRiskDeduction && riskVersion===CA_VERIFIED_COLLECTION_POLICY ? "california-regulatory-posture.v26-verified-event" : hasRiskDeduction && riskVersion===CA_PRESENCE_RISK_POLICY ? "california-regulatory-posture.v25-presence" : perVisitFull || (hasRiskDeduction && riskVersion === CA_PER_VISIT_RISK_POLICY) ? PER_VISIT_SCORE_VERSION : integrityPoints ? CALIFORNIA_SITE_INTEGRITY_SCORE_VERSION : registration ? CALIFORNIA_AGENT_REGISTRATION_SCORE_VERSION : isDisclosureChoiceScore(policyVersion) ? policyVersion : usesRetainedScopePolicy?"california-regulatory-posture.v17-reject-scope":hasRiskDeduction?(riskVersion===CA_POTENTIAL_RISK_LEGACY_POLICY?"california-regulatory-posture.v15-collection-review":"california-regulatory-posture.v16-collection-review"):rejectChoiceSupported?CALIFORNIA_REJECT_SCORE_VERSION:deductions.some(row=>row.findingId===GPP_PROPAGATION_FINDING_ID)?CALIFORNIA_GPP_SCORE_VERSION:policyVersion,
     score, scope: "starting_page", coverage, assessmentSourceHash: assessment.sourceHash, deductions,
     ...(potentialRiskRecipientIds.length?{potentialRiskRecipientIds}:{}),
     ...(assessedPolicyDate ? {policyDateAssessment:assessedPolicyDate} : {}),
@@ -429,5 +445,7 @@ export function deriveCaliforniaFullSiteScore(
     ...startingPage,
     unifiedFindings: [...startingPage.unifiedFindings, ...additionalFindings],
   }, choicePages);
-  return { score: result.score, scope: "full_site" as const, policyVersion: result.policyVersion };
+  return { score: result.score, scope: "full_site" as const, policyVersion:
+    result.deductions.some(row => row.policyKey === withdrawalScorePolicy)
+      ? `${result.policyVersion}+${withdrawalScorePolicy}` : result.policyVersion };
 }

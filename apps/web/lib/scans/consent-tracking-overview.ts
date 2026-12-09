@@ -86,7 +86,7 @@ export function buildConsentTrackingOverview(report: OverviewInput, focus: Repor
     id: "before", label: california ? "Before choice" : "Before consent",
     count: baselineFlags?.count ?? null,
     unit: "flagged items", state: baselineState, breakdown: baselineFlags?.breakdown,
-    metrics: baselineTotals, services: inventoryNames, evidence: hasBaselineInventory ? "pre-consent" : undefined,
+    metrics: baselineTotals, services: overview?.nonEssentialServiceNames, evidence: hasBaselineInventory ? "pre-consent" : undefined,
     notes: hasBaselineInventory && !overview ? ["The counts below cover the retained inventory. A distinct flagged-item total is unavailable."] : undefined,
   };
   const baselineServices = new Set(report.resourceInventory?.services.filter(service => service.context.identity).map(service => service.key));
@@ -169,7 +169,7 @@ export function buildConsentTrackingOverview(report: OverviewInput, focus: Repor
     ] : undefined,
     services: optOut ? [...new Set(optOut.requests.map(request => request.vendor))] : undefined,
   };
-  return [before, ...actions, optOutTile, buildGpcTile(report), formTile];
+  return [before, ...actions, buildGpcTile(report), formTile, optOutTile];
 }
 
 export function buildGpcTile(report: Pick<OverviewInput, "scan" | "gpcResponse" | "gpcLaneStatus" | "runtimeEvidenceGraph" | "gpcResourceInventory">): ConsentTrackingTile {

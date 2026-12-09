@@ -1,6 +1,7 @@
 import { CALIFORNIA_POLICY_DATE_FINDING, CALIFORNIA_CHOICE_FRICTION_FINDING, CALIFORNIA_COLLECTION_NOTICE_FINDING, CALIFORNIA_SENSITIVE_TRANSMISSION_FINDING } from "@certscore/contracts";
 import type { ReportReviewFocus } from "@certscore/api-contracts";
 import { regulatoryChecklistFindingIds } from "./regulatory-review-catalog";
+import { withdrawalFindingId } from "./withdrawal-report";
 
 /** Editorial guidance for existing projected findings. No evidence classification,
  * applicability verdict, finding selection, or scoring belongs in this registry. */
@@ -16,6 +17,7 @@ export type ApplicabilityEntry = {
   readonly checks: readonly string[];
   readonly sources: readonly ApplicabilitySource[];
   readonly citationRule?: string;
+  readonly scopeNote?: string;
 };
 const gdpr = { label: "GDPR · relevant articles", url: "https://eur-lex.europa.eu/eli/reg/2016/679/oj/eng" };
 const eprivacy = { label: "ePrivacy · Article 5(3)", url: "https://eur-lex.europa.eu/eli/dir/2002/58/2009-12-19/eng" };
@@ -40,7 +42,7 @@ export const FINDING_APPLICABILITY_REGISTRY: readonly ApplicabilityEntry[] = [
     ["Identify where collection occurs: form, account flow or page load.", "Check the notice available there for categories, purposes, sale/sharing and retention; a footer policy may not suffice."]),
   california("california-policy-date", [CALIFORNIA_POLICY_DATE_FINDING],
     "Covered businesses must publish the last policy update date and update the required disclosures at least annually.",
-    ["Confirm whether the CCPA applies to the business.", "Check the published policy against its revision history."], "CCPA §1798.130(a)(5) and regulation §7011(e)(4)"),
+    ["Confirm whether the CCPA applies to the business.", "Check the published policy against its revision history."], "CCPA §1798.130(a)(5); regulation §7011(e)(4)"),
   california("california-rights", ["california_rights_disclosure_not_observed"],
     "The privacy policy of a covered business must describe applicable consumer rights and how to exercise them (§7011).",
     ["Check whether the operator is a for-profit business doing business in California that collects California residents’ personal information and decides how and why it is used.",
@@ -82,6 +84,14 @@ export const FINDING_APPLICABILITY_REGISTRY: readonly ApplicabilityEntry[] = [
   california("california-post-reject", ["california_post_reject_collection"],
     "Collection after Reject matters where the communicated choice covers the observed activity; California sale/sharing duties also depend on the processing involved.",
     ["Use the control wording and context to establish what was rejected.", "Match later collection to that choice, recipient purposes, sale/sharing representations and request restrictions."]),
+  { key: "california-reject-return-mismatch", findingIds: ["california_cross_page_reject_return_mismatch"], modes: ["ccpa_cpra"], scope: "california",
+    citationRule: "CCPA §1798.120; regulation §7026",
+    when: "A covered business must act on a valid request to opt out of selling or sharing personal information.",
+    scopeNote: "Confirm that the tested Reject control communicates a California sale or sharing opt-out and check which data flows the request covers.",
+    checks: ["Read the tested control’s wording and associated privacy notice to establish the choice it offers.",
+      "Check how the covered sale or sharing is handled after the request and compare it with the consent manager’s reported state."],
+    sources: [{ label: "CCPA · Civil Code §1798.120", url: "https://cppa.ca.gov/pdf/20260101_ccpa_statute.pdf#page=8" },
+      { label: "11 CCR §7026 · Sale or sharing opt-outs", url: "https://cppa.ca.gov/regulations/pdf/ccpa_statute_eff_20260101.pdf#page=50" }] },
   california("california-gpp", ["gpp_propagation_inconsistency"],
     "Conflicting downstream privacy signals can affect how an applicable GPC sale/sharing opt-out is communicated to recipients (§7025).",
     ["Compare supported GPP fields with GPC and the exact request or same-document CMP evidence.", "Check recipient use of those fields; inconsistency alone proves neither sale/sharing nor refusal of the opt-out."], "CCPA regulations §7025"),
@@ -103,6 +113,12 @@ export const FINDING_APPLICABILITY_REGISTRY: readonly ApplicabilityEntry[] = [
   eu("withdrawal", ["preference_withdrawal_control"],
     "When processing relies on consent, withdrawal must be as easy as giving it (GDPR Article 7(3)).",
     ["Compare the steps to give and withdraw consent.", "Check covered purposes and whether dependent services stop; a link alone does not establish effectiveness."], false, [consent]),
+  { key: "withdrawal-effectiveness", findingIds: [withdrawalFindingId], modes: ["gdpr_eprivacy"], scope: "gdpr",
+    citationRule: "GDPR Art. 7(3)",
+    when: "People can withdraw consent at any time. Processing that relies on that consent must stop when it is withdrawn.",
+    checks: ["Verify that the saved withdrawal stays in effect until the visitor makes a new choice.",
+      "Check which services rely on the withdrawn consent and whether they stop processing personal data."],
+    sources: [{ label: "GDPR · Article 7(3)", url: `${gdpr.url}#art_7` }, consent] },
   eu("consent-mechanism", ["consent_surface_observed"],
     "A consent mechanism is needed where the relevant operations require consent; a banner is not universally required for every website.",
     ["Identify consent-dependent operations and when they begin.", "Check purpose information, prior choice and any strict-necessity exemption."], true),

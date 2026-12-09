@@ -80,9 +80,6 @@ function parseLocalV2DagLambdaDebugOverrides(value: unknown): LocalV2DagLambdaDe
   if (scenarioResourceMode === "normal" || scenarioResourceMode === "lean" || scenarioResourceMode === "cmp_safe") {
     overrides.scenarioResourceMode = scenarioResourceMode;
   }
-  if (record.strongEvidenceMode === "webmd") {
-    overrides.strongEvidenceMode = "webmd";
-  }
   const actionFinalSettleMs = boundedDebugInteger(record.actionFinalSettleMs, 350, 10_000);
   if (actionFinalSettleMs !== null) {
     overrides.actionFinalSettleMs = actionFinalSettleMs;

@@ -1979,16 +1979,28 @@ function deriveTransportSecurityOutcomes(input: GdprEprivacyCoveragePolicyInput)
         { retainedEvidence },
       );
     })(),
-    transportOutcomeFromBoolean({
-      falseStatus: "Observed",
-      falseText: "No mixed-content HTTP subresources were retained for the scanned HTTPS page.",
-      nullText: "The mixed-content observation was not retained.",
-      retainedEvidence,
-      rowId: "transport_security_mixed_content",
-      trueStatus: "Gap observed",
-      trueText: "HTTP subresources were retained on an HTTPS page.",
-      value: getBoolean(summary, ["mixedContentObserved", "mixed_content_observed"]),
-    }),
+    (() => {
+      const mixedContent = getBoolean(summary, ["mixedContentObserved", "mixed_content_observed"]);
+      if (mixedContent === false && (retainedEvidence.finalScheme === "http" || retainedEvidence.pageHttpsObserved === false)) {
+        return makeOutcome(
+          "transport_security_mixed_content",
+          "Not testable",
+          "The starting page used HTTP. Mixed content requires an HTTPS page.",
+          transportEvidenceRef(summary),
+          { retainedEvidence },
+        );
+      }
+      return transportOutcomeFromBoolean({
+        falseStatus: "Observed",
+        falseText: "No mixed-content HTTP subresources were retained.",
+        nullText: "The mixed-content observation was not retained.",
+        retainedEvidence,
+        rowId: "transport_security_mixed_content",
+        trueStatus: "Gap observed",
+        trueText: "HTTP subresources were retained on an HTTPS page.",
+        value: mixedContent,
+      });
+    })(),
     (() => {
       const rowId = "transport_security_form_transport";
       const formTransportCount = getNumber(summary, ["formTransportCount", "form_transport_count"]);

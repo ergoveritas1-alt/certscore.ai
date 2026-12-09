@@ -1,3 +1,4 @@
+import { describeRuntimeCookieDuration } from "../../lib/scans/runtime-cookie-evidence";
 import { projectVerifiedClickOnlyPath } from "../../lib/scans/choice-path-execution";
 import { retainedConsentAssessment } from "../../lib/scans/after-action-report-eligibility";
 import { formatReportSeconds } from "../../lib/scans/report-time";
@@ -28,6 +29,7 @@ import {
 import { CollapsibleSectionCard } from "./collapsible-section-card";
 import { CopyJsonButton } from "./copy-json-button";
 import { DataCollectionSurfacesSection } from "./data-collection-surfaces-section";
+import { CrossPageRejectEvidenceCard } from "./cross-page-reject-evidence";
 import { ScanCompletedEvent } from "../analytics/data-layer-events";
 import { DiagnosticsPanel } from "./diagnostics-panel";
 import { EvidenceJsonBlock } from "./evidence-json-block";
@@ -530,16 +532,6 @@ function InventoryTypeIcon({ emphasized = false, type }: { emphasized?: boolean;
   );
 }
 
-function formatCookieLifespan(seconds: number | null) {
-  if (seconds === null) return "Not retained";
-  if (seconds === 0) return "Session";
-  const days = Math.round(seconds / 86_400);
-  if (days >= 365) return `${(days / 365).toFixed(days >= 730 ? 1 : 2)} years`;
-  if (days >= 1) return `${days} day${days === 1 ? "" : "s"}`;
-  const hours = Math.max(1, Math.round(seconds / 3_600));
-  return `${hours} hour${hours === 1 ? "" : "s"}`;
-}
-
 function getInventoryTypeDisclosureClasses(row: InventoryGroupRow) {
   const evidence = classifyInventoryEvidence(row);
   if (evidence === "Essential") {
@@ -594,18 +586,19 @@ function InventoryTypeDisclosure({ row }: { row: InventoryGroupRow }) {
               </dl>
             </div>
           ))}
-          {row.cookieDetails.map((cookie) => (
+          {row.cookieDetails.map((cookie) => {
+            const duration = describeRuntimeCookieDuration(cookie);
+            return (
             <div key={`${cookie.cookieName}:${cookie.domain ?? ""}`} className="rounded-lg border border-slate-100 bg-slate-50 p-2 text-[11px] leading-4">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-mono font-semibold text-slate-900">{cookie.cookieName}</span>
-                {cookie.longLived ? <span className="rounded-full bg-rose-100 px-1.5 py-0.5 text-[9px] font-semibold uppercase text-rose-700">&gt;12 months</span> : null}
                 {cookie.setByThirdPartyScript ? <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[9px] font-semibold uppercase text-amber-700">3rd-party script context</span> : null}
               </div>
               <p className="mt-1 text-slate-600">{cookie.description ?? "Purpose is not yet classified; manual review is recommended."}</p>
               <dl className="mt-1 grid grid-cols-[7rem_1fr] gap-x-2 text-slate-600">
                 <dt className="font-medium text-slate-500">Domain</dt><dd className="break-all">{cookie.domain ?? "Not retained"}</dd>
                 <dt className="font-medium text-slate-500">Path / partition</dt><dd className="break-all">{cookie.cookiePath ?? "/"} · {cookie.partitionContext ?? "unknown"}</dd>
-                <dt className="font-medium text-slate-500">Lifespan</dt><dd>{formatCookieLifespan(cookie.lifespanSeconds ?? null)}</dd>
+                {duration ? <><dt className="font-medium text-slate-500">{duration.label}</dt><dd>{duration.seconds.toLocaleString("en-US")} seconds</dd></> : null}
                 <dt className="font-medium text-slate-500">Purpose</dt><dd>{cookie.category || "Unknown"}</dd>
                 <dt className="font-medium text-slate-500">Necessity</dt><dd>{cookie.essentiality === "non_essential" ? "Non-essential" : cookie.essentiality === "essential" ? "Essential" : "Review required"}</dd>
                 <dt className="font-medium text-slate-500">Confidence</dt><dd>{typeof cookie.essentialityConfidence === "number" ? `${Math.round(cookie.essentialityConfidence * 100)}%` : cookie.essentialitySource === "unknown" ? "Not classified" : cookie.essentialitySource?.replaceAll("_", " ") ?? "Not retained"}</dd>
@@ -615,7 +608,8 @@ function InventoryTypeDisclosure({ row }: { row: InventoryGroupRow }) {
                 {cookie.classificationConflicts?.length ? <><dt className="font-medium text-amber-700">Classification</dt><dd className="text-amber-700">Conflicting retained classifications; review required.</dd></> : null}
               </dl>
             </div>
-          ))}
+            );
+          })}
           {row.cookieDetails.length === 0 ? <p className="rounded-lg border border-slate-100 bg-slate-50 p-2 text-[11px] text-slate-500">No cookie storage metadata was retained for this vendor.</p> : null}
         </div>
         <p className="mt-2 text-[10px] leading-4 text-slate-500">Cookie values are redacted; names, attributes, timing, and bounded initiator metadata are retained.</p>
@@ -8251,6 +8245,8 @@ export async function SharedScanDetailView({
 
           {isNoGoReport ? null : (
             <div className="space-y-5">
+              {getRecord(scanRecord.scan.scanConfigJson)?.fullSite === true && <CrossPageRejectEvidenceCard value={runtimeArtifacts?.crossPageRejectEvidence} scanId={scanRecord.scan.id}
+                auditedUrl={String(scanRecord.snapshot?.final_effective_url ?? "")} />}
               <RuntimeInventoryTable
                 presentationState={scanReportRenderProjection.runtimeInventoryPresentation}
                 projection={scanReportRenderProjection.runtimeInventory}

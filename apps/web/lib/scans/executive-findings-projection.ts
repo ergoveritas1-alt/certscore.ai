@@ -19,7 +19,7 @@ import {
   hasStrongFingerprintingEvidence
 } from "./promotion-evidence-contracts";
 import { evaluateTopFindingEligibility, type TopFindingEligibilityDecision } from "./top-finding-eligibility";
-import { evaluateCookieRetentionReview, COOKIE_RETENTION_THRESHOLDS } from "./cookie-retention-review";
+import { describeCookieRetentionReview, evaluateCookieRetentionReview } from "./cookie-retention-review";
 import { getRuntimeVendorDisclosureEvidence } from "./runtime-vendor-disclosure";
 import { getConsentControlLifecycleEvidence } from "./consent-control-lifecycle";
 import { getConsentGovernanceDisclosureEvidence } from "./consent-governance-disclosure";
@@ -1634,26 +1634,8 @@ function buildEvidencePreview(packet: UnifiedFindingDisplayPacket, findingId?: k
   }
 
   if (findingId === "long_lived_cookie_retention_review" && evidenceDetails?.cookieEvidence) {
-    const cookieEvidence = evidenceDetails.cookieEvidence as Record<string, unknown>;
-    const retainedCookies = Array.isArray(cookieEvidence.retainedRuntimeCookies)
-      ? cookieEvidence.retainedRuntimeCookies.filter((row): row is Record<string, unknown> => Boolean(row) && typeof row === "object")
-      : [];
-    const longest = cookieEvidence.longestObservedCookie && typeof cookieEvidence.longestObservedCookie === "object"
-      ? cookieEvidence.longestObservedCookie as Record<string, unknown>
-      : retainedCookies[0];
-    const trackingCount = evidenceDetails.counts?.longLivedTrackingCookieCount ?? 0;
-    const unknownCount = evidenceDetails.counts?.longLivedUnclassifiedCookieCount ?? 0;
-    return uniqueStrings([
-      trackingCount > 0
-        ? `${trackingCount} long-lived tracking cookies exceeded the ${COOKIE_RETENTION_THRESHOLDS.mainReviewDays}-day review threshold.`
-        : null,
-      unknownCount > 0
-        ? `${unknownCount} unclassified cookies exceeded the ${COOKIE_RETENTION_THRESHOLDS.mainReviewDays}-day review threshold and may need classification.`
-        : null,
-      longest
-        ? `Longest observed cookie: ${String(longest.name ?? "unknown")} on ${String(longest.domain ?? "unknown domain")}, ${Math.round(Number(longest.durationDays ?? 0))} days, ${String(longest.classification ?? longest.category ?? "unclassified")}.`
-        : null
-    ]).slice(0, 4);
+    const summary = (evidenceDetails.cookieEvidence.review as ReturnType<typeof describeCookieRetentionReview>)?.summary;
+    return summary ? [summary] : [];
   }
 
   if (findingId === "cross_domain_identifier_sharing_observed" && evidenceDetails) {
@@ -2637,19 +2619,19 @@ function buildCookieRetentionReviewEvidenceDetails(packet: UnifiedFindingDisplay
   }
 
   const longestCookie = [...review.evidence].sort((left, right) => (right.durationDays ?? 0) - (left.durationDays ?? 0))[0];
+  const presentation = describeCookieRetentionReview(review);
   return {
     counts: {
       longLivedCookieCount: review.evidence.length,
       longLivedTrackingCookieCount: review.evidence.filter((cookie) => cookie.category === "tracking" || cookie.category === "analytics").length,
       longLivedUnclassifiedCookieCount: review.evidence.filter((cookie) => cookie.category === "unknown" || cookie.category === "other").length,
       longestCookieDurationDays: Math.round(longestCookie?.durationDays ?? 0),
-      cookieRetentionReviewThresholdDays: COOKIE_RETENTION_THRESHOLDS.mainReviewDays
+      ...(presentation ? { cookieRetentionReviewThresholdDays: presentation.thresholdDays } : {})
     },
     cookieEvidence: {
       observed: true,
-      reviewThresholdDays: COOKIE_RETENTION_THRESHOLDS.mainReviewDays,
-      thresholdBasis:
-        "365 days is a CertScore.ai product review threshold for automated public-web observations, not a statutory cookie-lifetime limit.",
+      ...(presentation ? { review: presentation, reviewThresholdDays: presentation.thresholdDays,
+        thresholdBasis: "CertScore.ai product review threshold for automated public-web observations." } : {}),
       retainedRuntimeCookies: review.evidence.slice(0, 12),
       longestObservedCookie: longestCookie ?? null
     },
@@ -4942,19 +4924,8 @@ function buildExecutiveShortSummary(
 
   if (findingId === "long_lived_cookie_retention_review") {
     const details = buildCookieRetentionReviewEvidenceDetails(packet);
-    const longest = details?.cookieEvidence?.longestObservedCookie as Record<string, unknown> | null | undefined;
-    const count = details?.counts?.longLivedCookieCount ?? 0;
-    const trackingCount = details?.counts?.longLivedTrackingCookieCount ?? 0;
-    const unknownCount = details?.counts?.longLivedUnclassifiedCookieCount ?? 0;
-    const longestText = longest
-      ? ` Longest observed cookie: ${String(longest.name ?? "unknown")} on ${String(longest.domain ?? "unknown domain")} for about ${Math.round(Number(longest.durationDays ?? 0))} days.`
-      : "";
-    const subject = trackingCount > 0
-      ? `${trackingCount} persistent tracking or analytics cookie${trackingCount === 1 ? "" : "s"}`
-      : unknownCount > 0
-        ? `${unknownCount} persistent unclassified cookie${unknownCount === 1 ? "" : "s"}`
-        : `${count} persistent cookie${count === 1 ? "" : "s"}`;
-    return `CertScore.ai observed ${subject} with retained expiry evidence above the ${COOKIE_RETENTION_THRESHOLDS.mainReviewDays}-day review threshold. Review whether these lifetimes match stated retention, minimization, consent, opt-out, and disclosure practices.${longestText}`;
+    const review = details?.cookieEvidence?.review as ReturnType<typeof describeCookieRetentionReview>;
+    return review?.summary ?? "Cookie duration evidence was retained for review.";
   }
 
   if (findingId === "consent_dark_patterns_detected") {

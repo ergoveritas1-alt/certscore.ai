@@ -86,7 +86,7 @@ export const REGULATORY_REVIEW_TOPICS: RegulatoryReviewTopic[] = [
     why: "GPC communicates a sale/sharing opt-out. Verified advertising collection or an acknowledged signal with the applicable opt-out remaining off warrants checking whether the site and its services apply that choice.",
     rule: "CCPA §1798.135; regulations §§7025–7026", ruleUrl: "https://cppa.ca.gov/regulations/pdf/ccpa_updates_cyber_risk_admt_appr_text.pdf", cases: ["sephora"], priority: 100 } } },
   { id: "california-collection-review", title: "Activity under privacy-choice conditions", findingIds: ["california_collection_review"], contexts: { ccpa_cpra: {
-    why: "Review the purpose of the retained activity and the recipient’s role under the tested privacy choice.",
+    why: "If a recipient uses the data for advertising across websites, people may still be tracked after opting out. For businesses covered by California law, a valid opt-out must stop applicable sale or sharing of personal information.",
     rule: "California collection review", ruleUrl: california, cases: [], priority: 50 } } },
   { id: "california-opt-out-activity", title: "Activity after a sale/sharing opt-out", findingIds: ["california_sale_sharing_opt_out_activity"], contexts: { ccpa_cpra: {
     why: "An applicable sale/sharing opt-out must take effect for relevant data flows. Review whether the observed requests actually involve sale or sharing and whether the visitor’s recorded choice is applied by those services.",
@@ -97,12 +97,15 @@ export const REGULATORY_REVIEW_TOPICS: RegulatoryReviewTopic[] = [
   { id: "california-destination", title: "Broken privacy-choice destination", findingIds: ["california_privacy_choice_destination_error"], contexts: { ccpa_cpra: {
     why: "People need a working route to exercise applicable sale/sharing opt-out rights. A confirmed missing destination warrants repairing the route and checking available alternative methods.",
     rule: "CCPA §1798.135; regulations §§7013, 7026", ruleUrl: "https://cppa.ca.gov/regulations/pdf/ccpa_statute_eff_20260101.pdf", cases: [], priority: 95 } } },
+  { id: "california-reject-return-mismatch", title: "Reject choice did not carry over", findingIds: ["california_cross_page_reject_return_mismatch"], contexts: { ccpa_cpra: {
+    why: "A page that receives the recorded Reject choice should apply that choice during the return visit.",
+    rule: "California privacy-choice review", ruleUrl: california, cases: [], priority: 98 } } },
   { id: "california-post-reject", title: "Advertising collection after Reject", findingIds: ["california_post_reject_collection"], contexts: { ccpa_cpra: {
     why: "The observed collection followed a recorded cookie choice. Review the recipient’s activity and whether the control communicated a California sale or sharing choice.",
     rule: "CCPA §1798.120; regulation §7026", ruleUrl: "https://cppa.ca.gov/regulations/pdf/ccpa_statute_eff_20260101.pdf#page=50", cases: [], priority: 99 } } },
   { id: "california-policy-date", title: "Privacy policy revision date", findingIds: [CALIFORNIA_POLICY_DATE_FINDING], contexts: { ccpa_cpra: {
     why: "Covered businesses must display the policy’s last update date and update the required disclosures at least every 12 months.",
-    rule: "CCPA §1798.130(a)(5) and regulation §7011(e)(4)", ruleUrl: "https://cppa.ca.gov/regulations/pdf/ccpa_statute_eff_20260101.pdf#page=24", cases: [], priority: 35 } } },
+    rule: "CCPA §1798.130(a)(5); regulation §7011(e)(4)", ruleUrl: "https://cppa.ca.gov/regulations/pdf/ccpa_statute_eff_20260101.pdf#page=24", cases: [], priority: 35 } } },
   { id: "california-collection-notice", title: "Notice at collection unavailable or incomplete", findingIds: [CALIFORNIA_COLLECTION_NOTICE_FINDING], contexts: { ccpa_cpra: {
     why: "People should be able to find the applicable information before they share personal information. Retention periods or criteria help them understand how long it will be kept.",
     rule: "CCPA §1798.100(a); regulation §7012", ruleUrl: "https://cppa.ca.gov/regulations/pdf/ccpa_statute_eff_20260101.pdf#page=25", cases: [], priority: 95 } } },

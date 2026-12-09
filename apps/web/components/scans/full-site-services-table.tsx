@@ -1,6 +1,7 @@
 "use client";
 
 import { InventoryResourceProvider } from "./inventory-resource-details";
+import { useHasDetailedEvidence } from "./evidence-jump-link";
 import { ExpandRowsButton, ServiceResourceRows } from "./service-resource-rows";
 import type { ComponentProps } from "react";
 import type { ApiRuntimeEvidenceGraph } from "@certscore/api-contracts";
@@ -54,6 +55,7 @@ function ServiceDomains({ domains }: { domains: string[] }) {
 }
 
 export function FullSiteServices({ collapseVersion = 0, services, pageName, pageChoices, homepageGraph, scenario = "pre_consent" }: { collapseVersion?: number; scenario?: ApiRuntimeEvidenceGraph["scenario"]; services: Service[]; pageName: (id: string) => string; pageChoices: FullSiteReportResponse["pageChoices"]; homepageGraph?: ComponentProps<typeof InventoryResourceProvider>["projection"] }) {
+  const showPolicyDisclosure = useHasDetailedEvidence();
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
 
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: "priority", desc: false });
@@ -83,7 +85,7 @@ export function FullSiteServices({ collapseVersion = 0, services, pageName, page
               <th scope="row" className="px-3 font-normal"><div style={{ paddingLeft: path.length * 24 }} className="flex items-center gap-2">{path.length ? <span aria-hidden="true" className="text-slate-400">↳</span> : null}<ExpandRowsButton label={`${open ? "Collapse" : "Expand"} ${service.name}`} open={open} onClick={toggle} /><span className="inline-flex max-w-40 items-center gap-2 rounded-full border border-zinc-200 bg-white px-2 py-1 text-slate-800">{!branch.collection ? <VendorBrandIcon label={service.context.identity?.vendor ?? service.name} /> : null}<span className="min-w-0"><span title={service.name} className="block truncate">{service.name}</span>{open && (branch.directSite || unattributed || path.length || branch.residual) ? <span className="block truncate text-[10px] text-slate-500">{branch.directSite ? "Loaded directly by site" : unattributed || branch.residual ? "Source attribution unavailable" : branch.inferred ? "Loaded through parent · inferred" : "Loaded through parent"}</span> : null}</span></span></div></th>
               <td className="px-3 text-center">{summary.priority ? <InventoryEvidenceIcon evidence={summary.priority} description={`Highest branch priority · ${summary.priorityCount} ${summary.priority.toLowerCase()} ${summary.priorityCount === 1 ? "resource" : "resources"}`}/> : <span title="Unavailable">—</span>}</td>
               <td className="px-3"><InventoryPurposeList purposes={service.purposes}/></td>
-              <td className="px-3">{branch.collection ? <span title="See individual services">—</span> : <PolicyDisclosure context={service.context} label={service.name} />}</td>
+              {showPolicyDisclosure && <td className="px-3">{branch.collection ? <span title="See individual services">—</span> : <PolicyDisclosure context={service.context} label={service.name} />}</td>}
               <td className="px-3">{branch.collection ? <span title="See individual services for headquarters and destinations">—</span> : <DataTransferDisclosure location requestUrls={service.resources.filter(resource => resource.kind === "request").map(resource => resource.name)} context={service.context} serviceSummary label={service.name}
                 destinations={service.resources.flatMap(resource => resource.destinations ?? [])}
                 coverage={{ assessed: service.resources.reduce((total, row) => total + (row.destinationAssessedCount ?? 0), 0),
@@ -103,7 +105,7 @@ export function FullSiteServices({ collapseVersion = 0, services, pageName, page
   };
   const tableHead = (
         <thead className="sticky top-0 z-10 h-8 bg-zinc-50 text-[10px] uppercase tracking-wider text-zinc-500"><tr>
-          {columns.map(([key, label]) => <th key={label} scope="col" title={key === "resources" ? "Service rows: distinct resources. Expanded resource rows: retained observations, including repeats." : undefined} className={`h-8 whitespace-nowrap border-b ${key === "resources" ? "w-14 px-2 text-center" : "px-3"} ${label === "JSON" ? "sticky right-0 bg-zinc-50" : ""}`} aria-sort={key && sort.key === key ? sort.desc ? "descending" : "ascending" : undefined}><div className={`flex items-center gap-1 ${key === "resources" ? "justify-center" : ""}`}>{key ? <button type="button" className="flex items-center gap-1 rounded uppercase tracking-wider hover:text-sky-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-500" onClick={() => setSort(current => ({ key, desc: current.key === key && !current.desc }))}>{label}<span aria-hidden="true">{sort.key === key ? sort.desc ? "↓" : "↑" : "↕"}</span></button> : label === "JSON" ? <span className="sr-only">JSON evidence</span> : label}{label === "Priority" ? <InventoryPriorityHelp service/> : null}</div></th>)}
+          {columns.filter(([key]) => showPolicyDisclosure || key !== "policy").map(([key, label]) => <th key={label} scope="col" title={key === "resources" ? "Service rows: distinct resources. Expanded resource rows: retained observations, including repeats." : undefined} className={`h-8 whitespace-nowrap border-b ${key === "resources" ? "w-14 px-2 text-center" : "px-3"} ${label === "JSON" ? "sticky right-0 bg-zinc-50" : ""}`} aria-sort={key && sort.key === key ? sort.desc ? "descending" : "ascending" : undefined}><div className={`flex items-center gap-1 ${key === "resources" ? "justify-center" : ""}`}>{key ? <button type="button" className="flex items-center gap-1 rounded uppercase tracking-wider hover:text-sky-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-500" onClick={() => setSort(current => ({ key, desc: current.key === key && !current.desc }))}>{label}<span aria-hidden="true">{sort.key === key ? sort.desc ? "↓" : "↑" : "↕"}</span></button> : label === "JSON" ? <span className="sr-only">JSON evidence</span> : label}{label === "Priority" ? <InventoryPriorityHelp service/> : null}</div></th>)}
         </tr></thead>
   );
   return <section aria-label="Services inventory" className="min-w-0 bg-white">

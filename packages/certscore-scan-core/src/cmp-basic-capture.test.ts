@@ -48,6 +48,41 @@ test("CMP transport diagnostics join exact request identities and keep missing r
   assert.deepEqual(summarizeCmpTransport({ ...input, failures: [] }).failureCodes, []);
 });
 
+test("Klaro reads its visible notice and only binds cookie-backed storage", async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    const url = "https://example.test/";
+    // The Klaro wrapper has no visible box. Its fixed notice is the evidence scope.
+    await page.route(url, route => route.fulfill({ contentType: "text/html", body: `
+      <div class="klaro">
+        <aside class="cookie-notice" style="position:fixed;bottom:0">
+          <a href="/privacy-policy">Privacy policy</a>
+          <table><tr><th>Cookie name</th><th>Provider</th><th>Purpose</th><th>Duration</th></tr>
+          <tr><td>choice_cookie</td><td>Klaro</td><td>Stores choices</td><td>30 days</td></tr></table>
+        </aside>
+      </div>
+      <script>window.klaroConfig = {storageMethod: "cookie", storageName: "choice_cookie",
+        services: [{purposes: ["analytics"]}]};</script>` }));
+    await page.goto(url);
+    const input = { page, scanId: "klaro-notice", targetUrl: url, scanStartedAtMs: Date.now(),
+      readBinding: () => ({ url: page.url(), token: "loader" }), isCurrent: () => true, deferPublicPrivacyLinks: true };
+    const packet = await captureCmpBasicEvidence(input);
+    assert.equal(packet?.provider, "Klaro");
+    assert.deepEqual(packet.configuredCategories, ["analytics"]);
+    assert.equal(packet.declarations[0]?.name, "choice_cookie");
+    assert.equal(packet.configuredConsentCookies?.[0]?.name, "choice_cookie");
+    assert.equal(packet.privacyLinks[0]?.hitTargetBeforeAction, true);
+    await page.evaluate(() => {
+      const config = Object.getOwnPropertyDescriptor(window, "klaroConfig")!.value;
+      config.storageMethod = "localStorage";
+    });
+    assert.deepEqual((await captureCmpBasicEvidence(input))?.configuredConsentCookies, []);
+  } finally {
+    await browser.close();
+  }
+});
+
 test("deferred Cookiebot policy access checks the page after visual capture, restores scroll, and rejects foreign or changed documents",async()=>{
   const browser=await chromium.launch({headless:true});
   try{

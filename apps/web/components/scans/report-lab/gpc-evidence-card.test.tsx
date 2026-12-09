@@ -131,6 +131,7 @@ test("GPC request comparison sits directly in the GPC details before nested comp
  const html=renderToStaticMarkup(<GpcEvidenceIndexCard projection={measured} california />);
  const chartLabel = 'aria-label="Request counts by category"';
  assert.equal(html.split(chartLabel).length - 1, 1);
+ assert.match(html, /Classified requests in the first 1 s after document commit on each visit/);
  assert.match(html, /<\/figure>.*aria-label="GPC visit evidence"/);
  assert.doesNotMatch(html, /Across the GPC visit|Baseline and GPC visits|Requests in matched windows<\/th>/);
  assert.match(html,/Advertising &amp; marketing/);
@@ -232,7 +233,7 @@ test("a measured zero in both GPC categories stays separate from later activity 
   const html = renderToStaticMarkup(<GpcEvidenceIndexCard projection={result} california />);
   assert.ok(html.includes(renderToStaticMarkup(<GpcRequestBars comparison={tile.gpcWindow!} />)));
   assert.doesNotMatch(html, /Distinct flagged items|>NA<\/td>/);
-  assert.match(html, /4 cookie identities<\/summary><p[^>]*>At least 1 classified non-essential<\/p>/);
+  assert.match(html, /4 cookie identities<\/summary><p[^>]*>1 classified non-essential<\/p>/);
   assert.match(html, /2 of 4 identities available for classification/);
   assert.match(html, /unlisted_cookie/);
   assert.doesNotMatch(html, /Example Ads|Meta Pixel|baseline_cookie|Baseline vendor|opaque-legacy-key/);

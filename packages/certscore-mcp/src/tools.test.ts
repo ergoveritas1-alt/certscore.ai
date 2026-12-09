@@ -2391,3 +2391,20 @@ test("CMP snapshots and canonical guidance retain independent-visit wording in M
   assert.match(text,/A difference does not establish that GPC caused it/);assert.match(text,/site-recorded GPC receipt/);
   assert.match(text,/What to check/);assert.doesNotMatch(text,/fixture-loader|Opt-out changed because|gpc honored/i);
 });
+
+test("MCP bundles preserve cross-page Reject and present its bounded summary", () => {
+  const crossPageReject = { itemCount: 3, lowerBound: true, measuredPages: 1, incompletePages: 0, completedWithoutCount: 1, verifiedClicks: 2,
+    pages: [
+      { auditedUrl: "https://example.com/", status: "completed", verifiedClick: true, itemCount: null, observedItems: [] },
+      { auditedUrl: "https://example.com/dirty", status: "completed", verifiedClick: true, itemCount: 3, observedItems: ["analytics", "replay", "storage"],
+        returned: { observedWindowMs: 5006, decisionCookie: "sent", decisionReadback: "accepted", decisionReadbackLabel: "Accept read back on return",
+          prompt: { start: "hidden", end: "hidden" } } },
+    ] };
+  const bundle = buildScanBundle({ detail: "summary", maxBytes: 8000, report: null,
+    findings: { type: "certscore_finding_list", scanId: "scan_123", findings: [] },
+    scan: { type: "certscore_scan", scanId: "scan_123", domain: "example.com", url: "https://example.com/", status: "completed",
+      score: 78, scoreStatus: "final", siteAssessment: { scope: "full_site", gdprEprivacyScore: 78, ccpaCpraScore: 86,
+        scoredPages: 2, limitedPages: 0, crossPageReject } } as any });
+  assert.deepEqual(mcpScanBundleOutputSchema.parse(bundle).siteAssessment?.crossPageReject, crossPageReject);
+  assert.match(scanBundleText(bundle), /After rejecting on another page · 3 items observed · 2 verified clicks · 1 page/);
+});

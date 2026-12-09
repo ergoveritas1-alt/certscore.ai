@@ -1,3 +1,4 @@
+import { describeRuntimeCookieDuration } from "../../lib/scans/runtime-cookie-evidence";
 import { formNoticePlacement, formRequiredIndicator, formRequiredInstruction, formUploadDetails } from "../../lib/scans/form-review-details";
 import { formatReportSeconds, formatScanDurationSeconds, formatRetainedReportTiming } from "../../lib/scans/report-time";
 import { reportBrandDisplayName } from "../../lib/scans/report-brand-display-name";
@@ -20,7 +21,7 @@ import { pdfFrontmatter } from "./report-pdf-frontmatter";
 import { getGdprEprivacyPostureTone } from "../../lib/scans/regulatory-coverage-score";
 import { pdfAppendixActions, PDF_TOPIC_VERIFICATION } from "./report-pdf-actions";
 import { pdfSummaryTopics, type SummaryVisual } from "./report-pdf-summary";
-import { appendixEvidenceLines, pdfEvidenceTable } from "./report-pdf-appendices";
+import { appendixEvidenceLines, pdfEvidenceTable, pdfLaterReturnEvidence } from "./report-pdf-appendices";
 import { normalizeReportHeaderTheme, REPORT_HEADER_PALETTES, type ReportHeaderTheme } from "../../lib/report-header-theme";
 import { fitPdfText, pdfTextWidth, wrapPdfText } from "./report-pdf-fonts";
 import { gpcReaderSummary } from "../../lib/scans/gpc-reader-summary";
@@ -402,6 +403,9 @@ function reportLines(report: CanonicalReportExport, image: PdfImage | null, appU
   lines = sections.external;
   if(report.fullSite) {
     const f=report.fullSite, {state,counts,totals,timing}=f.summary;
+    const posture = report.reviewFocus === "ccpa_cpra" ? "ca" : "eu";
+    const pageScores = report.siteAssessment?.pageScores;
+    const formattedScore = (score: number | null | undefined) => score == null ? "Unavailable" : `${score}/100`;
     lines.push(...[
       sectionHeading("Scan scope and resource inventory"),
       ...wrappedLines(f.score?.choiceCoverage ? f.scope : `${f.scope}. Additional pages: Not assessed for consent, CMP, policy, GDPR transparency or transport.`),
@@ -412,6 +416,12 @@ function reportLines(report: CanonicalReportExport, image: PdfImage | null, appU
         ["Visible GPC acknowledgment", String(f.score.choiceCoverage.visibleGpcAcknowledgments)],
       ]) : []),
       ...(report.reviewFocus === "gdpr_eprivacy" ? wrappedLines(`${f.scoreScope} (overall, GDPR/ePrivacy-weighted): ${f.score?.value ?? "Unavailable"}/100. ${f.score?.scope ?? "Scored evidence unavailable."}`) : []),
+      ...(pageScores ? pdfEvidenceTable("site-page-scores", ["Report scope", posture === "ca" ? "California score" : "GDPR/ePrivacy score"], [
+        ["Full site", formattedScore(posture === "ca" ? report.siteAssessment?.ccpaCpraScore : report.siteAssessment?.gdprEprivacyScore)],
+        ...f.pages.filter(page => Object.hasOwn(pageScores, page.id)).map(page => [
+          page.finalUrl ?? page.url, formattedScore(pageScores[page.id]?.[posture]),
+        ]),
+      ], [388, 124]) : []),
       ...wrappedLines(`${f.condition} ${f.countingScope}`),
       ...wrappedLines(`Max pages including homepage: ${state.requested.maxPages}; requested concurrency: ${state.requested.concurrency}; wait between starts: ${formatReportSeconds(state.requested.waitSeconds * 1_000)}; region: ${state.region}.`),
       ...wrappedLines(`Effective concurrency: ${state.effective.concurrency}; effective wait: ${formatReportSeconds(state.effective.waitSeconds * 1_000)}. Status: ${state.status}; stop reason: ${state.stopReason??"In progress"}.`),
@@ -537,7 +547,10 @@ function reportLines(report: CanonicalReportExport, image: PdfImage | null, appU
       if (row.vendor === "Unknown" && related.length) lines.push(...wrappedLines(`Related service inventory: ${related.join("; ")}. Matched cookie name only; this cookie's purpose and setter remain unconfirmed.`, { size: 8 }));
       lines.push(...wrappedLines(`Domain / origin: ${join(row.domains)}. Setter attribution: ${row.setByThirdPartyScript === true ? "Third-party script observed" : "Not determined"}.`, { size: 8 }));
       for (const cookie of row.cookieDetails) {
-        lines.push(...wrappedLines(`Cookie: ${cookie.cookieName}; path ${cookie.path ?? "unavailable"}; observed expiry ${cookie.expiresAt ?? "unavailable"}; remaining lifetime ${cookie.lifespanSeconds ?? "unavailable"} seconds.`, { size: 8 }));
+        const duration = describeRuntimeCookieDuration(cookie);
+        lines.push(...wrappedLines(`Cookie: ${cookie.cookieName}; path ${cookie.path ?? "unavailable"}${cookie.expiresAt ? `; recorded expiry ${cookie.expiresAt}` : ""}.${
+          duration ? ` ${duration.label}: ${duration.seconds.toLocaleString("en-US")} seconds.` : ""
+        }`, { size: 8 }));
         if (cookie.description) lines.push(...wrappedLines(cookie.description, { size: 8 }));
         if (cookie.setterScriptUrl || cookie.sourceRequestUrl) lines.push(...wrappedLines(`Initiator: ${cookie.setterScriptUrl ?? cookie.sourceRequestUrl}`, { size: 8 }));
       }
@@ -1164,28 +1177,61 @@ function timelineCommands(events: Array<{ label: string; milliseconds: number }>
   return commands;
 }
 
-export function renderCanonicalReportPdf(
-  report: CanonicalReportExport,
-  options: {
+type PdfRenderOptions = {
     appUrl?: string;
     brandLogo?: ReportPdfVisualEvidence | null;
     brandName?: string;
     headerTheme?: ReportHeaderTheme;
     visualEvidence?: ReportPdfVisualEvidence | null;
     timeZone?: string;
-  } = {},
+};
+
+export type FocusedLaterReturnDocument = {
+  scan: { id: string; domainHostname: string | null };
+  title: string;
+  fixture: string;
+  reviewFocusLabel: string;
+  timing: { targetGapMs: number; observationWindowMs: number };
+  siteAssessment: NonNullable<CanonicalReportExport["siteAssessment"]>;
+};
+
+export function focusedLaterReturnDocumentLines(report: FocusedLaterReturnDocument): PdfLine[] {
+  const layout = { text: (value: unknown, size = 9) => wrappedLines(String(value), { size }), heading: sectionHeading };
+  return [
+    { ...sectionHeading(report.title), destination: "later-return" },
+    ...wrappedLines(
+      `Saved run with a ${report.timing.targetGapMs / 1000}-second wait covering ${report.fixture}. ` +
+      `Each return was observed for ${formatReportSeconds(report.timing.observationWindowMs)}.`, { gapAfter: 8 }),
+    ...pdfLaterReturnEvidence(report.siteAssessment.laterRejectReturns, layout, false),
+    ...pdfLaterReturnEvidence(report.siteAssessment.laterWithdrawalReturns, layout, true),
+  ];
+}
+
+export function renderFocusedLaterReturnPdf(report: FocusedLaterReturnDocument) {
+  return renderReportPdf(report, {}, undefined, focusedLaterReturnDocumentLines(report));
+}
+
+export function renderCanonicalReportPdf(source: CanonicalReportExport, options: PdfRenderOptions = {}) {
+  const report = scopeCanonicalReportPdf(source);
+  return renderReportPdf(report, options, report);
+}
+
+function renderReportPdf(
+  report: Pick<CanonicalReportExport, "reviewFocusLabel" | "scan"> | FocusedLaterReturnDocument,
+  options: PdfRenderOptions,
+  canonical?: CanonicalReportExport,
+  focusedLines: PdfLine[] = [],
 ) {
-  report=scopeCanonicalReportPdf(report);
   const headerTheme = normalizeReportHeaderTheme(options.headerTheme);
   const palette = REPORT_HEADER_PALETTES[headerTheme];
   const image = decodePdfImage(options.visualEvidence);
   const brandLogo = decodePdfImage(options.brandLogo, options.brandName ? [255, 255, 255] : palette.matte);
   const brandName = reportBrandDisplayName(options.brandName);
-  const visualFocus = image && options.visualEvidence ? pdfConsentVisualFocus(report, { width: image.width, height: image.height, sha256: createHash("sha256").update(options.visualEvidence.body).digest("hex") }) : null;
+  const visualFocus = canonical && image && options.visualEvidence ? pdfConsentVisualFocus(canonical, { width: image.width, height: image.height, sha256: createHash("sha256").update(options.visualEvidence.body).digest("hex") }) : null;
   const timeZone = pdfTimeZone(options.timeZone) ?? "UTC";
-  const contentLines = reportLines(report, image, options.appUrl ?? "https://certscore.ai", visualFocus);
+  const contentLines = canonical ? reportLines(canonical, image, options.appUrl ?? "https://certscore.ai", visualFocus) : focusedLines;
   assertPublicReportPdfContent(contentLines.flatMap(line => [line.text, line.href ?? "", ...(line.cells?.flat() ?? [])]));
-  const pages: PdfLine[][] = [[], ...paginate(contentLines)];
+  const pages = canonical ? [[], ...paginate(contentLines)] : paginate(contentLines);
   const topicPages = new Map<string, number>();
   pages.forEach((lines, index) => lines.forEach(line => { if (line.chapterTitle && line.destination) topicPages.set(line.destination, index + 1); }));
   const objects: string[] = [];
@@ -1204,20 +1250,20 @@ export function renderCanonicalReportPdf(
     ? add(`<< /Type /XObject /Subtype /Image /Width ${brandLogo.width} /Height ${brandLogo.height} /ColorSpace ${brandLogo.colorSpace} /BitsPerComponent ${brandLogo.bitsPerComponent} /Filter ${brandLogo.filter} /Length ${brandLogo.body.byteLength}${brandLogo.colorSpace === "/DeviceCMYK" ? " /Decode [1 0 1 0 1 0 1 0]" : ""} >>\nstream\n${brandLogo.body.toString("latin1")}\nendstream`)
     : null;
   const pageIds: number[] = [];
-  const destinations = new Map<string, { pageIndex: number; y: number }>([["executive", { pageIndex: 0, y: 790 }]]);
+  const destinations = new Map<string, { pageIndex: number; y: number }>(canonical ? [["executive", { pageIndex: 0, y: 790 }]] : []);
 
   pages.forEach((pageLines, pageIndex) => {
     let y = 790;
     const commands: string[] = [
       "1 1 1 rg 0 0 612 842 re f",
-      pageIndex === 0
+      canonical && pageIndex === 0
         ? `${palette.background} rg 0 716 612 126 re f`
         : `${palette.background} rg 0 812 612 30 re f\n0.055 0.647 0.914 rg 0 809 612 3 re f\nBT /F2 8 Tf ${palette.foreground} rg 50 823 Td (${pdfString(fitPdfText(`${brandName}  -  ${report.reviewFocusLabel} evidence report`, 512, 8, true))}) Tj ET`,
     ];
     if (pageIndex === 0 && brandLogo) {
       commands.push(brandLogoCommand(brandLogo));
     }
-    const executive = pageIndex === 0 ? executivePage(report, Boolean(brandLogo), headerTheme, topicPages, timeZone, brandName) : null;
+    const executive = canonical && pageIndex === 0 ? executivePage(canonical, Boolean(brandLogo), headerTheme, topicPages, timeZone, brandName) : null;
     if (executive) commands.push(...executive.commands);
     const annotations: number[] = (executive?.links ?? []).map(link =>
       add(`<< /Type /Annot /Subtype /Link /Rect [${link.rect.join(" ")}] /Border [0 0 0] /Dest (${link.topic}) >>`));
@@ -1282,7 +1328,7 @@ export function renderCanonicalReportPdf(
     commands.push(`BT /F1 8 Tf 0.392 0.455 0.545 rg 50 41 Td (${pdfString(fitPdfText(`${brandName}  |  ${report.scan.domainHostname ?? "Website report"}`, 370, 8))}) Tj ET`);
     commands.push(`BT /F1 7.5 Tf 0.392 0.455 0.545 rg 50 28 Td (${pdfString(`Scan ID: ${report.scan.id}`)}) Tj ET`);
     commands.push(`BT /F1 7.5 Tf 0.392 0.455 0.545 rg 50 15 Td (${pdfString(REPORT_EXPORT_DISCLAIMER)}) Tj ET`);
-    if (pageIndex > 0) {
+    if (canonical && pageIndex > 0) {
       commands.push("BT /F2 8 Tf 0.04 0.47 0.64 rg 440 41 Td (Summary) Tj ET");
       annotations.push(add("<< /Type /Annot /Subtype /Link /Rect [436 37 483 50] /Border [0 0 0] /Dest (executive) >>"));
     }
@@ -1303,7 +1349,7 @@ export function renderCanonicalReportPdf(
   if (workpaperDestination) for (const topic of PDF_REPORT_TOPICS) destinations.set(`${topic.id}-sources`, workpaperDestination);
   const destinationNames = [...destinations.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([name, target]) => `(${name}) [${pageIds[target.pageIndex]} 0 R /XYZ null ${target.y + 20} null]`).join(" ");
   const outlineId = add("");
-  const chapters = [{ id: "executive", title: "Executive summary" }, { id: "findings", title: "Top issues and remediation" }, { id: "retest", title: "How to re-test" }, ...(pdfOtherReviewGroups(report).length ? [{ id: "other-findings", title: "Other report findings" }] : []), ...PDF_REPORT_TOPICS.map((topic, index) => ({ id: topic.id, title: `Appendix ${String.fromCharCode(65 + index)}: ${topic.title}` })), { id: "methodology", title: "Methodology and limitations" }];
+  const chapters = canonical ? [{ id: "executive", title: "Executive summary" }, { id: "findings", title: "Top issues and remediation" }, { id: "retest", title: "How to re-test" }, ...(pdfOtherReviewGroups(canonical).length ? [{ id: "other-findings", title: "Other report findings" }] : []), ...PDF_REPORT_TOPICS.map((topic, index) => ({ id: topic.id, title: `Appendix ${String.fromCharCode(65 + index)}: ${topic.title}` })), { id: "methodology", title: "Methodology and limitations" }] : [{ id: "later-return", title: "Later-return evidence" }];
   const chapterIds = chapters.map(() => add(""));
   chapters.forEach((chapter, index) => {
     const id = chapterIds[index]!;

@@ -4,9 +4,11 @@ import { buildSitePriorityReview } from "../../lib/scans/full-site-priority-revi
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createRequire } from "node:module";
+import { canonicalEvidenceBundleSchema } from "@certscore/contracts";
 const require = createRequire(import.meta.url);
 (require.cache as Record<string, unknown>)[require.resolve("server-only")] = { exports: {}, loaded: true };
 const { countAssessedNonEssentialStorage, isFullSiteScoringCaptureComplete, mergeSiteChecklistRows, projectFullSiteScoringEvidence } = require("./full-site-score") as typeof import("./full-site-score");
+const { projectFullSiteChoiceEvidence } = require("./full-site-choice-evidence") as typeof import("./full-site-choice-evidence");
 import { deriveGdprEprivacyCoverageChecklist } from "../../lib/scans/gdpr-eprivacy-coverage-checklist";
 import { deriveGdprEprivacyCoveragePolicyOutcomes } from "../../lib/scans/gdpr-eprivacy-coverage-policy";
 import { deriveCanonicalOverallScoreForReport, deriveCanonicalOverallScoreExplanationForReport } from "./canonical-overall-score";
@@ -21,6 +23,47 @@ function storage(names: string[]) {
   });
 }
 const score = (rows: ReturnType<typeof baseline>) => deriveCanonicalOverallScoreForReport({ scanRecord: { runtimeArtifacts: null }, checklistRows: rows, unifiedFindings: [] });
+
+test("a discovered page checklist uses only its bound first-layer control assessment", () => {
+  const url = "https://example.test/rtl";
+  const startedAt = "2026-07-27T18:04:00.000Z";
+  const visit = {
+    parentScanId: "site", pageJobId: "rtl", attemptId: "visit", configurationHash: "a".repeat(64),
+    requestedUrl: url, finalUrl: url,
+  };
+  const evidence = { cookieEvents: [], networkEvents: [] };
+  const retained = {
+    version: "crawl_page_privacy.v1", parentScanId: visit.parentScanId, pageId: visit.pageJobId,
+    attemptId: visit.attemptId, configurationHash: visit.configurationHash, region: "us-west-1",
+    requestedUrl: url, finalUrl: url,
+    baseline: {
+      ...evidence, scanId: visit.attemptId, url, normalizedUrl: url, region: "us-west-1", startedAt, completedAt: startedAt,
+      scanProfile: { profileId: "consent", label: "Consent fixture", targetDurationMs: 1000, internalBudgetMs: 1000, enabledModules: [] },
+      modulesRun: [], runtimeTimeline: [], cookieSnapshots: [], storageSnapshots: [], scriptEvents: [], iframeEvents: [],
+      screenshots: [], normalizedVendorObservations: [], derivedRuntimeSignals: {}, artifactRefs: [],
+      scannerVersion: "fixture", schemaVersion: "2.0",
+      domSnapshots: [{ artifactId: "dom", capturedAtMs: 100, consentStateAtTime: "pre_consent",
+        pagePhase: "dom_content_loaded", path: "dom.html", url }],
+      consentUiObservations: [{
+        observationId: "first-layer", observedAtMs: 100, documentUrl: url, likelyPresent: true,
+        layerInspected: "first_layer", captureStatus: "observed", captureDiagnostics: { completedChannels: ["dom_inventory"] },
+        basis: ["structured_controls"], confidence: 1,
+        controls: [
+          { actionType: "accept_all", label: "Accept all", visible: true, layer: "first_layer" },
+          { actionType: "reject_all", label: "Reject all", visible: true, layer: "first_layer" },
+          { actionType: "manage_preferences", label: "Options", visible: true, layer: "first_layer" },
+        ],
+      }],
+    },
+  };
+  const choice = projectFullSiteChoiceEvidence({ ...retained, baseline: canonicalEvidenceBundleSchema.parse(retained.baseline) }, visit, "us-west-1");
+  assert(choice?.consentControlAssessment);
+  const rows = projectFullSiteScoringEvidence(evidence, visit.pageJobId, visit.configurationHash, url, choice)!;
+  for (const id of ["accept_consent_control", "reject_all_path_availability", "options_settings_preferences_control"]) {
+    assert.equal(rows.find(row => row.id === id)?.evidenceState, "observed", id);
+  }
+  assert.equal(projectFullSiteChoiceEvidence(retained, { ...visit, attemptId: "other-visit" }, "us-west-1"), null);
+});
 
 test("partial HTTP error inventory is excluded before retained evidence enters scoring", () => {
   const observation = { status: "completed" as const, httpStatus: 200, failureKind: null };

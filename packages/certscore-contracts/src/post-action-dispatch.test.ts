@@ -10,44 +10,6 @@ test("post-action dispatch remains default off", () => {
   }), {});
 });
 
-test("owned Accept and Reject canaries use independent recipes and staggered starts", () => {
-  const reject = buildPostActionObservationDispatchConfigs({
-    intent: {
-      orchestrationMode: "sharded",
-      postRefusalRejectWorkerEnabled: true,
-      postRefusalRejectWorkerRolloutMode: "owned_canary",
-    },
-    scanId: "scan-reject",
-    targetUrl: "https://ergoveritas.com/.well-known/certscore-canary/post-refusal/reject-honored.html",
-  });
-  const accept = buildPostActionObservationDispatchConfigs({
-    intent: {
-      orchestrationMode: "sharded",
-      postAcceptWorkerEnabled: true,
-      postAcceptWorkerRolloutMode: "owned_canary",
-    },
-    scanId: "scan-accept",
-    targetUrl: "https://ergoveritas.com/.well-known/certscore-canary/post-accept/accept-honored.html",
-  });
-
-  assert.equal(reject.postRefusalObservation?.dispatchDelayMs, 500);
-  assert.equal(reject.postRefusalObservation?.actionSearchTimeoutMs, 14_000);
-  assert.equal(reject.postRefusalObservation?.resolver.kind, "canonical_cmp_registry");
-  assert.equal(accept.postAcceptObservation?.dispatchDelayMs, 1_000);
-  assert.equal(accept.postAcceptObservation?.observationWindowMs, 3_000);
-  assert.equal(accept.postAcceptObservation?.resolver.kind, "canonical_cmp_registry");
-  assert.equal(accept.postRefusalObservation, undefined);
-  assert.equal(buildPostActionObservationDispatchConfigs({
-    intent: {
-      orchestrationMode: "sharded",
-      postAcceptWorkerEnabled: true,
-      postAcceptWorkerRolloutMode: "owned_canary",
-    },
-    scanId: "scan-accept-query",
-    targetUrl: "https://ergoveritas.com/.well-known/certscore-canary/post-accept/accept-honored.html?variant=other",
-  }).postAcceptObservation, undefined);
-});
-
 test("ordinary public Accept dispatch requires all-eligible exact HTTPS authorization", () => {
   const ownedOnly = buildPostActionObservationDispatchConfigs({
     intent: {
@@ -83,51 +45,30 @@ test("ordinary public Accept dispatch requires all-eligible exact HTTPS authoriz
   );
 });
 
-test("joint ErgoVeritas canaries dispatch both lanes only for exact root URLs", () => {
-  for (const hostname of ["ergoveritas.com", "www.ergoveritas.com"]) {
-    for (const pathname of ["/testar1.html", "/testar2.html", "/sample_09_03_26_01.html"]) {
-      const result = buildPostActionObservationDispatchConfigs({
-        intent: {
-          orchestrationMode: "sharded",
-          postAcceptWorkerEnabled: true,
-          postAcceptWorkerRolloutMode: "owned_canary",
-          postRefusalRejectWorkerEnabled: true,
-          postRefusalRejectWorkerRolloutMode: "owned_canary",
-        },
-        scanId: `scan-${hostname}-${pathname}`,
-        targetUrl: `https://${hostname}${pathname}`,
-      });
-
-      assert.equal(result.postRefusalObservation?.dispatchDelayMs, 500);
-      assert.equal(result.postAcceptObservation?.dispatchDelayMs, 1_000);
-      assert.equal(result.postRefusalObservation?.interactionAuthorization.kind, "owned_canary");
-      assert.equal(result.postAcceptObservation?.interactionAuthorization.kind, "owned_canary");
-    }
-  }
-
-  for (const suffix of ["?variant=other", "#other"]) {
-    const result = buildPostActionObservationDispatchConfigs({
-      intent: {
-        orchestrationMode: "sharded",
-        postAcceptWorkerEnabled: true,
-        postRefusalRejectWorkerEnabled: true,
-      },
-      scanId: `scan-inexact-${suffix}`,
-      targetUrl: `https://ergoveritas.com/testar1.html${suffix}`,
+test("former owned canary pages use ordinary public dispatch rules for both actions", () => {
+  const intent = {
+    orchestrationMode: "sharded",
+    postAcceptWorkerEnabled: true,
+    postRefusalRejectWorkerEnabled: true,
+  };
+  for (const targetUrl of [
+    "https://ergoveritas.com/testar1.html",
+    "https://www.ergoveritas.com/.well-known/certscore-canary/post-refusal/reject-honored.html",
+    "https://example.com/preferences",
+  ]) {
+    assert.deepEqual(buildPostActionObservationDispatchConfigs({ intent, scanId: "scan-off", targetUrl }), {});
+    const active = buildPostActionObservationDispatchConfigs({
+      intent: { ...intent, postAcceptWorkerRolloutMode: "all_eligible", postRefusalRejectWorkerRolloutMode: "all_eligible" },
+      scanId: "scan-eligible",
+      targetUrl,
     });
-    assert.equal(result.postAcceptObservation, undefined);
-    assert.equal(result.postRefusalObservation, undefined);
+    for (const observation of [active.postAcceptObservation, active.postRefusalObservation]) {
+      assert.equal(observation?.interactionAuthorization.kind, "scan_target_resolution");
+      if (observation?.interactionAuthorization.kind === "scan_target_resolution") {
+        assert.equal(observation.interactionAuthorization.requestedUrl, targetUrl);
+      }
+    }
+    assert.equal(active.postAcceptObservation?.dispatchDelayMs, 1_000);
+    assert.equal(active.postRefusalObservation?.dispatchDelayMs, 500);
   }
-
-  const lookalikeHost = buildPostActionObservationDispatchConfigs({
-    intent: {
-      orchestrationMode: "sharded",
-      postAcceptWorkerEnabled: true,
-      postRefusalRejectWorkerEnabled: true,
-    },
-    scanId: "scan-lookalike-host",
-    targetUrl: "https://www.ergoveritas.com.example.net/testar1.html",
-  });
-  assert.equal(lookalikeHost.postAcceptObservation, undefined);
-  assert.equal(lookalikeHost.postRefusalObservation, undefined);
 });

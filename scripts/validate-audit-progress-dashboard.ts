@@ -3,6 +3,7 @@ import {verifyMasterValueParity} from './lib/audit-master-parity';
 import {COVERAGE_MATRIX} from "./lib/audit-progress-coverage-matrix";
 import {COVERAGE_MAP} from "./lib/audit-progress-coverage";
 import {verifyChoiceEvidence} from './lib/audit-progress-choice-verification';
+import {assertPriorMetricContinuity} from './lib/audit-progress-continuity';
 /** Offline publication gate. Recomputes every aggregate and CSV from retained rows. */
 import assert from 'node:assert/strict';import {readFileSync,writeFileSync,realpathSync} from 'node:fs';import path from 'node:path';import {createHash} from 'node:crypto';
 import {progressEngine} from './lib/audit-progress-engine';import {makeContracts} from './lib/audit-progress-contracts';import {verifyProgressPins} from './lib/audit-progress-pins';
@@ -24,7 +25,12 @@ assert.equal(browser.checks.broadOptOutAssessment,true);
 assert.deepEqual(data.coverageMatrix,COVERAGE_MATRIX);for(const area of COVERAGE_MATRIX.areas)for(const item of area.items)for(const id of item.metricIds)assert.ok([...data.metrics,...data.quantities].some(m=>m.id===id),"Coverage item references missing measure: "+id);assert.deepEqual(data.coverageMap,COVERAGE_MAP);assert.deepEqual(data.toolSources,verifyProgressPins());assert.equal(data.errors.length,0);assert.equal(new Set(data.rows.map((r:any)=>r.scanId)).size,data.rows.length);
 assert.deepEqual(read('metric-contracts.json'),makeContracts(data.metrics,data.quantities));assert.equal(data.metricContractVersion,'certscore.audit-metrics.v1');
 const previousFile=path.resolve(root,'../../../latest/dashboard.json');
-try {const previous=JSON.parse(readFileSync(previousFile,'utf8'));for(const m of previous.metrics)assert.ok(data.metrics.some((n:any)=>n.id===m.id||n.id==='sealed.'+m.id),`Prior metric lost: ${m.id}`);for(const q of previous.quantities)assert.ok(data.quantities.some((n:any)=>n.id===q.id),`Prior quantity lost: ${q.id}`);}catch(error:any){if(error.code!=='ENOENT')throw error;}
+try {
+  const previous = JSON.parse(readFileSync(previousFile, 'utf8'));
+  assertPriorMetricContinuity(previous, data);
+} catch (error) {
+  if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+}
 const retainedProof=structuredClone(data.rows),recovery=applyRetainedReports(retainedProof,data.retainedReports??[]);assert.equal(recovery.matched,data.retainedReportCoverage?.matched??0,'Retained report cohort changed');for(let i=0;i<data.rows.length;i++){for(const m of data.metrics)assert.equal(retainedProof[i].states[m.id],data.rows[i].states[m.id],'Unapplied retained report metric '+m.id);assert.deepEqual(retainedProof[i].measurements,data.rows[i].measurements,'Unapplied original-artifact counts');}
 if(data.retainedReportCoverage?.inputCoverage){assert.deepEqual(recovery.inputCoverage,data.retainedReportCoverage.inputCoverage,'Retained input coverage changed');for(let i=0;i<data.rows.length;i++)assert.equal(retainedProof[i].retainedReportInput,data.rows[i].retainedReportInput,'Retained input disposition changed');}
 for(const [index,proof] of retainedProof.entries())for(const key of RETAINED_CLICK_ACTIVITY_KEYS){

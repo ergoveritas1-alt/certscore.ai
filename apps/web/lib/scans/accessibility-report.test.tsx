@@ -162,7 +162,7 @@ test("snapshot stays brief and directs readers to full, escaped accessibility ev
   assert.doesNotMatch(detailed, /<input id>/);
   const review = { ...observation, status: "limited" as const, violations: [], reviewItems: observation.violations, limitations: ["rules_need_review"] };
   const html = renderToStaticMarkup(<AccessibilityEvidence audit={projectAccessibilityAuditSummary(accessibilityProjectionFixture(review))!} observation={review} />);
-  assert.match(html, /0 issues.*4 checks need manual review/s);
+  assert.match(html, /0 issues.*The accessibility audit ran\. 4 checks need manual review\./s);
   assert.match(html, /Manual checks/);
   assert.match(html, />Manual check</);
   assert.equal((html.match(/<span[^>]*>Manual check<\/span>/g) ?? []).length, review.reviewItems.length, "individual manual-check badges contain text only");

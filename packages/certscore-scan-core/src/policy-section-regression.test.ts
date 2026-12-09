@@ -284,3 +284,32 @@ test("purpose selection prefers a data-bound table over the retained customer-ro
   assert.ok(witness?.selectedPolicySectionExcerpt.includes("process payments"));
   assert.ok(!witness?.selectedPolicySectionExcerpt.includes("Our customer decides"));
 });
+
+test("a compact schedule retains each disclosed duration for its named record category", () => {
+  const statements = [
+    "We retain support messages for 90 days after closing the support request, then delete them.",
+    "We keep optional email subscription details for 30 days after you unsubscribe.",
+    "We retain routine application event logs for 14 days from collection.",
+  ];
+  const sourceUrl = "https://example.test/privacy";
+  const observed = (text: string) => retainedArticle13SectionEvidenceFromSections(extractPolicySections({
+    html: `<main><h2>Data retention periods</h2><p>${text}</p></main>`,
+    visibleText: `Data retention periods\n${text}`,
+    sourceUrl,
+  }), sourceUrl).find(row => row.coverageArea === "data_retention");
+  for (const statement of statements) {
+    assert.equal(article13DisclosureRejectReason(statement, "data_retention", { mode: "scan_core" }), null);
+  }
+  const schedule = statements.join(" ");
+  const evidence = observed(schedule);
+  assert.equal(evidence?.signalObserved, "observed");
+  assert.equal(evidence?.selectedPolicySectionExcerpt, schedule);
+  for (const text of [
+    "Our team keeps records for as long as we think is appropriate.",
+    "We keep replacement batteries for 90 days in our warehouse.",
+    "We retain support messages for 90 days after closing the support request?",
+  ]) {
+    assert.notEqual(article13DisclosureRejectReason(text, "data_retention", { mode: "scan_core" }), null);
+    assert.notEqual(observed(text)?.signalObserved, "observed");
+  }
+});

@@ -1,5 +1,4 @@
 import { COOKIE_SCRIPT_ACCEPT_ROLE_SELECTOR, COOKIE_SCRIPT_ACCEPT_IDS, COOKIE_SCRIPT_REJECT_ROLE_SELECTOR, COOKIE_SCRIPT_REJECT_IDS } from "./cookiescript-reject-selector.js";
-import { CAIA_ACCEPT_CONTROL } from "@certscore/contracts";
 import { exactNativeConsentButtonSelector, exactAcceptSelectorCaptureEnabled, exactRejectSelectorCaptureEnabled } from "./exact-native-consent-button-selector.js";
 import type { Frame, Page } from "playwright";
 import { AEM_LEGAL_FOOTER_LINK_SELECTOR } from "./consent-footer-opt-out.js";
@@ -25,6 +24,7 @@ import {
   type ConsentControlInspection,
   type InitialConsentSelection,
   classifyConsentControlLinkDestination,
+  type ConsentControlLinkDestination,
   hasUnresolvedConsentDecision,
   UNRESOLVED_CONSENT_DECISION,
   consentControlTerms,
@@ -37,6 +37,8 @@ import {
   type ConsentControlLabelClassification,
   type ConsentControlLabelClassifierInput,
   type ConsentControlVisualComparison,
+  type ConsentIframeVisualCapture,
+  consentVisualSurround,
   type ConsentMainFrameVisualCapture,
   type SupportedPrivacyEvidenceLocale,
 } from "@certscore/contracts";
@@ -198,7 +200,7 @@ export interface ConsentControlCandidateEvidence {
   classifierConfidence: number;
   consentContextConfirmed?: boolean;
   labelBinding?: { version: "adjacent_text_node.v1"; text: string };
-  linkDestination?: "same_document" | "other_document" | "unverified";
+  linkDestination?: ConsentControlLinkDestination;
   diagnosticClassifications?: ConsentControlDiagnosticClassification[];
   effectiveVisibility?: "direct" | "visible_via_actionable_proxy";
   actionableControlCandidateId?: string;
@@ -240,6 +242,7 @@ export interface ConsentControlGeometryArtifact {
   captureTiming?: {version: "consent_geometry_capture_timing.v1"; mainFrameCompletedAt: string; completedAt: string};
   firstLayerOptOutGeometry?: FirstLayerOptOutGeometryDiagnostic;
   mainFrameVisualCapture?: ConsentMainFrameVisualCapture;
+  iframeVisualCapture?: ConsentIframeVisualCapture;
   drupalOverflowGeometry?: DrupalOverflowGeometry;
   drupalOverflowRejectGeometry?: DrupalOverflowGeometry<"reject">;
   viewport: {
@@ -442,8 +445,7 @@ export async function captureConsentControlGeometry(
     drupalAcceptBannerSelector: options.verifyDrupalOverflow ? DRUPAL_ACCEPT_BANNER_SELECTOR : undefined,
     drupalRejectScope: options.verifyDrupalOverflow ? DRUPAL_NO_THANKS_REJECT_CONTROL : undefined,
   };
-  const exactSelectorCapture = exactAcceptSelectorCapture || exactRejectSelectorCapture ||
-    page.url() === CAIA_ACCEPT_CONTROL.targetUrl;
+  const exactSelectorCapture = exactAcceptSelectorCapture || exactRejectSelectorCapture;
   const geometrySource = exactSelectorCapture
     ? `(input) => { const __name = (fn) => fn; return (${collectConsentGeometryInPage.toString()})(input, (${exactNativeConsentButtonSelector.toString()})); }`
     : undefined;
@@ -571,6 +573,39 @@ export async function captureConsentControlGeometry(
     candidates: candidates.filter(c => isRelevantConsentInspectionCandidate(c))
       .slice(0, 160).map(c => ({ candidateId: c.candidateId, ...classifyConsentInspectionRole(c) })),
   };
+  // Keep action geometry frame-local. The optional owner read establishes only
+  // how a direct iframe's two controls map into the existing viewport image.
+  const visualDocument = options.documentIdentity;
+  const visualImage = options.screenshotArtifactRef;
+  let iframeVisualCapture: ConsentIframeVisualCapture | undefined;
+  if (structuralComplete && options.timeoutMs && mainFrameResult && visualImage && visualDocument?.source === "cdp_loader_id" &&
+      Number.isInteger(options.visualFrameRevisionBeforeImage) && options.visualFrameRevisionBeforeImage === mainFrameResult.frameRevision &&
+      !hasUnresolvedConsentDecision({ candidates, controlInspection })) {
+    const decisions = candidates.flatMap((candidate, index) =>
+      candidate.layer === "first_layer" && candidate.decisionStatus === "confirmed_visible" &&
+      (candidate.actionType === "accept_all" || candidate.actionType === "reject_all")
+        ? [{ candidate, frameSlot: raw.candidates[index]?.captureFrameSlot }] : []);
+    const accept = decisions.find(d => d.candidate.actionType === "accept_all");
+    const reject = decisions.find(d => d.candidate.actionType === "reject_all");
+    const child = decisions.length === 2 && accept?.frameSlot && accept.frameSlot === reject?.frameSlot
+      ? successfulCaptures.find(result => result.frameIndex === accept.frameSlot) : undefined;
+    const ownerBudgetMs = Math.min(100, frameReadsStartedAtMs + options.timeoutMs - Date.now());
+    if (child && accept && reject && ownerBudgetMs > 0 && child.frameRevision === mainFrameResult.frameRevision &&
+        Math.abs(child.completedAtMs - mainFrameResult.completedAtMs) <= 100 && child.capture.documentReadyState === "complete" &&
+        options.readFrameRevision?.() === child.frameRevision) {
+      const frame = frames[child.frameIndex];
+      const contentBox = frame?.parentFrame() === mainFrame
+        ? await promiseWithTimeout(readIframeVisualContentBox(frame, [accept.candidate, reject.candidate]), ownerBudgetMs)
+        : undefined;
+      if (contentBox && frame?.parentFrame() === mainFrame && frame.url() === child.capture.pageUrl &&
+          Date.now() - child.completedAtMs <= 100 && options.readFrameRevision?.() === child.frameRevision) {
+        iframeVisualCapture = { version: "consent_iframe_visual_capture.v1", frameUrl: child.capture.pageUrl,
+          documentToken: visualDocument.token, screenshotArtifactRef: visualImage,
+          capturedAt: new Date(child.completedAtMs).toISOString(), contentBox,
+          candidateIds: [accept.candidate.candidateId, reject.candidate.candidateId] };
+      }
+    }
+  }
   const summary = summarizeConsentControlGeometry(candidates, cmp);
   if (hasUnresolvedConsentDecision({ candidates, controlInspection })) {
     summary.limitations = [UNRESOLVED_CONSENT_DECISION, ...summary.limitations].slice(0, 12);
@@ -625,6 +660,7 @@ export async function captureConsentControlGeometry(
     ...(mainFrameResult ? {captureTiming: {version: "consent_geometry_capture_timing.v1" as const,
       mainFrameCompletedAt: new Date(mainFrameResult.completedAtMs).toISOString(), completedAt: new Date().toISOString()}} : {}),
     ...(firstLayerOptOutGeometry ? {firstLayerOptOutGeometry} : {}),
+    ...(iframeVisualCapture ? { iframeVisualCapture } : {}),
     ...(drupalOverflowCoverage && mainFrameCapture?.drupalNativeAccept
       ? {drupalOverflowGeometry: {version: "drupal_overflow_accept_geometry.v1", ...drupalOverflowCoverage}} : {}),
     ...(drupalOverflowCoverage && mainFrameCapture?.drupalNativeReject
@@ -637,6 +673,47 @@ export async function captureConsentControlGeometry(
     controlInspection,
     summary,
   };
+}
+
+/** Playwright binds the owner handle to the inspected child Frame object.
+ * The read happens in the already-open top document, including for cross-origin
+ * children, and only returns the content rectangle of an untransformed owner. */
+async function readIframeVisualContentBox(frame: Frame, candidates: ConsentControlCandidateEvidence[]):
+  Promise<ConsentIframeVisualCapture["contentBox"] | undefined> {
+  const viewport = candidates[0]!.viewport;
+  if (candidates.some(c => c.clippedByScrollableAncestor || !c.occlusion.center ||
+      c.viewport.width !== viewport.width || c.viewport.height !== viewport.height ||
+      consentVisualSurround([c.boundingBox.x, c.boundingBox.y, c.boundingBox.width, c.boundingBox.height],
+        viewport.width, viewport.height) !== "full")) return;
+  const owner = await frame.frameElement().catch(() => undefined);
+  if (!owner) return;
+  try {
+    return await owner.evaluate((node, { viewport, boxes }): ConsentIframeVisualCapture["contentBox"] | undefined => {
+      if (!(node instanceof HTMLIFrameElement) || node.getRootNode() !== document ||
+          node.clientWidth !== viewport.width || node.clientHeight !== viewport.height) return;
+      const ownerStyle = getComputedStyle(node);
+      if ([ownerStyle.paddingLeft, ownerStyle.paddingTop, ownerStyle.paddingRight, ownerStyle.paddingBottom]
+          .some(value => Number.parseFloat(value) !== 0)) return;
+      for (let ancestor: Element | null = node; ancestor; ancestor = ancestor.parentElement) {
+        const style = getComputedStyle(ancestor);
+        if (style.transform !== "none" || style.translate !== "none" || style.rotate !== "none" ||
+            style.scale !== "none" || style.perspective !== "none" || style.clipPath !== "none" ||
+            Number(style.opacity) !== 1 || (style.zoom && Number(style.zoom) !== 1)) return;
+      }
+      const rect = node.getBoundingClientRect();
+      const left = rect.left + node.clientLeft, top = rect.top + node.clientTop;
+      if (left < 0 || top < 0 || left + viewport.width > innerWidth || top + viewport.height > innerHeight) return;
+      const ownsPoints = boxes.every(({ x, y, width, height }) => {
+        const extent = 11;
+        const xs = [x - extent, x + width / 2, x + width + extent];
+        const ys = [y - extent, y + height / 2, y + height + extent];
+        return xs.every(px => ys.every(py => document.elementFromPoint(left + px, top + py) === node));
+      });
+      return ownsPoints ? [left, top, viewport.width, viewport.height] : undefined;
+    }, { viewport, boxes: candidates.map(c => c.boundingBox) }).catch(() => undefined);
+  } finally {
+    void owner.dispose().catch(() => undefined);
+  }
 }
 
 // Owners are read in the already-open parent documents. A rendered, lost or
@@ -1154,10 +1231,7 @@ function buildCandidateEvidence(
     selectorHint: (retainExactSelector || borlabsExplanatoryClose) && candidate.exactNativeButtonSelector
       ? candidate.exactNativeButtonSelector : candidate.selectorHint,
     ...(actionType === "accept_all" && retainExactSelector && candidate.exactNativeButtonSelector
-      ? candidate.tagName === "span" && candidate.frameUrl === CAIA_ACCEPT_CONTROL.targetUrl &&
-          candidate.exactNativeButtonSelector === CAIA_ACCEPT_CONTROL.controlSelector
-        ? {exactCaiaAcceptSelectorVerified: true as const}
-        : {exactNativeAcceptSelectorVerified: true as const}
+      ? {exactNativeAcceptSelectorVerified: true as const}
       : {}),
     ...(actionType === "reject_all" && retainExactSelector && candidate.exactNativeButtonSelector
       ? { exactNativeRejectSelectorVerified: true as const } : {}),
@@ -1173,7 +1247,7 @@ function buildCandidateEvidence(
     containerId: typeof candidate.containerIndex === "number" ? containers[candidate.containerIndex]?.containerId : undefined,
     layer: candidate.layer,
     frameContext: {
-      frameKind: candidate.frameUrl === pageUrl ? "main_frame" : "child_frame",
+      frameKind: candidate.captureFrameSlot === 0 ? "main_frame" : "child_frame",
       frameUrl: candidate.frameUrl,
     },
     enabled: candidate.enabled,
@@ -1642,8 +1716,6 @@ function collectConsentGeometryInPage(input: {
     "[class*='privacy' i]",
     ...input.registrySelectors,
   ].join(",");
-  const caiaControlSelector = window.location.href === "https://caiacosmetics.se/"
-    ? ["span#cookie_consent_manage_rec", "span#cookie_consent_manage"] : [];
   const controlSelector = [
     "button",
     "[role='button']",
@@ -1665,7 +1737,6 @@ function collectConsentGeometryInPage(input: {
     "input[type='submit']",
     "input[type='checkbox']",
     "input[type='radio']",
-    ...caiaControlSelector,
   ].join(",");
 
   const namedConsentRegions = deepQuerySelectorAll("section[aria-label], [role='region'][aria-label], [role='group'][aria-label]")
@@ -1825,7 +1896,6 @@ function collectConsentGeometryInPage(input: {
     .filter((candidate): candidate is RawGeometryCandidate => Boolean(candidate))
     .sort((left, right) => candidatePriority(right) - candidatePriority(left));
   const candidates = unboundedCandidates.slice(0, input.candidateLimit);
-
   const domSelectors = input.registrySelectors.filter((selector) => {
     try {
       // Reuse the composed-tree roots already inspected for controls. A CMP
@@ -1888,7 +1958,7 @@ function collectConsentGeometryInPage(input: {
     viewportValue: { width: number; height: number },
     contextPattern: RegExp,
   ): RawGeometryCandidate | null {
-    if (!isCaiaFirstLayerControl(element) && isStaticTextOnlyControlCandidate(element)) {
+    if (isStaticTextOnlyControlCandidate(element)) {
       return null;
     }
     // Some CMPs add a class such as `button-row` to a wrapper that contains
@@ -1943,12 +2013,6 @@ function collectConsentGeometryInPage(input: {
     const container = typeof containerIndex === "number" ? containerItems[containerIndex] : undefined;
     // The retained Tealium preferences anchor is an in-page control. A new
     // href (including an empty one) must go through the normal navigation check.
-    const chsPreferences = window === window.top && document.URL === "https://www.chs.net/" &&
-      element.id === "consent_preferences_open" && element.getRootNode() === document &&
-      element.matches("#__tealiumGDPRecModal .privacy_prompt #consent_prompt_footer a:not([href],[target],[download])") &&
-      document.querySelectorAll("#consent_preferences_open").length === 1 &&
-      (element as HTMLElement).innerText.trim() === "Configure Cookies";
-    const caiaFirstLayer = isCaiaFirstLayerControl(element);
     return {
       frameUrl: window.location.href,
       localeHint: document.documentElement.lang || undefined,
@@ -2025,7 +2089,7 @@ function collectConsentGeometryInPage(input: {
                 ? compactText(element.textContent ?? "") : undefined} : {}),
       containerSelectorHint: container?.evidence.selectorHint,
       containerIndex,
-      layer: standalone || caiaFirstLayer ? "first_layer" : aemFooterLink ? "footer" : container?.evidence.layer ?? layerFor(element, box),
+      layer: standalone ? "first_layer" : aemFooterLink ? "footer" : container?.evidence.layer ?? layerFor(element, box),
       enabled: !(element instanceof HTMLButtonElement || element instanceof HTMLInputElement) || !element.disabled,
       semanticallyInteractive: isSemanticallyInteractive(element),
       computedStyle: {
@@ -2055,7 +2119,9 @@ function collectConsentGeometryInPage(input: {
       scopeKind: element.closest("p,li") ? "paragraph" : "dialog",
       adjacentText: element.nextSibling?.nodeType === Node.TEXT_NODE && contextTextIsReadable(element)
         ? compactText(element.nextSibling.textContent || "").slice(0, 160) : undefined,
-      linkHref: element.localName === "a" && !chsPreferences ? element.getAttribute("href") ?? "" : undefined,
+      linkHref: element.localName === "a" && element.namespaceURI === "http://www.w3.org/1999/xhtml"
+        ? (element.getAttribute("href")?.trim() && (element as HTMLAnchorElement).href) || ""
+        : undefined,
     };
   }
 
@@ -2130,13 +2196,7 @@ function collectConsentGeometryInPage(input: {
     );
   }
 
-  function isCaiaFirstLayerControl(element: Element): boolean {
-    return element.localName === "span" && caiaControlSelector.some(selector => element.matches(selector)) &&
-      Boolean(selectExactButton?.(element));
-  }
-
   function hasExplicitActionSemantics(element: Element): boolean {
-    if (isCaiaFirstLayerControl(element)) return true;
     const tagName = element.tagName.toLowerCase();
     if (/^(?:a|button|input|select|textarea|summary)$/.test(tagName)) {
       return true;
@@ -2161,8 +2221,7 @@ function collectConsentGeometryInPage(input: {
 
   function hasInteractiveDescendant(element: Element): boolean {
     return deepQuerySelectorAll(
-      ["button,a,input,select,textarea,summary,[role='button'],[role='link'],[role='checkbox'],[role='radio'],[role='switch'],[role='tab'],[role='menuitem'],[role='option'],[onclick],[tabindex]",
-        ...caiaControlSelector].join(","),
+      "button,a,input,select,textarea,summary,[role='button'],[role='link'],[role='checkbox'],[role='radio'],[role='switch'],[role='tab'],[role='menuitem'],[role='option'],[onclick],[tabindex]",
       element,
     ).some((descendant) => descendant !== element && isSemanticallyInteractive(descendant));
   }

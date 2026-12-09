@@ -1,24 +1,19 @@
 import assert from 'node:assert/strict';
 import {S3Client} from '@aws-sdk/client-s3';
-import {isConsentControlInteractionEligible, classifyConsentControlLabel, saleSharingExactRouteAuthorization, saleSharingApexWwwCounterpart, SALE_SHARING_REDIRECT_POLICY, SALE_SHARING_EXACT_ROUTE_POLICY, REDHAT_OPT_OUT_POLICY, saleSharingOptOutDispatchSchema, type CanonicalEvidenceBundle, type SaleSharingCanaryLedger} from '@certscore/contracts';
+import {isConsentControlInteractionEligible, classifyConsentControlLabel, saleSharingApexWwwCounterpart, SALE_SHARING_REDIRECT_POLICY, saleSharingOptOutDispatchSchema, type CanonicalEvidenceBundle, type SaleSharingCanaryLedger} from '@certscore/contracts';
 import {KNOWN_CMP_REGISTRY} from '@website-signal-risk-scanner/shared';
 import {createSaleSharingCanaryStore} from './sale-sharing-canary-store';
 
 /** Recognition from the already hash-verified consent source. The worker must
  * independently retain the entire exact redirect chain and recheck the control. */
 export function reviewedRouteDispatch(input:{bundle:CanonicalEvidenceBundle;scanId:string;targetUrl:string;sourceSha256:string}) {
-  const route=saleSharingExactRouteAuthorization(input.targetUrl),alternate=saleSharingApexWwwCounterpart(input.targetUrl);
-  if((!route && !alternate) || input.bundle.scanId!==input.scanId || input.bundle.url!==input.targetUrl || !/^[a-f0-9]{64}$/.test(input.sourceSha256))return null;
+  const alternate=saleSharingApexWwwCounterpart(input.targetUrl);
+  if(!alternate || input.bundle.scanId!==input.scanId || input.bundle.url!==input.targetUrl || !/^[a-f0-9]{64}$/.test(input.sourceSha256))return null;
   const matches=input.bundle.consentUiObservations.slice(0,32).flatMap(o=>{
-    if(o.documentUrl!==(route?.targets.at(-1)??alternate) || !o.documentIdentity?.token || o.layerInspected!=='first_layer')return [];
+    if(o.documentUrl!==alternate || !o.documentIdentity?.token || o.layerInspected!=='first_layer')return [];
     return o.controls.slice(0,128).flatMap(c=>{
       if(!c.visible || c.visibilityEvidence!=='box_model_verified' || !isConsentControlInteractionEligible(c) ||
         (c.domBinding && (c.domBinding.documentUrl!==o.documentUrl || c.domBinding.documentIdentity.token!==o.documentIdentity!.token)))return [];
-      const recipes=KNOWN_CMP_REGISTRY.flatMap(d=>d.saleSharingOptOut?.settingsEntrances??[]);
-      const match=recipes.find(recipe=>recipe.originalTargetUrl===input.targetUrl && recipe.actionTargetUrl===o.documentUrl &&
-        recipe.labels.includes(c.label.trim().toLowerCase().replace(/\s+/g,' ')) &&
-        ((c.tagName==='button' && c.selectorHint===recipe.buttonSelector) || (c.tagName==='a' && recipe.anchorSelector && c.selectorHint===recipe.anchorSelector)));
-      if(match)return [{o,recipeVersion:match.version}];
       const direct=classifyConsentControlLabel({label:c.label,usage:'action',hasConsentContext:o.likelyPresent,hasPreferenceContext:c.consentContextEvidence==='local_surface'});
       if(c.actionType!=='do_not_sell_share' || direct.intent!=='privacy_opt_out' || direct.matchStrength!=='direct' || c.tagName!=='button' || c.consentContextEvidence!=='local_surface')return [];
       const supported=KNOWN_CMP_REGISTRY.map(d=>d.saleSharingOptOut).find(recipe=>recipe && recipe.entranceLabels?.includes(c.label.trim().toLowerCase().replace(/\s+/g,' ')) &&
@@ -28,7 +23,7 @@ export function reviewedRouteDispatch(input:{bundle:CanonicalEvidenceBundle;scan
   });
   if(matches.length!==1)return null;
   const {o,recipeVersion}=matches[0]!;
-  const dispatch=saleSharingOptOutDispatchSchema.parse({enabled:true,policyVersion:route?SALE_SHARING_EXACT_ROUTE_POLICY:SALE_SHARING_REDIRECT_POLICY,scanId:input.scanId,exactTargetUrl:input.targetUrl,...(route?{exactRouteAuthorization:route}:{redirectAuthorization:{version:"sale_sharing_apex_www.v1",alternateTargetUrl:alternate}}),
+  const dispatch=saleSharingOptOutDispatchSchema.parse({enabled:true,policyVersion:SALE_SHARING_REDIRECT_POLICY,scanId:input.scanId,exactTargetUrl:input.targetUrl,redirectAuthorization:{version:"sale_sharing_apex_www.v1",alternateTargetUrl:alternate},
     rolloutSource:{version:'reviewed_opt_out_source.v1',sourceSha256:input.sourceSha256,observationId:o.observationId,documentUrl:o.documentUrl,documentToken:o.documentIdentity!.token}});
   return {dispatch,decision:{version:'conditional_opt_out_dispatch.v3' as const,scanId:input.scanId,status:'pending' as const,reason:'supported_control' as const,controlObserved:true,supportedRoute:true,sourceSha256:input.sourceSha256,observationId:o.observationId,recipeVersion}};
 }
@@ -43,11 +38,10 @@ export async function claimReviewedOptOutRollout(input:{stage:'coordinator'|'wor
   assert.equal(config.scanId,input.scanId);assert.equal(config.exactTargetUrl,input.targetUrl);
   assert.ok(/^[A-Za-z0-9_-]{1,160}$/.test(input.scanId));
   assert.ok(/^[a-f0-9]{64}$/.test(input.parentDispatchSha256??''),'reviewed_opt_out_parent_missing');
-  assert.ok(config.policyVersion===REDHAT_OPT_OUT_POLICY || config.policyVersion===SALE_SHARING_EXACT_ROUTE_POLICY || config.policyVersion===SALE_SHARING_REDIRECT_POLICY);
-  const source=config.policyVersion===REDHAT_OPT_OUT_POLICY?config.redHatAuthorization:config.rolloutSource;
-  assert.ok(source,'reviewed_opt_out_source_missing');
-  if(config.policyVersion===REDHAT_OPT_OUT_POLICY)assert.equal(process.env.CERTSCORE_REDHAT_OPT_OUT_RELOAD_ENABLED,'1');
-  else assert.equal(source.documentUrl,config.policyVersion===SALE_SHARING_EXACT_ROUTE_POLICY?config.exactRouteAuthorization!.targets.at(-1):config.redirectAuthorization!.alternateTargetUrl);
+  assert.equal(config.policyVersion, SALE_SHARING_REDIRECT_POLICY);
+  const source = config.rolloutSource;
+  assert.ok(source, "reviewed_opt_out_source_missing");
+  assert.equal(source.documentUrl, config.redirectAuthorization!.alternateTargetUrl);
   const runtime=options.runtime??{buildGitSha:process.env.BUILD_GIT_SHA,functionVersion:process.env.AWS_LAMBDA_FUNCTION_VERSION,region:process.env.AWS_REGION,memoryMb:Number(process.env.AWS_LAMBDA_FUNCTION_MEMORY_SIZE),functionName:process.env.AWS_LAMBDA_FUNCTION_NAME};
   const verify=()=>{
     assert.ok(['us-west-1','eu-west-1','eu-central-1'].includes(input.region));

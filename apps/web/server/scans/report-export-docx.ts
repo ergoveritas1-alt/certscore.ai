@@ -7,7 +7,7 @@ import {
   TextRun, WidthType, type ParagraphChild,
 } from "docx";
 import type { CanonicalReportExport } from "./report-export";
-import { canonicalReportDocumentContent, type PdfLine } from "./report-export-pdf";
+import { canonicalReportDocumentContent, focusedLaterReturnDocumentLines, type FocusedLaterReturnDocument, type PdfLine } from "./report-export-pdf";
 import { pdfLocalDate, pdfTimeZone } from "./report-pdf-time";
 import { assertPublicReportPdfContent, publicReportPdfBaseUrl } from "./report-pdf-public-safety";
 import { pdfRegionLabel, pdfTestedUrl } from "./report-pdf-reader";
@@ -53,22 +53,7 @@ function evidenceTable(lines: PdfLine[]) {
   });
 }
 
-/** An editable Word report over the same canonical content as the native PDF.
- * No raw observations, score recomputation, active content or remote assets. */
-export async function renderCanonicalReportDocx(source: CanonicalReportExport, options: { appUrl?: string; timeZone?: string } & ExecutiveDocxBranding = {}) {
-  const { report, lines } = canonicalReportDocumentContent(source, options.appUrl);
-  const timeZone = pdfTimeZone(options.timeZone) ?? "UTC";
-  const url = pdfTestedUrl(report);
-  const heading = `${report.scan.domainHostname ?? "Website"} privacy and accessibility report`;
-  const brandName = reportBrandDisplayName(options.brandName);
-  const metadata = [heading, report.reviewFocusLabel, url ?? "", brandName, report.scan.id];
-  assertPublicReportPdfContent(metadata);
-  const summaryChildren = await executiveDocxChildren(report, timeZone, { ...options, brandName });
-  const footer = () => new Footer({ children: [
-    new Paragraph({ alignment: AlignmentType.RIGHT, spacing: { after: 0, line: 220, lineRule: LineRuleType.EXACT }, children: [new TextRun({ text: `${brandName} | `, size: 16 }), new TextRun({ children: [PageNumber.CURRENT], size: 16 })] }),
-    new Paragraph({ spacing: { after: 0, line: 220, lineRule: LineRuleType.EXACT }, children: [new TextRun({ text: `Scan ID: ${report.scan.id}`, size: 15 })] }),
-    new Paragraph({ spacing: { after: 0, line: 220, lineRule: LineRuleType.EXACT }, children: [new TextRun({ text: REPORT_EXPORT_DISCLAIMER, size: 15 })] }),
-  ] });
+function evidenceChildren(lines: PdfLine[]) {
   const children: Array<Paragraph | Table> = [];
   for (let index = 0; index < lines.length; index++) {
     const line = lines[index]!;
@@ -96,6 +81,44 @@ export async function renderCanonicalReportDocx(source: CanonicalReportExport, o
     children.push(paragraph(line.text, { heading, bold: line.bold, href: line.href, keepNext: Boolean(line.keepWithNextHeight || line.keepWithNextParagraph),
       bookmark: line.destination, pageBreakBefore: Boolean(line.chapterTitle && line.pageBreakBefore && line.destination !== "findings") }));
   }
+  return children;
+}
+
+export function renderFocusedLaterReturnDocx(report: FocusedLaterReturnDocument) {
+  const lines = focusedLaterReturnDocumentLines(report);
+  assertPublicReportPdfContent([report.scan.id, report.reviewFocusLabel, ...lines.flatMap(line => [line.text, ...(line.sourceCells ?? [])])]);
+  return Packer.toBuffer(new Document({
+    creator: "CertScore.ai",
+    title: report.title,
+    description: report.reviewFocusLabel,
+    sections: [{
+      properties: { page: { size: { width: 12240, height: 15840 }, margin: { top: 1080, bottom: 1080, left: 1440, right: 1440 } } },
+      children: [
+        paragraph(`CertScore.ai · ${report.reviewFocusLabel}`, { heading: HeadingLevel.HEADING_1 }),
+        paragraph(`Scan ID: ${report.scan.id}`),
+        ...evidenceChildren(lines),
+      ],
+    }],
+  }));
+}
+
+/** An editable Word report over the same canonical content as the native PDF.
+ * No raw observations, score recomputation, active content or remote assets. */
+export async function renderCanonicalReportDocx(source: CanonicalReportExport, options: { appUrl?: string; timeZone?: string } & ExecutiveDocxBranding = {}) {
+  const { report, lines } = canonicalReportDocumentContent(source, options.appUrl);
+  const timeZone = pdfTimeZone(options.timeZone) ?? "UTC";
+  const url = pdfTestedUrl(report);
+  const heading = `${report.scan.domainHostname ?? "Website"} privacy and accessibility report`;
+  const brandName = reportBrandDisplayName(options.brandName);
+  const metadata = [heading, report.reviewFocusLabel, url ?? "", brandName, report.scan.id];
+  assertPublicReportPdfContent(metadata);
+  const summaryChildren = await executiveDocxChildren(report, timeZone, { ...options, brandName });
+  const footer = () => new Footer({ children: [
+    new Paragraph({ alignment: AlignmentType.RIGHT, spacing: { after: 0, line: 220, lineRule: LineRuleType.EXACT }, children: [new TextRun({ text: `${brandName} | `, size: 16 }), new TextRun({ children: [PageNumber.CURRENT], size: 16 })] }),
+    new Paragraph({ spacing: { after: 0, line: 220, lineRule: LineRuleType.EXACT }, children: [new TextRun({ text: `Scan ID: ${report.scan.id}`, size: 15 })] }),
+    new Paragraph({ spacing: { after: 0, line: 220, lineRule: LineRuleType.EXACT }, children: [new TextRun({ text: REPORT_EXPORT_DISCLAIMER, size: 15 })] }),
+  ] });
+  const children = evidenceChildren(lines);
   const document = new Document({ creator: "CertScore.ai", title: heading, description: `${report.reviewFocusLabel} scan report`,
     styles: { default: { document: { run: { font: "Arial", size: 21, color: "000000" }, paragraph: { spacing: { line: 280 } } },
       title: { run: { font: "Arial", size: 40, bold: true, color: "000000" } },

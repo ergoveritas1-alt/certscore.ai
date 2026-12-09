@@ -52,6 +52,7 @@ export const collectionSurfaceFieldSchema = z.object({
   inputType: z.string().min(1).max(40),
   semanticCategory: collectionSurfaceSemanticCategorySchema,
   label: z.string().min(1).max(120).optional(),
+  labelVerifiedVisible: z.literal(true).optional(),
   autocompleteToken: z.string().min(1).max(80).optional(),
   required: z.boolean(),
   requiredIndicator: z.object({
@@ -72,6 +73,9 @@ export const collectionSurfaceFieldSchema = z.object({
 }).strict().superRefine((field, ctx) => {
   if (field.review?.preselectedMarketing && (field.checkedState !== "checked" || !["checkbox", "switch"].includes(field.controlKind ?? ""))) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Preselected marketing review requires a retained selected checkbox or switch", path: ["review", "preselectedMarketing"] });
+  }
+  if (field.labelVerifiedVisible && (field.controlKind !== "checkbox" || !field.label)) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Visible choice wording requires a native checkbox", path: ["labelVerifiedVisible"] });
   }
 });
 

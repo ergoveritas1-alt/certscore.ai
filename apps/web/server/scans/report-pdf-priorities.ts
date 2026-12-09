@@ -6,6 +6,7 @@ import { buildRegulatoryAssessmentHighlights } from "../../lib/scans/regulatory-
 import type { SitePriorityFinding } from "../../lib/scans/full-site-priority-review";
 import { mergeHomepagePriorityFindings } from "../../lib/scans/report-priority-merge";
 import { readCaliforniaPrivacyReviewFromConsent } from "@certscore/contracts";
+import { withdrawalFinding } from "../../lib/scans/withdrawal-report";
 
 /** Replays the web's projection and focus selection over the exported canonical
  * checklist/packets. Historical exports need no new capture or schema rewrite. */
@@ -21,9 +22,10 @@ export function pdfPriorityReview(report: CanonicalReportExport) {
   });
   const homepage = projectReportPriorityFindings(eligible, report.projection.unifiedFindings);
   const url = report.scan.requestedUrl ?? report.consentControlAssessment?.scan.requestedUrl;
+  const withdrawal = withdrawalFinding(report.withdrawalAfterAccept?.pages ?? [], homepage.length + 1);
   const candidates: Array<SitePriorityFinding | typeof homepage[number]> = report.fullSite
     ? mergeHomepagePriorityFindings(report.fullSite.score?.priorityReview, homepage.map(finding => ({ ...finding, pages: url ? [{ id: report.scan.id, url, homepage: true }] : [] })))
-    : homepage;
+    : withdrawal ? [...homepage, withdrawal] : homepage;
   const california = readCaliforniaPrivacyReviewFromConsent(report.consentControlAssessment);
   return buildRegulatoryAssessmentHighlights<SitePriorityFinding | typeof homepage[number]>(candidates, report.reviewFocus ?? "gdpr_eprivacy",
     report.fullSite ? { kind: "site", scannedPages: report.scan.pagesScanned ?? null } : { kind: "page" }, {},

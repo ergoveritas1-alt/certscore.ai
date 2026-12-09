@@ -13,14 +13,45 @@ export function projectGpcTimeline(projection: GpcResponseReportProjection | nul
   const eligibleIds = new Set(requests.advertisingCollectionEvidenceIds ?? []);
   const events: ActionTimelineProjection["events"] = [{ at: "0 s", atMs: 0, label: "GPC visit", detail: "GPC verified on the page request and in the browser", tone: "positive" }];
   const recipients = new Map<string, { label: string; atMs: number }>();
+  const seen = new Set<string>();
   for (const row of requests.advertisingCollectionRecipients?.rows ?? []) {
     if (!eligibleIds.has(row.evidenceId) || row.observedAtMs === undefined || !Number.isFinite(row.observedAtMs) || row.observedAtMs < 0 ||
         requests.throughMs != null && row.observedAtMs > requests.throughMs) continue;
+    seen.add(row.evidenceId);
     const existing = recipients.get(row.entityId);
     if (!existing || row.observedAtMs < existing.atMs) recipients.set(row.entityId, { label: row.label, atMs: row.observedAtMs });
   }
   for (const { label, atMs } of recipients.values()) events.push({ at: formatReportSeconds(atMs), atMs,
     label: "Advertising collection", detail: label, vendor: label, tone: "concern" });
+  // Use the same timed request and snapshot observations as the finding. The
+  // resource inventory has its own first-seen times and cannot date these events.
+  const activity = [
+    ...(observation.presenceEvidence ?? []),
+    ...(requests.collectionReview?.rows ?? []).map(row => ({
+      evidenceId: row.evidenceId, entityId: row.entityId, entity: row.label,
+      presenceBasis: "service_request" as const, msFromAnchor: row.observedAtMs,
+    })),
+  ].sort((a, b) => a.msFromAnchor - b.msFromAnchor);
+  const firstByRecipient = new Map<string, typeof activity>();
+  for (const row of activity) {
+    if (seen.has(row.evidenceId) ||
+        requests.throughMs == null || !Number.isFinite(row.msFromAnchor) ||
+        row.msFromAnchor < Math.max(requests.documentCommittedAtMs ?? 0, requests.fromMs ?? 0) ||
+        row.msFromAnchor > requests.throughMs) continue;
+    seen.add(row.evidenceId);
+    const key = row.entityId + "/" + row.presenceBasis;
+    const group = firstByRecipient.get(key);
+    if (!group) firstByRecipient.set(key, [row]);
+    else if (group[0]!.msFromAnchor === row.msFromAnchor) group.push(row);
+  }
+  for (const rows of firstByRecipient.values()) {
+    const first = rows[0]!;
+    const isCookie = first.presenceBasis === "cookie_snapshot";
+    const unit = isCookie ? "cookie" : "request";
+    events.push({ at: formatReportSeconds(first.msFromAnchor), atMs: first.msFromAnchor,
+      label: isCookie ? "Cookie snapshot" : "Service request", vendor: first.entity,
+      detail: `${first.entity} · ${rows.length} ${unit}${rows.length === 1 ? "" : "s"} observed`, tone: "neutral" });
+  }
   if (requests.throughMs != null && requests.throughMs > 0) events.push({ at: formatReportSeconds(requests.throughMs),
     atMs: requests.throughMs, label: "Observation end", detail: "Retained GPC visit closed", tone: "neutral" });
   if (events.length < 2) return null;

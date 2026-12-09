@@ -182,6 +182,7 @@ export const crawlObservationSchema = z
     status: z.enum(["completed", "partial", "blocked", "failed"]),
     limitations: z.array(text).max(50),
     sourceHash: z.string().regex(/^[a-f0-9]{64}$/),
+    crossPageRejectRecorded: z.literal(true).optional(),
     runtimeGraph: z.object({
       sourceSizeBytes: z.number().int().positive().max(FULL_SITE_ARTIFACT_LIMITS.evidence),
       sha256: z.string().regex(/^[a-f0-9]{64}$/),

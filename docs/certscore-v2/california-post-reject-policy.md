@@ -87,3 +87,7 @@ measure coverage from the new capture fields.
 
 
 October 22 revision: new assessments use the [qualified-disclosure policy](ca-qualified-disclosure-policy.md). NPA alone is no longer an automatic veto; historical v1 assessments retain the preceding rules. No cookie-match prerequisite applies to supported CA collection.
+
+## Cross-page Reject persistence
+
+A completed cross-page journey can establish a California consent persistence concern when the browser delivers the confirmed Reject cookie to the return document and the consent manager reads back Accept or undecided. The rule requires the exact verified Reject control, the retained denial on the other page, and a full observation bound to the new return document. Missing delivery or unknown readback contributes no deduction. The rule contributes 11 points once per report scope, independently of the existing collection family. New scores with this effect use `california-regulatory-posture.v32-reject-return-mismatch`.

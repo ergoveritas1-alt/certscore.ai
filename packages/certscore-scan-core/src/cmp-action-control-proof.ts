@@ -1,22 +1,16 @@
 import { cookieUseNameConflicts } from "./consent-action-label-eligibility.js";
-import { isReviewedWorkerNecessaryOnlyRejectProof, workerDiscoveredFrameMatchesTarget } from "./post-refusal-target-authorization.js";
-import { verifyStarfieldConsentListener } from "./starfield-consent-listener.js";
-import { verifyCaiaAcceptListeners } from "./caia-accept-control.js";
-import { exactNativeConsentButtonSelector, hubSpotHrefLessConsentSelector, reviewedConsentAnchor, TOOM_ACCEPT_SELECTOR } from "./exact-native-consent-button-selector.js";
+import { exactNativeConsentButtonSelector, hubSpotHrefLessConsentSelector } from "./exact-native-consent-button-selector.js";
 import { DRUPAL_ACCEPT_BANNER_SELECTOR, DRUPAL_ACCEPT_RECIPE, DRUPAL_ACCEPT_SELECTOR, DRUPAL_CMP } from "./drupal-consent-overflow-geometry.js";
 import { COOKIE_SCRIPT_ACCEPT_ROLE_SELECTOR, COOKIE_SCRIPT_ACCEPT_IDS, COOKIE_SCRIPT_REJECT_ROLE_SELECTOR, COOKIE_SCRIPT_REJECT_IDS } from "./cookiescript-reject-selector.js";
 import {
-  ALMA_AXEPTIO_ACCEPT_CONTROL, BRADESCO_SEGUROS_ACCEPT_CONTROL,
   CONSENT_ACTION_CONTROL_PROOF_VERSION,
   classifyConsentControlLabel,
   DRUPAL_NO_THANKS_REJECT_CONTROL,
-  UNSW_NECESSARY_ONLY_REJECT,
   hasConsentControlSemanticVeto,
   isRegisteredContextualAcceptLabel,
   normalizeConsentControlText,
   REGISTERED_ONETRUST_ACCEPT_CONTROLS,
-  REVIEWED_COOKIE_ACCEPT_CONTROLS, REVIEWED_COOKIE_REJECT_CONTROLS, reviewedConsentProofMatchesRequestedUrl,
-  classifyDafitiAdoptAcceptLabel, DAFITI_ADOPT_ACCEPT_CONTROL, CAIA_ACCEPT_CONTROL,
+  DAFITI_ADOPT_ACCEPT_CONTROL, CAIA_ACCEPT_CONTROL, ALMA_AXEPTIO_ACCEPT_CONTROL,
   type ConsentActionControlProof,
   type PostRefusalInteractionDiagnostics,
 } from "@certscore/contracts";
@@ -320,17 +314,18 @@ async function buildConsentActionControlProofWithinBoundary(input: ConsentAction
   // round trip. This is a candidate read, never dispatch or registration proof.
   const labelEntries = ([['aria_label', bounded.ariaLabel], ['visible_text', bounded.visibleText],
     ['value', bounded.value], ['title', bounded.title]] as const).filter((entry) => Boolean(entry[1]));
-  guard.checkpoint();
-  input.onLabelInspection?.({
+  const recordLabelInspection = (selector: string) => input.onLabelInspection?.({
     source: "control_proof", state: "candidate_detected",
     selectorMatchCount: 1, visibleCount: 1, enabledCount: 1,
     labelMatchCount: 0, actionableCount: 0,
     cmpIds: input.cmpId ? [input.cmpId.slice(0, 120)] : [],
     controlLabels: labelEntries.map((entry) => entry[1]!.slice(0, 120)),
-    binding: { selectorSha256: sha256(input.selectorHint),
+    binding: { selectorSha256: sha256(selector),
       frameIdentitySha256: sha256(input.controlFrameUrl ?? input.page.url()),
       labelSources: labelEntries.map((entry) => entry[0]) },
   });
+  guard.checkpoint();
+  recordLabelInspection(input.selectorHint);
   guard.checkpoint();
   const registeredOneTrustAccept = input.action === "accept" && !!input.exactElement &&
     !!input.authorizedTargetSha256 && !input.controlFrameUrl && !input.expectedAccessibleControl
@@ -338,64 +333,10 @@ async function buildConsentActionControlProofWithinBoundary(input: ConsentAction
         input.cmpId === scope.cmpId && input.recipeId === scope.recipeId &&
         input.selectorHint === scope.controlSelector && input.expectedNativeSelector === scope.controlSelector &&
         hasExactOneTrustAcceptLabel(bounded, scope.label) &&
-        (!("documentUrl" in scope) || (input.page.url() === scope.documentUrl &&
-          input.authorizedTargetSha256 === scope.documentSha256)))
+        !("documentUrl" in scope))
     : undefined;
-  const reviewedCookieAccept = input.workerDiscovered && input.action === "accept" &&
-    !input.controlFrameUrl && !input.expectedAccessibleControl && preferredLabel(bounded)?.source === "visible_text"
-    ? REVIEWED_COOKIE_ACCEPT_CONTROLS.find(scope =>
-        input.page.url() === scope.documentUrl && input.authorizedTargetSha256 === scope.documentSha256 &&
-        (!input.expectedNativeSelector || input.expectedNativeSelector === scope.controlSelector) &&
-        bounded.visibleText === scope.label)
-    : undefined;
-  if (reviewedCookieAccept && !(await guard.read(() => readVisibleConsentBannerText(input.control,
-    reviewedCookieAccept)))?.includes(reviewedCookieAccept.notice)) {
-    return {status: "label_unverifiable", reason: "reviewed_cookie_accept_scope_unverified"};
-  }
-  const bradesco = BRADESCO_SEGUROS_ACCEPT_CONTROL;
-  if (reviewedCookieAccept?.proofReason === bradesco.proofReason &&
-      !(await guard.read(() => inspectBradescoAcceptVisibility(input.control, false, input.deadlineAtMs))).visible) {
-    return {status: "label_unverifiable", reason: "reviewed_bradesco_seguros_cookie_accept_clipped"};
-  }
-  const reviewedCookieReject = input.workerDiscovered && input.action === "reject" &&
-    !input.controlFrameUrl && !input.expectedAccessibleControl
-    ? REVIEWED_COOKIE_REJECT_CONTROLS.find(scope =>
-        input.page.url() === scope.documentUrl && input.authorizedTargetSha256 === scope.documentSha256 &&
-        (!input.expectedNativeSelector || input.expectedNativeSelector === scope.controlSelector) &&
-        bounded.visibleText === scope.label && preferredLabel(bounded)?.value === scope.label &&
-        preferredLabel(bounded)?.source === scope.labelSource)
-    : undefined;
-  if (reviewedCookieReject && !(await guard.read(() => readVisibleConsentBannerText(input.control,
-    reviewedCookieReject)))?.includes(reviewedCookieReject.notice)) {
-    return {status: "label_unverifiable", reason: "reviewed_cookie_reject_scope_unverified"};
-  }
-  const alma = ALMA_AXEPTIO_ACCEPT_CONTROL;
-  const almaAccept = input.recipeId === alma.recipeId;
-  if (almaAccept && (input.action !== "accept" || !input.workerDiscovered || !input.exactElement ||
-    input.expectedNativeSelector !== alma.controlSelector || input.selectorHint !== alma.controlSelector ||
-    input.page.url() !== alma.documentUrl || input.authorizedTargetSha256 !== alma.documentSha256 ||
-    input.controlFrameUrl || input.expectedAccessibleControl || !matchesAlmaAcceptLabels(bounded) ||
-    !(await guard.read(() => readVisibleConsentBannerText(input.control, alma)))?.includes(alma.notice))) {
-    return {status: "label_unverifiable", reason: "reviewed_alma_axeptio_accept_scope_unverified"};
-  }
-  const caia = CAIA_ACCEPT_CONTROL;
-  const caiaAccept = input.recipeId === caia.recipeId && input.action === "accept" &&
-    input.selectorHint === caia.controlSelector && input.expectedNativeSelector === caia.controlSelector &&
-    !!input.exactElement && input.authorizedTargetSha256 === sha256(caia.targetUrl) && input.page.url() === caia.targetUrl &&
-    !input.controlFrameUrl && !input.expectedAccessibleControl && bounded.visibleText === caia.label &&
-    !bounded.ariaLabel && !bounded.title && !bounded.value;
-  if (input.recipeId === caia.recipeId && (!caiaAccept || !await verifyCaiaAcceptListeners(input.page, guard))) {
-    return {status:"label_unverifiable", reason:"registered_caia_accept_listener_unverified"};
-  }
-  const adopt = DAFITI_ADOPT_ACCEPT_CONTROL;
-  const dafitiAdoptAccept = input.recipeId === adopt.recipeId && input.action === "accept" &&
-    input.selectorHint === adopt.controlSelector && input.expectedNativeSelector === adopt.controlSelector &&
-    !!input.exactElement && input.authorizedTargetSha256 === sha256(adopt.targetUrl) && input.page.url() === adopt.targetUrl &&
-    !input.controlFrameUrl && !input.expectedAccessibleControl && !!classifyDafitiAdoptAcceptLabel(bounded.visibleText) &&
-    !bounded.ariaLabel && !bounded.title && !bounded.value;
-  if (input.recipeId === adopt.recipeId && (!dafitiAdoptAccept ||
-      !await guard.read(() => verifyContextualApprovalScope(input.control, adopt.bannerSelector, true, true)))) {
-    return {status: "label_unverifiable", reason: "registered_dafiti_adopt_accept_scope_unverified"};
+  if ([CAIA_ACCEPT_CONTROL.recipeId, DAFITI_ADOPT_ACCEPT_CONTROL.recipeId, ALMA_AXEPTIO_ACCEPT_CONTROL.recipeId].some(id => id === input.recipeId)) {
+    return { status: "label_unverifiable", reason: "site_specific_control_recipe_retired" };
   }
   const registeredDrupalReject = DRUPAL_NO_THANKS_REJECT_CONTROL;
   const workerDrupalReject = input.workerDiscovered && input.action === "reject" &&
@@ -422,22 +363,17 @@ async function buildConsentActionControlProofWithinBoundary(input: ConsentAction
     ? definition.acceptContextualApproval : undefined;
   const contextualLabelVerified = contextualApproval &&
     isRegisteredContextualAcceptLabel(preferredLabel(bounded)?.value ?? "", contextualApproval.expectedNormalizedLabel);
-  const unsw = UNSW_NECESSARY_ONLY_REJECT;
-  const unswNecessaryOnly = input.page.url() === unsw.documentUrl && !input.controlFrameUrl &&
-    input.authorizedTargetSha256 === unsw.documentSha256 && bounded.visibleText === unsw.label &&
-    preferredLabel(bounded)?.source === "visible_text";
   const necessaryOnlyRecipe = input.action === "reject" && definition?.rejectLabelBoundNecessaryOnly &&
     input.recipeId === `canonical-cmp:${definition.canonicalName}:reject:v3` &&
     input.selectorHint === definition.rejectControlSelectors?.join(", ") &&
     input.authorizedTargetSha256 && !input.expectedAccessibleControl &&
-    (unswNecessaryOnly || definition.rejectLabelBoundNecessaryOnly.expectedNormalizedLabels
-      .includes(normalizeConsentControlText(preferredLabel(bounded)?.value)))
+    definition.rejectLabelBoundNecessaryOnly.expectedNormalizedLabels
+      .includes(normalizeConsentControlText(preferredLabel(bounded)?.value))
     ? definition.rejectLabelBoundNecessaryOnly : undefined;
   const necessaryOnlyContext = necessaryOnlyRecipe
     ? await guard.read(() => readVisibleConsentBannerText(input.control, necessaryOnlyRecipe)) : undefined;
-  const labelBoundNecessaryOnly = necessaryOnlyRecipe && necessaryOnlyContext &&
-    (!unswNecessaryOnly || necessaryOnlyContext.includes(unsw.instruction))
-    ? { policyVersion: unswNecessaryOnly ? unsw.policyVersion : necessaryOnlyRecipe.policyVersion,
+  const labelBoundNecessaryOnly = necessaryOnlyRecipe && necessaryOnlyContext
+    ? { policyVersion: necessaryOnlyRecipe.policyVersion,
         bannerSelector: "#onetrust-banner-sdk" as const, controlSelector: "#onetrust-reject-all-handler" as const,
         contextText: necessaryOnlyContext } : undefined;
   // Reuse classifications for identical strings from independent DOM reads.
@@ -447,9 +383,7 @@ async function buildConsentActionControlProofWithinBoundary(input: ConsentAction
     const cached = classifications.get(label);
     if (cached) return cached;
     const result = classifyConsentControlLabel({
-      usage: labelBoundNecessaryOnly || caiaAccept || (registeredOneTrustAccept && label === registeredOneTrustAccept.label) ||
-        (reviewedCookieAccept && label === reviewedCookieAccept.label) ||
-        (reviewedCookieReject && label === reviewedCookieReject.label) ? "observation" : "action",
+      usage: labelBoundNecessaryOnly || (registeredOneTrustAccept && label === registeredOneTrustAccept.label) ? "observation" : "action",
       classifierProfile: "multilingual_v1", label,
       contextText: labelBoundNecessaryOnly?.contextText, hasConsentContext: true,
     });
@@ -457,8 +391,7 @@ async function buildConsentActionControlProofWithinBoundary(input: ConsentAction
     return result;
   };
   const classification = classify(preferredLabel(bounded)?.value);
-  // Only the reviewed Axeptio button requires this exact visible and accessible label pair.
-  const conflictingIntent = almaAccept ? undefined : sourceIntentConflict(bounded, classify);
+  const conflictingIntent = sourceIntentConflict(bounded, classify);
   if (conflictingIntent) {
     return {
       status: "label_mismatch",
@@ -478,9 +411,9 @@ async function buildConsentActionControlProofWithinBoundary(input: ConsentAction
   if (classification.matchedLocale === "mk") {
     return { status: "label_unverifiable", reason: "observation_only_control_locale" };
   }
-  const necessaryOnlyLabelVerified = labelBoundNecessaryOnly || reviewedCookieReject?.actionSemantics === "canonical_necessary_only_recipe"
+  const necessaryOnlyLabelVerified = labelBoundNecessaryOnly
     ? classification.intent === "reject" && classification.variant === "necessary_only" &&
-      (Boolean(reviewedCookieReject) || classification.confidence >= 0.8)
+      classification.confidence >= 0.8
     : input.canonicalNecessaryOnly
     ? Object.values(bounded).some((label) =>
         normalizeConsentControlText(label) ===
@@ -504,7 +437,7 @@ async function buildConsentActionControlProofWithinBoundary(input: ConsentAction
           reason: `resolved_control_intent_${classification.intent}`,
         };
   }
-  if (!necessaryOnlyLabelVerified && classification.confidence < 0.8 && !contextualLabelVerified && !drupalReject && !dafitiAdoptAccept) {
+  if (!necessaryOnlyLabelVerified && classification.confidence < 0.8 && !contextualLabelVerified && !drupalReject) {
     return {
       status: "label_unverifiable",
       reason: "resolved_control_label_below_confidence_threshold",
@@ -532,72 +465,27 @@ async function buildConsentActionControlProofWithinBoundary(input: ConsentAction
     const roleButtonIds = input.cmpId === "CookieScript" && input.expectedNativeSelector === cookieScriptSelector
       ? (input.action === "accept" ? COOKIE_SCRIPT_ACCEPT_IDS : COOKIE_SCRIPT_REJECT_IDS) : undefined;
     const hubSpotAnchor = input.expectedNativeSelector === hubSpotHrefLessConsentSelector(input.action);
-    const reviewedAnchor = reviewedConsentAnchor(input.action, input.expectedNativeSelector);
-    if (reviewedAnchor?.starfield &&
-        !await verifyStarfieldConsentListener(input.page, input.expectedNativeSelector!, input.action, guard)) {
-      return { status: "label_unverifiable", reason: "starfield_click_handler_unverified" };
-    }
-    const toomShadow = input.action === "accept" && input.expectedNativeSelector === TOOM_ACCEPT_SELECTOR;
-    const liveSnapshot = await guard.read(() => frames[0]!.locator(input.selectorHint).evaluateAll((elements, {exact, passiveSelector, roleButtonIds, hubSpotAnchor, reviewedAnchor, oneTrustAcceptScope, drupalBannerSelector, caiaBannerSelector, toomShadow, workerDiscovered}) => {
+    const liveSnapshot = await guard.read(() => frames[0]!.locator(input.selectorHint).evaluateAll((elements, {exact, passiveSelector, roleButtonIds, hubSpotAnchor, oneTrustAcceptScope, drupalBannerSelector, workerDiscovered}) => {
       if (elements.length > 32 || (exact && !elements.includes(exact))) return null;
       if (passiveSelector) {
         const document = exact?.ownerDocument;
         const view = document?.defaultView;
-        const exactReviewedAnchor = reviewedAnchor && exact?.localName === "a" &&
-          view?.location.href === reviewedAnchor.documentUrl && exact.matches(passiveSelector) &&
-          (!reviewedAnchor.labels || reviewedAnchor.labels.includes((exact as HTMLElement).innerText.trim())) &&
-          document?.querySelectorAll(reviewedAnchor.banner).length === 1 && !document.querySelector(reviewedAnchor.starfield ? "base[href],base[target]" : "base[target]") &&
-          (!reviewedAnchor.id || document.querySelectorAll("#" + reviewedAnchor.id).length === 1) &&
-          !exact.closest("form,button,label,[contenteditable]") && !exact.querySelector("a,button,input,[role=button]");
-        if (reviewedAnchor && !exactReviewedAnchor) return null;
-        const localRoot = exact?.getRootNode();
-        const transcendId = exact?.id;
-        const transcendLabel = transcendId === "AcceptAllAndClose" ? "Accept All Things" : "Reject All";
-        const transcend = workerDiscovered && view?.location.href === "https://simpli.fi/" &&
-          (transcendId === "AcceptAllAndClose" || transcendId === "RejectAllAndClose") &&
-          passiveSelector === '#transcend-shadow-root #transcend-consent-ui dialog[open][data-layer="banner"] button[type="button"]#' + transcendId &&
-          exact?.getAttribute("aria-label") === transcendLabel && (exact as HTMLElement).innerText.trim() === transcendLabel &&
-          localRoot instanceof ShadowRoot && localRoot.mode === "open" && localRoot.host.shadowRoot === localRoot &&
-          document?.querySelectorAll("#transcend-shadow-root").length === 1 && document.querySelector("#transcend-shadow-root") === localRoot.host;
-        const selectorRoot = (transcend || toomShadow) && localRoot instanceof ShadowRoot ? localRoot : document;
-        const framer = workerDiscovered && view?.location.href === "https://www.framer.com/" &&
-          exact instanceof HTMLInputElement && exact.type === "button" && ["Accept", "Reject"].includes(exact.value) &&
-          exact.id === "__framer-cookie-component-button-" + exact.value.toLowerCase() &&
-          passiveSelector === 'div.--framer-cookie-banner-container input[type="button"]#' + exact.id &&
-          document?.querySelectorAll("div.--framer-cookie-banner-container").length === 1 && !exact.form;
         if (workerDiscovered && (!exact || !document || exact.closest("form, label, [contenteditable], [inert]") ||
             exact.hasAttribute("form") || exact.hasAttribute("formaction") ||
-            (exact.id && selectorRoot?.querySelectorAll("#" + CSS.escape(exact.id)).length !== 1) ||
+            (exact.id && document.querySelectorAll("#" + CSS.escape(exact.id)).length !== 1) ||
             exact.querySelector("a, button, input, [role=button]"))) return null;
-        const buttonLink = exactReviewedAnchor || exact?.localName === "a" && exact.getAttribute("role") === "button" &&
+        const buttonLink = exact?.localName === "a" && exact.getAttribute("role") === "button" &&
           !exact.hasAttribute("target") && !exact.hasAttribute("download") &&
           (hubSpotAnchor ? !exact.hasAttribute("href") &&
             document?.querySelectorAll("#hs-eu-cookie-confirmation").length === 1 &&
             document.querySelectorAll("#" + exact.id).length === 1 :
             exact.getAttribute("href") === "#" && !document?.querySelector("base[href], base[target]"));
         if (hubSpotAnchor && !buttonLink) return null;
-        if (!exact?.isConnected || !(caiaBannerSelector ? exact.localName === "span" : roleButtonIds ? exact.localName === "div" : exact.localName === "button" || buttonLink || framer) ||
-            !document || (!toomShadow && !transcend && exact.getRootNode() !== document) || !view || view !== view.top) return null;
+        if (!exact?.isConnected || !(roleButtonIds ? exact.localName === "div" : exact.localName === "button" || buttonLink) ||
+            !document || exact.getRootNode() !== document || !view || view !== view.top) return null;
         if (roleButtonIds && document.querySelectorAll(roleButtonIds).length !== 2) return null;
-        const matches = toomShadow
-          ? document.querySelector("#usercentrics-root")?.shadowRoot?.querySelectorAll('#uc-center-container button[data-testid="uc-accept-all-button"]')
-          : transcend ? localRoot.querySelectorAll(passiveSelector.slice("#transcend-shadow-root ".length)) : document.querySelectorAll(passiveSelector);
-        if (matches?.length !== 1 || matches[0] !== exact) return null;
-        if (toomShadow) {
-          const root = exact.getRootNode();
-          if (view.location.href !== "https://toom.de/" || !(root instanceof ShadowRoot) ||
-              root.mode !== "open" || !root.host.matches("div#usercentrics-root") ||
-              root.host.getRootNode() !== document || root.host.shadowRoot !== root ||
-              document.querySelectorAll("#usercentrics-root").length !== 1 ||
-              root.querySelectorAll("#uc-center-container").length !== 1 ||
-              root.querySelectorAll('button[data-testid="uc-accept-all-button"]').length !== 1 ||
-              (exact as HTMLElement).innerText.trim() !== "Alle erlauben" || exact.closest("form") ||
-              exact.hasAttribute("form") || exact.hasAttribute("formaction") || exact.hasAttribute("aria-label")) return null;
-        }
-        if (caiaBannerSelector && (document.querySelectorAll(caiaBannerSelector).length !== 1 ||
-            !exact.closest(caiaBannerSelector) || exact.childElementCount ||
-            exact.closest("form,a,button,label,[contenteditable],[inert],[aria-hidden='true'],[aria-disabled='true']") ||
-            exact.hasAttribute("role") || exact.hasAttribute("onclick"))) return null;
+        const matches = document.querySelectorAll(passiveSelector);
+        if (matches.length !== 1 || matches[0] !== exact) return null;
         if (oneTrustAcceptScope) {
           const group = exact.closest(oneTrustAcceptScope.groupSelector);
           const banner = group?.closest(oneTrustAcceptScope.bannerSelector);
@@ -623,10 +511,9 @@ async function buildConsentActionControlProofWithinBoundary(input: ConsentAction
         value: element instanceof HTMLInputElement && ["button", "submit", "reset"].includes(element.type)
           ? element.value : undefined }));
       return { selectorMatchCount: elements.length, labels };
-    }, {exact: input.exactElement, passiveSelector: expectedNativeSelector, roleButtonIds, hubSpotAnchor, reviewedAnchor, toomShadow, workerDiscovered: input.workerDiscovered,
+    }, {exact: input.exactElement, passiveSelector: expectedNativeSelector, roleButtonIds, hubSpotAnchor, workerDiscovered: input.workerDiscovered,
       oneTrustAcceptScope: registeredOneTrustAccept,
-      drupalBannerSelector: drupalScope?.bannerSelector,
-      caiaBannerSelector: caiaAccept ? caia.bannerSelector : undefined}).catch(() => null));
+      drupalBannerSelector: drupalScope?.bannerSelector}).catch(() => null));
     if (expectedNativeSelector && !liveSnapshot) {
       return {status: "label_unverifiable", reason: `passive_${input.action}_button_binding_unverified`};
     }
@@ -643,20 +530,14 @@ async function buildConsentActionControlProofWithinBoundary(input: ConsentAction
       if (input.exactElement && (!requireUniqueIntent || fields.isBoundElement) &&
           (liveLabel?.source !== selected.source || liveLabel.value !== selected.value)) return false;
       if (registeredOneTrustAccept && !hasExactOneTrustAcceptLabel(labels, registeredOneTrustAccept.label)) return false;
-      if (dafitiAdoptAccept) return !!classifyDafitiAdoptAcceptLabel(labels.visibleText) &&
-        !labels.ariaLabel && !labels.title && !labels.value;
-      if (almaAccept) return matchesAlmaAcceptLabels(labels);
       if (sourceIntentConflict(labels, classify)) return false;
       if (drupalReject) return liveLabel?.source === "visible_text" &&
         liveLabel.value === DRUPAL_NO_THANKS_REJECT_CONTROL.label && !labels.title && !labels.value;
       if (labelBoundNecessaryOnly) {
         const classified = classify(preferredLabel(labels)?.value);
-        return (unswNecessaryOnly ? preferredLabel(labels)?.value === unsw.label :
-          necessaryOnlyRecipe!.expectedNormalizedLabels.includes(normalizeConsentControlText(preferredLabel(labels)?.value))) &&
+        return necessaryOnlyRecipe!.expectedNormalizedLabels.includes(normalizeConsentControlText(preferredLabel(labels)?.value)) &&
           classified.intent === "reject" && classified.variant === "necessary_only";
       }
-      if (reviewedCookieReject) return liveLabel?.value === reviewedCookieReject.label &&
-        liveLabel.source === reviewedCookieReject.labelSource && labels.visibleText === reviewedCookieReject.label;
       if (input.canonicalNecessaryOnly) return Object.values(labels).some((label) =>
         normalizeConsentControlText(label) === normalizeConsentControlText(input.canonicalNecessaryOnly?.expectedNormalizedLabel));
       if (contextualLabelVerified) return isRegisteredContextualAcceptLabel(
@@ -671,7 +552,7 @@ async function buildConsentActionControlProofWithinBoundary(input: ConsentAction
   // The named recipe retains its registered selector scope in the packet.
   // The worker checks the exact native button separately before clicking.
   const selectorHint = bound(labelBoundNecessaryOnly ? input.selectorHint :
-    reviewedCookieAccept?.controlSelector ?? reviewedCookieReject?.controlSelector ?? expectedNativeSelector ?? input.selectorHint, 500);
+    expectedNativeSelector ?? input.selectorHint, 500);
   if (!selectorHint) {
     return {
       status: "label_unverifiable",
@@ -694,6 +575,12 @@ async function buildConsentActionControlProofWithinBoundary(input: ConsentAction
     return { status: "label_unverifiable", reason: "redirect_target_not_authorized" };
   }
   guard.checkpoint();
+  // The exact native selector has now been checked against the same element
+  // and label. Bind the retained Reject read to the selector in the final proof.
+  if (input.action === "reject" && selectorHint === expectedNativeSelector && selectorHint !== input.selectorHint) {
+    recordLabelInspection(selectorHint);
+    guard.checkpoint();
+  }
   return {
     status: "verified",
     proof: {
@@ -722,11 +609,6 @@ async function buildConsentActionControlProofWithinBoundary(input: ConsentAction
         ...(labelBoundNecessaryOnly ? [labelBoundNecessaryOnly.policyVersion] : []),
         ...(contextualLabelVerified ? ["registered_contextual_accept_scope_verified"] : []),
         ...(registeredOneTrustAccept ? [registeredOneTrustAccept.proofReason] : []),
-        ...(reviewedCookieAccept ? [reviewedCookieAccept.proofReason] : []),
-        ...(reviewedCookieReject ? [reviewedCookieReject.proofReason] : []),
-        ...(almaAccept ? [alma.proofReason] : []),
-        ...(caiaAccept ? [caia.proofReason] : []),
-        ...(dafitiAdoptAccept ? [adopt.proofReason] : []),
         ...(drupalReject ? [DRUPAL_NO_THANKS_REJECT_CONTROL.proofReason] : []),
       ].slice(0, 16),
       ...(input.cmpId ? { cmpId: bound(input.cmpId, 120) } : {}),
@@ -787,73 +669,6 @@ async function readVisibleConsentBannerText(control: ConsentActionControl, recip
   return ("elementHandle" in control ? control.evaluate(read, recipe) : control.evaluate(read, recipe)).catch(() => undefined);
 }
 
-// The retained control is clipped by the right edge of the consent banner.
-// Only its scrollable banner may move. Resolve and prove the exact button again afterward.
-export async function revealBradescoAccept(control: Locator, allowScroll: boolean, deadlineAtMs: number) {
-  const unavailable = {visible: false, moved: false};
-  if (Date.now() >= deadlineAtMs) return unavailable;
-  const button = await control.elementHandle({timeout: Math.max(1, Math.min(100, deadlineAtMs - Date.now()))}).catch(() => null);
-  if (!button) return unavailable;
-  try {
-    if (!(await readVisibleConsentBannerText(button, BRADESCO_SEGUROS_ACCEPT_CONTROL))
-      ?.includes(BRADESCO_SEGUROS_ACCEPT_CONTROL.notice)) return unavailable;
-    return await inspectBradescoAcceptVisibility(button, allowScroll, deadlineAtMs);
-  } finally {
-    void button.dispose().catch(() => undefined);
-  }
-}
-
-async function inspectBradescoAcceptVisibility(control: ConsentActionControl, allowScroll: boolean, deadlineAtMs?: number) {
-  const scope = BRADESCO_SEGUROS_ACCEPT_CONTROL;
-  const read = (button: HTMLElement | SVGElement, args: {
-    scope: typeof scope; allowScroll: boolean; deadlineAtMs?: number;
-  }) => {
-    const unavailable = {visible: false, moved: false};
-    const {scope, allowScroll, deadlineAtMs} = args;
-    const banner = button.closest(scope.bannerSelector);
-    if (document.URL !== scope.documentUrl || !button.isConnected || !(banner instanceof HTMLElement) ||
-        !(button instanceof HTMLButtonElement) || !button.matches(scope.controlSelector) || button.form || button.disabled ||
-        !banner.querySelector(scope.controlGroupSelector)?.contains(button) ||
-        (button.textContent ?? "").replace(/\s+/g, " ").trim() !== scope.label ||
-        [button.getAttribute("aria-label"), button.getAttribute("title")].some(label => label && label !== scope.label) ||
-        document.querySelectorAll(scope.controlSelector).length !== 1 ||
-        document.querySelectorAll(scope.bannerSelector).length !== 1) return unavailable;
-    const hit = (x: number, y: number) => {
-      const top = document.elementFromPoint(x, y);
-      return top === button || (top !== null && button.contains(top));
-    };
-    const points = () => {
-      const rect = button.getBoundingClientRect();
-      return {
-        rect,
-        left: hit(rect.left + 2, rect.top + 2) && hit(rect.left + 2, rect.bottom - 2),
-        center: hit(rect.left + rect.width / 2, rect.top + rect.height / 2),
-        right: hit(rect.right - 2, rect.top + 2) && hit(rect.right - 2, rect.bottom - 2),
-      };
-    };
-    const leftEdge = banner.getBoundingClientRect().left + banner.clientLeft;
-    const rightEdge = leftEdge + banner.clientWidth;
-    const fullyVisible = ({rect, left, center, right}: ReturnType<typeof points>) =>
-      left && center && right && rect.width >= 4 && rect.height >= 4 &&
-      rect.left >= Math.max(0, leftEdge) && rect.right <= Math.min(window.innerWidth, rightEdge) &&
-      rect.top >= 0 && rect.bottom <= window.innerHeight;
-    const before = points();
-    if (fullyVisible(before)) return {visible: true, moved: false};
-    const distance = Math.ceil(before.rect.right - rightEdge);
-    // A 96 px cap covers the retained 61 px clip without moving the page.
-    if (!allowScroll || deadlineAtMs === undefined || Date.now() >= deadlineAtMs - 200 ||
-        !before.left || !before.center || before.right || distance <= 0 || distance > 96 ||
-        !["auto", "scroll", "hidden"].includes(getComputedStyle(banner).overflowX) ||
-        banner.scrollWidth - banner.clientWidth - banner.scrollLeft < distance - 2) return unavailable;
-    const oldPosition = banner.scrollLeft;
-    banner.scrollBy({left: distance, behavior: "instant"});
-    return {visible: fullyVisible(points()), moved: banner.scrollLeft !== oldPosition};
-  };
-  const options = {scope, allowScroll, deadlineAtMs};
-  return ("elementHandle" in control ? control.evaluate(read, options, {timeout: 100}) : control.evaluate(read, options))
-    .catch(() => ({visible: false, moved: false}));
-}
-
 /** Contextual approval is not a blanket license to click “OK”. Verify the
  * reviewed vendor-owned scope, a native non-transactional control, and harmless
  * fragment links (the published plugin nests a link inside its button). */
@@ -905,11 +720,6 @@ function preferredLabel(fields: ControlLabelFields): {
   return undefined;
 }
 
-function matchesAlmaAcceptLabels(fields: ControlLabelFields) {
-  const {label, visibleLabel} = ALMA_AXEPTIO_ACCEPT_CONTROL;
-  return fields.ariaLabel === label && fields.visibleText === visibleLabel && !fields.value && !fields.title;
-}
-
 function hasExactOneTrustAcceptLabel(fields: ControlLabelFields, label: string): boolean {
   return fields.visibleText === label && [fields.ariaLabel, fields.value, fields.title].every(value => !value || value === label);
 }
@@ -959,36 +769,32 @@ export async function dispatchWorkerDiscoveredConsentControl(input: {
   proof: ConsentActionControlProof;
   deadlineAtMs: number;
   signal?: AbortSignal;
+  onLabelInspection?: ConsentActionControlProofInput["onLabelInspection"];
   assertCurrent: () => void;
   commit: () => void;
 }) {
-  const { page, requestedUrl, control, proof, signal, deadlineAtMs } = input;
-  const reviewedNecessaryOnly = isReviewedWorkerNecessaryOnlyRejectProof(requestedUrl, proof);
-  if (!control || !workerDiscoveredFrameMatchesTarget(proof) || proof.frameIdentitySha256 !== sha256(page.url()) ||
-      !reviewedConsentProofMatchesRequestedUrl(requestedUrl, proof) ||
-      (proof.actionSemantics !== "direct_label" && !reviewedNecessaryOnly)) throw new Error("worker_consent_control_unbound");
+  const { page, control, proof, signal, deadlineAtMs } = input;
+  if (!control || !proof.authorizedTargetSha256 || proof.frameIdentitySha256 !== proof.authorizedTargetSha256 ||
+      proof.frameIdentitySha256 !== sha256(page.url()) || proof.actionSemantics !== "direct_label") {
+    throw new Error("worker_consent_control_unbound");
+  }
   input.assertCurrent();
   const selector = await boundedControlProof({page, signal, deadlineAtMs}, guard =>
     guard.read(() => control.evaluate(exactNativeConsentButtonSelector)));
-  if (!selector || (reviewedNecessaryOnly && selector !== (proof.labelBoundNecessaryOnly?.controlSelector ?? proof.selectorHint))) {
+  if (!selector) {
     throw new Error("worker_consent_exact_selector_unavailable");
   }
   input.assertCurrent();
   const verified = await buildConsentActionControlProof({
-    page, control, exactElement: control, requireUniqueSelector: !reviewedNecessaryOnly, workerDiscovered: true,
+    page, control, exactElement: control, requireUniqueSelector: true, workerDiscovered: true,
     expectedNativeSelector: selector,
     action: proof.action, authorizedTargetSha256: proof.authorizedTargetSha256,
     selectorHint: proof.selectorHint, recipeId: proof.recipeId, cmpId: proof.cmpId,
-    observedAtMs: proof.observedAtMs, signal, deadlineAtMs,
+    observedAtMs: proof.observedAtMs, signal, deadlineAtMs, onLabelInspection: input.onLabelInspection,
   });
   const current = verified.status === "verified" ? verified.proof : undefined;
   if (!current || current.accessibleLabel !== proof.accessibleLabel || current.labelSource !== proof.labelSource ||
-      current.actionSemantics !== proof.actionSemantics || current.frameIdentitySha256 !== proof.frameIdentitySha256 ||
-      [...REVIEWED_COOKIE_ACCEPT_CONTROLS, ...REVIEWED_COOKIE_REJECT_CONTROLS].some(scope =>
-        proof.classifierReasonCodes.includes(scope.proofReason) &&
-        !current.classifierReasonCodes.includes(scope.proofReason)) ||
-      (reviewedNecessaryOnly && (!isReviewedWorkerNecessaryOnlyRejectProof(requestedUrl, current) ||
-        current.labelBoundNecessaryOnly?.contextText !== proof.labelBoundNecessaryOnly?.contextText))) {
+      current.actionSemantics !== proof.actionSemantics || current.frameIdentitySha256 !== proof.frameIdentitySha256) {
     throw new Error("worker_consent_control_changed_before_dispatch");
   }
   const recheckedAtMs = Date.now();

@@ -272,13 +272,10 @@ export const KNOWN_CMP_REGISTRY: KnownCmpDefinition[] = [
     interactionDocumentationUrls: ["https://academy.ensighten.com/hc/en-us/articles/22832165668241-Enforce-Training-Course-Overview"],
   },
   {
-    // FC-Moto's reviewed self-hosted app is CCM19, not a Tracking Garden CMP.
-    // No generic CCM global, /app.js path, cookie or tracking-domain alias.
     canonicalName: "CCM19", aliases: ["CCM19 Cookie Consent Manager"], domains: [],
     domSelectors: [".ccm-root", "#ccm-widget"],
     domMarkerPatterns: [/^(?:\.ccm-root|#ccm-widget)$/],
     preferenceScopeSelector: ".ccm-root",
-    urlPatterns: [/^https:\/\/www\.fc-moto\.com\/rp\/cb\/app\.js(?:\?[^#]*)?$/],
     evidenceTreatment: "cmp_infrastructure", role: "consent management platform",
     interactionDocumentationUrls: ["https://www.ccm19.de/en/knowledge/api", "https://www.ccm19.de/faq/kann-ich-das-einstellungs-icon-unten-links-entfernen.html"],
   },
@@ -331,19 +328,6 @@ export const KNOWN_CMP_REGISTRY: KnownCmpDefinition[] = [
       layerTransitionSelector: ".dg-main-content-policies",
     },
     interactionDocumentationUrls: ["https://docs.datagrail.io/docs/consent/banner/css-customization/", "https://docs.datagrail.io/docs/consent/banner/layouts-overview/"],
-  },
-  {
-    canonicalName: "Anthropic first-party preferences", aliases: [], domains: [],
-    evidenceTreatment: "cmp_infrastructure", role: "consent management platform", standards: [],
-    // The public cookie-policy link binds these otherwise generic IDs to the
-    // vendor's actual panel. This scope is exclusive to preference inspection.
-    preferenceScopeSelector: 'dialog#consent-container:has(#consent-description a[href="https://www.anthropic.com/legal/cookies"])',
-    preferenceDialogBinding: { version: "anthropic_preferences.v1",
-      controlSelector: '#customize-btn', dialogSelector: 'dialog#consent-container #detailed-options' },
-    preferenceCategoryInventory: { version: "anthropic_preference_categories.v1",
-      dialogSelector: '#detailed-options', categorySelector: '#consent-form > div',
-      titleSelector: 'h6', toggleSelector: 'input[type="checkbox"]' },
-    interactionDocumentationUrls: ["https://www.anthropic.com/legal/cookies"],
   },
   {
     aliases: [
@@ -458,13 +442,6 @@ export const KNOWN_CMP_REGISTRY: KnownCmpDefinition[] = [
     canonicalName: "OneTrust",
     observationControlRecipes: [{recipeId:"onetrust.notice_continue.v1",controlSelector:"#onetrust-accept-btn-handler",containerSelectors:["#onetrust-button-group","#onetrust-banner-sdk"]}],
     saleSharingOptOut: { version: "onetrust.explicit_sale_share.v2", entranceSelector: "button.ot-sdk-show-settings", dialogSelector: "#onetrust-pc-sdk",
-      settingsEntrances: [
-        { version: "onetrust.readcube_settings.v1", originalTargetUrl: "https://readcube.com/", actionTargetUrl: "https://about.readcube.com/",
-          buttonSelector: "button#onetrust-pc-btn-handler", labels: ["cookies settings", "cookies settings, opens the preference center dialog"] },
-        { version: "onetrust.gimbal_settings.v2", originalTargetUrl: "https://gimbal.com/", actionTargetUrl: "https://infillion.com/",
-          buttonSelector: "button#onetrust-pc-btn-handler", anchorSelector: "a#ot-sdk-btn.ot-sdk-show-settings",
-          labels: ["cookie settings", "cookie settings, opens preference center dialog", "cookie settings, opens the preference center dialog"] },
-      ],
       entranceLabels: ["your privacy choices", "privacy choices", "do not sell or share my personal information", "do not sell or share", "do not sell my personal information"],
       submitSelector: "button.save-preference-btn-handler.onetrust-close-btn-handler", submitLabels: ["do not sell or share my personal information", "do not sell or share", "do not sell my personal information"],
       documentationUrls: ["https://developer.onetrust.com/onetrust/docs/common-custom-css", "https://developer.onetrust.com/onetrust/docs/single-page-applications", "https://developer.onetrust.com/onetrust/reference/publishscripttosite", "https://developer.onetrust.com/onetrust/docs/iab-ccpa-us-privacy-string"] },
@@ -1352,6 +1329,8 @@ export const KNOWN_CMP_REGISTRY: KnownCmpDefinition[] = [
     // Passive identity only; no action recipe or consent decision decoder.
     canonicalName: "Klaro", aliases: [], domains: [],
     domSelectors: [".klaro"],
+    preferenceScopeSelector: ".klaro .cookie-notice, .klaro .cookie-modal, .klaro .cm-modal",
+    configuredConsentCookiePath: "klaroConfig.storageName",
     domMarkerPatterns: [/(?:^|[\s>+~])(?:[a-z][\w-]*)?(?:\.klaro)(?=$|[\s>+~.#\[:])/],
     evidenceTreatment: "cmp_infrastructure", role: "consent management platform",
     interactionDocumentationUrls: ["https://github.com/kiprotect/klaro", "https://klaro.org/docs/integration/annotated-configuration"],

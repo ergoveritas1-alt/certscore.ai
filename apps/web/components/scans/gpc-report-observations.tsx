@@ -1,4 +1,5 @@
 import type { GpcReportSignal } from "../../lib/scans/gpc-report-observations";
+import { formatReportSeconds } from "../../lib/scans/report-time";
 import { gpcRequestCategories, type GpcRequestWindow } from "../../lib/scans/gpc-request-window";
 
 const countLabel = (value: number) => value.toLocaleString("en-US");
@@ -17,6 +18,7 @@ export function GpcRequestBars({ comparison }: { comparison: GpcRequestWindow })
   const scale = Math.max(1, ...bars.map(bar => bar.segments.reduce((sum, segment) => sum + segment.count, 0)));
 
   return <figure className="rounded-xl bg-slate-50 p-3 sm:p-4" aria-label="Request counts by category">
+    <figcaption className="mb-2 text-xs text-slate-600">Classified requests in the first {formatReportSeconds(comparison.durationMs)} after document commit on each visit.</figcaption>
     <ul className="space-y-3">
       {bars.map(visit => <li key={visit.label}>
         <p className="font-semibold text-slate-800">{visit.label}</p>

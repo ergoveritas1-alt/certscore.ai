@@ -5,11 +5,16 @@ import type { ConsentTrackingTile } from "../../lib/scans/consent-tracking-overv
 import type { NetworkInventoryOverview } from "../../lib/scans/network-inventory-overview";
 import { ConsentTrackingSummary } from "./consent-tracking-summary";
 import type { ReportInventoryMetric } from "./report-inventory-summary";
+import type { RejectJourneyReport } from "../../lib/scans/cross-page-reject-summary";
 
-export function FullSiteChoiceSummary({ focus, inventory, coverage, activity, forms, formsLimited, optOut, preliminary }: {
+export function FullSiteChoiceSummary({ focus, inventory, coverage, activity, forms, formsLimited, optOut, preliminary, rejectJourneys, withdrawal, laterRejectReturns, laterWithdrawalReturns }: {
   focus?: ReportReviewFocus; inventory?: NetworkInventoryOverview; coverage?: FullSiteScore["choiceCoverage"];
   activity?: FullSiteScore["choiceActivity"]; forms?: number; formsLimited?: boolean; optOut?: ConsentTrackingTile;
   preliminary?: ReportInventoryMetric[];
+  rejectJourneys?: RejectJourneyReport;
+  withdrawal?: FullSiteScore["withdrawalAfterAccept"];
+  laterRejectReturns?: FullSiteScore["laterRejectReturns"];
+  laterWithdrawalReturns?: FullSiteScore["laterWithdrawalReturns"];
 }) {
   const ca = focus === "ccpa_cpra";
   function tile(id: ConsentTrackingTile["id"], label: string, count?: number | null, caption?: string): ConsentTrackingTile {
@@ -23,12 +28,16 @@ export function FullSiteChoiceSummary({ focus, inventory, coverage, activity, fo
     const receipts = action === "accept" ? coverage?.verifiedAcceptClicks : coverage?.verifiedRejectClicks;
     const result = tile(action, action === "accept" ? "After Accept click" : "After Reject click", metric?.measuredPages ? metric.flaggedItems : null,
       receipts == null ? undefined : `${receipts} verified ${receipts === 1 ? "click" : "clicks"}${metric?.measuredPages ? ` · ${metric.measuredPages} ${metric.measuredPages === 1 ? "page" : "pages"} measured${metric.partialPages ? ` (${metric.partialPages} partial)` : ""}` : ""}`);
-    return { ...result, state: metric?.partialPages ? "partial" as const : result.state, breakdown: metric?.breakdown };
+    return { ...result, state: metric?.partialPages ? "partial" as const : result.state, breakdown: metric?.breakdown, services: metric?.services };
   });
+  const gpcCounts = activity?.gpc.breakdown;
   const gpc = tile("gpc", "GPC enabled", activity?.gpc.measuredPages ? activity.gpc.classifiedRequests : null,
-    coverage && `Classified tracking requests · ${coverage.gpcDelivered} delivered · ${coverage.visibleGpcAcknowledgments} acknowledged`);
+    gpcCounts ? `${gpcCounts.nonEssential} non-essential tracking ${gpcCounts.nonEssential === 1 ? "request was" : "requests were"} observed while Global Privacy Control was enabled.${gpcCounts.review ? ` ${gpcCounts.review} ${gpcCounts.review === 1 ? "request needs" : "requests need"} classification review.` : ""}`
+      : undefined);
   gpc.breakdown = activity?.gpc.breakdown;
-  if (gpc.breakdown) gpc.notes = ["Non-essential counts tracking requests with collection evidence. Review counts other requests attributed to advertising, marketing, analytics or session replay."];
+  if (coverage && coverage.gpcDelivered > 0) gpc.notes = [
+    `The browser signal reached ${coverage.gpcDelivered} ${coverage.gpcDelivered === 1 ? "page" : "pages"}. ${coverage.visibleGpcAcknowledgments === 0 ? "None showed a visible acknowledgment." : `${coverage.visibleGpcAcknowledgments} showed a visible acknowledgment.`}`,
+  ];
   const formTile: ConsentTrackingTile = {
     ...tile("forms", "Forms", formsLimited && !forms ? null : forms, formsLimited ? "Partial coverage" : undefined),
     evidence: "forms",
@@ -42,12 +51,14 @@ export function FullSiteChoiceSummary({ focus, inventory, coverage, activity, fo
   const baseline = preliminary && !metrics ? {
     ...before, state: "partial" as const, metrics: preliminary,
     notes: preliminary.flatMap(metric => metric.note ? [metric.note] : []),
-  } : { ...before, breakdown, metrics };
+  } : { ...before, breakdown, metrics, services: inventory?.nonEssentialServiceNames };
   return <div className="space-y-2">
-    <ConsentTrackingSummary crawl tiles={[baseline, ...actions,
-    ...(ca ? [optOut ?? tile("opt-out", "After Opt-out"), gpc] : [
+    <ConsentTrackingSummary crawl siteOverview showCrossPageStatus={Boolean(coverage)} rejectJourneys={rejectJourneys} withdrawal={withdrawal} laterRejectReturns={laterRejectReturns}
+      laterWithdrawalReturns={laterWithdrawalReturns} tiles={[baseline, ...actions,
+    ...(ca ? [gpc, formTile, optOut ?? tile("opt-out", "After Opt-out")] : [
       { ...tile("services", "Services pre-consent", inventory?.identifiedServices), services: inventory?.identifiedServiceNames },
-      { ...tile("storage", "Cookies & storage", inventory?.distinctStorage), breakdown: counts?.storage }]), formTile]} />
+      { ...tile("storage", "Cookies & storage", inventory?.distinctStorage), breakdown: counts?.storage },
+      formTile])]} />
     {coverage && <p className="text-xs text-slate-600">
       Verified clicks across the crawl · Accept {coverage.verifiedAcceptClicks} · Reject {coverage.verifiedRejectClicks}
     </p>}

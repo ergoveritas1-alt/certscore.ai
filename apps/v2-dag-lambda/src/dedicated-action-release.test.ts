@@ -148,7 +148,7 @@ test("readiness issues one bound dispatch proof and never revives expired qualif
   await assert.rejects(store.take(get, binding, signal), /unavailable/);
 });
 
-test("reviewed late Reject controls receive time for a fresh recheck without broadening eligibility", () => {
+test("former named Reject routes use the ordinary recheck window", () => {
   const now = 10_000;
   const original = proof(now);
   const selector = "button.banner-close-button";
@@ -166,10 +166,9 @@ test("reviewed late Reject controls receive time for a fresh recheck without bro
   };
   const readyAt = now + 100;
   const released = proofForReadyAction(retained, now + 20_000, readyAt);
-  assert.equal(released.expiresAtMs, readyAt + 10_000);
+  assert.equal(released.expiresAtMs, readyAt + 6_000);
   assert.deepEqual(released.binding, retained.binding);
-  assert.ok(released.expiresAtMs - (now + 6_588) >= 200);
-  assert.equal(proofForReadyAction(retained, now + 8_000, readyAt).expiresAtMs, now + 8_000);
+  assert.equal(proofForReadyAction(retained, now + 4_000, readyAt).expiresAtMs, now + 4_000);
   assert.throws(() => proofForReadyAction(retained, Infinity, retained.expiresAtMs), /expired/);
 
   const changedBindings = [

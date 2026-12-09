@@ -3,6 +3,7 @@ import test from "node:test";
 import React from "react";
 import {renderToStaticMarkup} from "react-dom/server";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import { FullSiteReportContinuity, useFullSiteReportContinuity } from "./full-site-report-continuity";
 import { aggregateFullSite } from "@website-signal-risk-scanner/shared/full-site-crawl";
 import { buildNetworkInventoryOverview } from "../../lib/scans/network-inventory-overview";
@@ -64,10 +65,10 @@ test("switching posture previews the score shown in the destination overview", (
   }
   function render(focus: "ccpa_cpra" | "gdpr_eprivacy", siteScore: number | null, californiaSiteScore?: number) {
     const router = { back() {}, forward() {}, refresh() {}, push() {}, replace() {}, prefetch() {} };
-    return renderToStaticMarkup(<AppRouterContext.Provider value={router}><FullSiteReportContinuity scanId={report.scan.id} cacheScope="test">
+    return renderToStaticMarkup(<AppRouterContext.Provider value={router}><PathnameContext.Provider value="/app/scans/fixture"><FullSiteReportContinuity scanId={report.scan.id} cacheScope="test">
       <SavedPreview siteScore={siteScore} californiaSiteScore={californiaSiteScore} />
       <ShadowScanReport header={<header />} variant="timeline" report={report} reviewFocus={focus} />
-    </FullSiteReportContinuity></AppRouterContext.Provider>);
+    </FullSiteReportContinuity></PathnameContext.Provider></AppRouterContext.Provider>);
   }
   for (const siteScore of [6, 0]) {
     const eu = render("gdpr_eprivacy", siteScore);

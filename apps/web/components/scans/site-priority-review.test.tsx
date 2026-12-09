@@ -5,6 +5,35 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { sitePriorityFindingSchema } from "../../lib/scans/full-site-priority-review";
 import { REGULATORY_PREVIEW_FINDINGS } from "../../app/dev-fixtures/regulatory-review/preview-data";
 import { SitePriorityReview } from "./site-priority-review";
+import { CrawlReportScope } from "./full-site-report-scope";
+import { FullSiteExecutiveSummary } from "./full-site-executive-summary";
+
+test("crawl page overview and findings accept only evidence scoped to the selected page", () => {
+  const home = { id: "home", url: "https://example.com/", homepage: true };
+  const child = { id: "child", url: "https://example.com/clean", homepage: false };
+  const pages = [home, child].map(page => ({ ...page, status: "completed", source: page.homepage ? "homepage" : "link" }));
+  const finding = (id: string, title: string, sources: (typeof home)[]) => sitePriorityFindingSchema.parse({
+    id, title, summary: title, status: "Potential gap", rank: 1, pages: sources, evidence: [], evidenceJson: {}, correctionSteps: [],
+  });
+  const findings = [
+    finding("california_notice_at_collection_destination_error", "Starting-page notice error", [home]),
+    finding("california_privacy_policy_link_unavailable", "Child-page policy error", [child]),
+    finding("california_gpc_propagation", "Combined site finding", [home, child]),
+  ];
+  const render = (selected?: string) => renderToStaticMarkup(<CrawlReportScope pages={pages} selected={selected}>
+    <FullSiteExecutiveSummary snapshot={<div id="signal-snapshot">Signal Snapshot</div>} scannedPages={selected ? 1 : 2}
+      pending={false} reviewFocus="ccpa_cpra" score={{ value: 80, scoredPages: 2, priorityReview: findings }} />
+    <SitePriorityReview findings={findings} pending={false} sitewideAvailable scannedPages={selected ? 1 : 2} reviewFocus="ccpa_cpra" />
+  </CrawlReportScope>);
+  assert.match(render(), /id="signal-snapshot"/);
+  const homepage = render(home.id);
+  assert.match(homepage, /id="signal-snapshot"/);
+  assert.match(homepage, /Starting-page notice error/);
+  assert.doesNotMatch(homepage, /Child-page policy error|Combined site finding/);
+  const childPage = render(child.id);
+  assert.match(childPage, /Child-page policy error/);
+  assert.doesNotMatch(childPage, /id="signal-snapshot"|Starting-page notice error|Combined site finding/);
+});
 
 test("empty partial California priority review uses scoped review copy and links details",()=>{
   const html=renderToStaticMarkup(<SitePriorityReview findings={[]} pending={false} sitewideAvailable scannedPages={1} reviewFocus="ccpa_cpra"/>);
@@ -55,4 +84,24 @@ test("single-page reviews offer scrolling only when there are more than two find
   assert.equal((scrolling.match(/data-finding-header/g) ?? []).length, 3);
   assert.doesNotMatch(render(1, 2), /Scroll for more findings/);
   assert.doesNotMatch(render(2, 3), /Scroll for more findings/);
+});
+
+test("site and page carousels expose inline navigation and start with one collapsed finding", () => {
+  const findings = REGULATORY_PREVIEW_FINDINGS.filter(finding =>
+    ["post-refusal", "preconsent-tracking", "transport"].includes(String(finding.evidenceJson.topicId)));
+  for (const scannedPages of [1, 6]) {
+    const html = renderToStaticMarkup(<SitePriorityReview carousel findings={findings} pending={false} sitewideAvailable scannedPages={scannedPages} />);
+    assert.match(html, /<header>[\s\S]*<h2[^>]*>Findings and review items[^<]*<\/h2><div role="group" aria-label="Finding navigation"/);
+    assert.match(html, /Finding 1 of 3/);
+    assert.match(html, /aria-label="Next finding"/);
+    assert.match(html, /aria-label="Previous finding"/);
+    assert.equal((html.match(/data-site-finding-slide="/g) ?? []).length, 3);
+    assert.equal((html.match(/data-site-finding-slide="[^"]+" hidden=""/g) ?? []).length, 2);
+    const firstFinding = html.slice(html.indexOf("data-finding-header"), html.indexOf('<details class="group/finding-details">'));
+    assert.match(firstFinding, /Why it matters/);
+    assert.doesNotMatch(firstFinding, /line-clamp-3/);
+    assert.doesNotMatch(firstFinding, /Regulatory applicability/);
+    assert.match(html, /<details class="group\/finding-details">/);
+    assert.doesNotMatch(html, /<details[^>]+open[^>]+group\/finding-details|Scroll for more findings/);
+  }
 });

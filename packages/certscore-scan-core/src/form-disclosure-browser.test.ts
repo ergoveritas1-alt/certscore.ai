@@ -72,6 +72,7 @@ test(`form notices retain local text and policy links without values or cross-fo
     }); // FORM-035
     assert.equal(otherForm.fields.find(field => field.label?.startsWith("Name"))?.requiredIndicator?.nativeRequired, false);
     assert.equal(contactForm.fields.find(field => field.controlKind === "checkbox")?.checkedState, "unchecked");
+    assert.equal(contactForm.fields.find(field => field.controlKind === "checkbox")?.labelVerifiedVisible, true);
   } finally {
     await new Promise<void>(resolve => server.close(() => resolve()));
     await rm(root, { recursive: true, force: true });

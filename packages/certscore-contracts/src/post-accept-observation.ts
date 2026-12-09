@@ -172,7 +172,56 @@ export const postAcceptStorageWriteSchema = postRefusalStorageWriteBaseSchema.om
   }
 });
 
+const withdrawalTime = z.number().int().nonnegative();
+export const postAcceptWithdrawalSchema = z.object({
+  version: z.literal("certscore.post_accept_withdrawal.v1"),
+  status: z.enum(["unavailable", "incomplete", "completed"]),
+  reason: z.enum(["accept_not_verified", "accept_activity_capture_incomplete", "no_qualifying_accept_activity",
+    "exact_target_unavailable", "unsupported_cmp", "accept_readback_missing", "preferences_unavailable",
+    "withdrawal_unverified", "document_changed", "lane_deadline", "withdrawal_changed", "capture_truncated"]).optional(),
+  cmp: z.enum(["klaro", "onetrust"]).optional(),
+  startedAtMs: withdrawalTime.optional(),
+  savedAtMs: withdrawalTime.optional(),
+  confirmedAtMs: withdrawalTime.optional(),
+  endedAtMs: withdrawalTime.optional(),
+  windowMs: z.union([z.literal(8000), z.literal(10000)]).optional(),
+  terminalDecision: z.enum(["denied", "granted", "mixed"]).optional(),
+  unclassifiedJsonRequests: z.number().int().positive().max(24).optional(),
+  unclassifiedJsonResources: z.array(z.string().regex(/^[a-z][a-z_-]{0,47}\.json$/i)).max(24).optional(),
+  fixtureAnalyticsReadback: z.object({
+    accepted: z.object({ cookie: z.literal(true), manager: z.literal(true) }).strict(),
+    saved: z.object({ cookie: z.literal(false), manager: z.literal(false) }).strict(),
+    terminal: z.object({ cookie: z.boolean().nullable(), manager: z.boolean().nullable() }).strict().optional(),
+  }).strict().optional(),
+  extensionReason: z.enum(["late_activity", "awaiting_response"]).optional(),
+  requests: z.array(z.object({
+    resource: z.string().url().max(500),
+    purpose: z.enum(["advertising", "analytics", "session_replay"]),
+    method: z.string().max(16),
+    simulated: z.literal(true).optional(),
+    startedAtMs: withdrawalTime,
+    httpStatus: z.number().int().min(100).max(599).optional(),
+    awaitingResponseAtEnd: z.boolean(),
+  }).strict()).max(24),
+}).strict().superRefine((value, context) => {
+  const { startedAtMs, savedAtMs, confirmedAtMs, endedAtMs, windowMs } = value;
+  const valid = startedAtMs !== undefined && savedAtMs !== undefined && confirmedAtMs !== undefined &&
+    endedAtMs !== undefined && startedAtMs <= savedAtMs && savedAtMs <= confirmedAtMs && confirmedAtMs <= endedAtMs;
+  if ((value.unclassifiedJsonResources?.length ?? 0) > (value.unclassifiedJsonRequests ?? 0) ||
+      (value.unclassifiedJsonRequests !== undefined && !valid) || (value.status === "completed" && (!valid || !windowMs || endedAtMs - confirmedAtMs !== windowMs ||
+      value.terminalDecision !== "denied" || !value.cmp || value.reason)) ||
+      (value.status !== "completed" && !value.reason) ||
+      (value.fixtureAnalyticsReadback !== undefined && (!valid || value.cmp !== "klaro" ||
+        (value.status === "completed" && (value.fixtureAnalyticsReadback.terminal?.cookie !== false ||
+          value.fixtureAnalyticsReadback.terminal.manager !== false)))) ||
+      value.requests.some(row => !valid || row.startedAtMs < confirmedAtMs || row.startedAtMs > endedAtMs)) {
+    context.addIssue({ code: z.ZodIssueCode.custom, message: "Withdrawal requires a verified, ordered observation window." });
+  }
+});
+export type PostAcceptWithdrawal = z.infer<typeof postAcceptWithdrawalSchema>;
+
 const postAcceptEvidencePacketBaseSchema = z.object({
+  withdrawal: postAcceptWithdrawalSchema.optional(),
   notificationAcknowledgment: notificationAcknowledgmentSchema.optional(),
   formImageDiagnostics: postAcceptFormImageDiagnosticsSchema.optional(),
   formSnapshotCapture: postAcceptFormSnapshotCaptureSchema.optional(),
@@ -421,6 +470,13 @@ const postAcceptEvidencePacketBaseSchema = z.object({
   const confirmed = packet.acceptanceRegistration.status === "confirmed" &&
     packet.acceptanceRegistration.acceptanceExercised &&
     acceptedAtMs !== undefined;
+  if (packet.withdrawal?.startedAtMs !== undefined &&
+      (!confirmed || packet.interactionDiagnostics?.click.outcome !== "completed" ||
+        packet.afterActionCapture?.activationStatus !== "completed" ||
+        packet.withdrawal.startedAtMs < Date.parse(packet.completedAt))) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ["withdrawal"],
+      message: "Withdrawal requires a completed, verified Accept visit." });
+  }
   if (Date.parse(packet.completedAt) < Date.parse(packet.startedAt)) {
     context.addIssue({
       code: z.ZodIssueCode.custom,

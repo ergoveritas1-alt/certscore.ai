@@ -21,3 +21,11 @@ test("purpose badges preserve retained purpose rather than inheriting parent cla
   assert.match(html, /title="infrastructure"/);
   assert.doesNotMatch(html, /CDN/);
 });
+
+test("session replay uses the same rose styling as advertising and keeps its purpose label", () => {
+  for (const purpose of ["Session replay", "session_replay", "Advertising"]) {
+    const html = renderToStaticMarkup(<InventoryPurposeChip purpose={purpose} />);
+    assert.match(html, /bg-rose-100 text-rose-800/);
+    assert.match(html, new RegExp(`>${purpose.replaceAll("_", " ")}<`));
+  }
+});

@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="{{language}}" dir="{{direction}}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+  <title>{{title}} | ErgoVeritas synthetic canary</title>
+  <script defer src="journey.js"></script>
+  <script defer src="klaro-0.7.21.js"></script>
+  <style>
+    body { max-width: 48rem; padding: 2rem; margin: auto; font: 1rem/1.6 system-ui, sans-serif; }
+    nav { display: flex; flex-wrap: wrap; gap: 1rem; margin-top: 2rem; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body data-fixture-page="{{page}}" data-fixture-stress="{{stress}}">
+  <header><p>ErgoVeritas · Synthetic canary</p></header>
+  <main>
+    <h1>{{title}}</h1>
+    <p>{{description}}</p>
+    <p>These pages use Klaro for cookie preferences and a same-origin endpoint for simulated analytics.</p>
+    <p data-certscore-fixture-decision="unknown" hidden></p>
+    {{stressContent}}
+    <nav aria-label="Canary pages">
+      <a href="dirty.html">A Dirty</a>
+      <a href="clean.html">A Clean</a>
+      <a href="reject.html">Page B</a>
+      <a href="runtime-transport.html">Runtime transport</a>
+      <a href="multilingual-rtl.html">Multilingual RTL</a>
+    </nav>
+    <p><button type="button" id="cookie-settings" hidden>Cookie settings</button></p>
+  </main>
+  <div id="certscore-fixture-consent-banner" data-certscore-fixture-control-inventory="complete" hidden>
+    <div id="klaro"></div>
+  </div>
+</body>
+</html>

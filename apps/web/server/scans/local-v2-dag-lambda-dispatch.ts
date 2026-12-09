@@ -1,7 +1,5 @@
 import { PRESENCE_ONLY_CAPTURE_PROFILE, CONDITIONAL_OPT_OUT_CAPTURE_PROFILE, type PrivacyCaptureProfile, conditionalOptOutRequested } from "@certscore/contracts";
 import { SALE_SHARING_OPT_OUT_POLICY, type SaleSharingOptOutDispatch } from "@certscore/contracts";
-import {activeSaleSharingCanaryCampaign,assertSaleSharingCanary,consumeSaleSharingCanary,type SaleSharingCanaryCampaign,type SaleSharingCanaryLedger} from "@certscore/contracts";
-import {createSaleSharingCanaryStore} from "./sale-sharing-canary-store";
 import {
   isFreshPriorScanAccelerationSource,
   normalizeUrl,
@@ -11,6 +9,7 @@ import {
 import {
   GPC_OBSERVATION_DISPATCH_CONTRACT_VERSION,
   buildPostActionObservationDispatchConfigs,
+  isKlaroLoopbackCanaryPage,
   selectRuntimeGraphDispatch,
   readPersistedRuntimeGraphDispatch,
   type RuntimeGraphDispatch,
@@ -18,6 +17,7 @@ import {
   type PostAcceptLambdaDispatchConfig,
   type PostRefusalLambdaDispatchConfig,
 } from "@certscore/contracts";
+import { isLocalKlaroFixtureHomepage, localKlaroFixtureOrigin } from "@certscore/scan-core/public-network-guard";
 import {
   LOCAL_V2_DAG_LAMBDA_DISPATCH_CONTRACT_VERSION,
   LOCAL_V2_DAG_SCAN_PROCESSOR,
@@ -417,8 +417,8 @@ export function buildLocalV2DagLambdaDispatchPayload(input: {
   localCallbackUrl?: string | null;
   scanConfig: SharedScanConfig | Record<string, unknown>;
   scanId: string;
-  /** Internal injection for offline tests/reviewed activation; never scanConfig. */
-  canaryCampaign?: SaleSharingCanaryCampaign|null;
+  /** Reject the retired campaign override at the dispatch boundary. */
+  canaryCampaign?: unknown;
 }): LocalV2DagLambdaDispatchPayload {
   const config = asRecord(input.scanConfig);
   const intent = asRecord(getLambdaIntent(input.scanConfig));
@@ -443,7 +443,11 @@ export function buildLocalV2DagLambdaDispatchPayload(input: {
   }
   const awsRegion = requireAwsRegion(intent.awsRegion);
   const policySurfaceSeeds = policySurfaceSeedsFromConfig(input.scanConfig);
-  const targetUrl = normalizeUrl(requireString(config.normalizedUrl, "normalizedUrl"));
+  const requestedUrl = requireString(config.normalizedUrl, "normalizedUrl");
+  const fixtureOrigin = intent.targetEnvironment === "local" &&
+    process.env.CERTSCORE_FULL_SITE_CROSS_PAGE_REJECT_SCAN_ID === input.scanId ? localKlaroFixtureOrigin() : undefined;
+  const targetUrl = fixtureOrigin && (isKlaroLoopbackCanaryPage(requestedUrl) || isLocalKlaroFixtureHomepage(requestedUrl)) && new URL(requestedUrl).origin === fixtureOrigin
+    ? requestedUrl : normalizeUrl(requestedUrl);
   const hostname = requireString(config.hostname, "hostname").toLowerCase();
   if (new URL(targetUrl).hostname.toLowerCase() !== hostname) {
     throw new Error("Local v2 DAG Lambda target hostname does not match normalizedUrl.");
@@ -503,17 +507,6 @@ export function buildLocalV2DagLambdaDispatchPayload(input: {
   };
 }
 
-export async function reserveSaleSharingCanaryDispatch(payload:LocalV2DagLambdaDispatchPayload,options:{signal:AbortSignal;campaign?:SaleSharingCanaryCampaign|null;ledger?:SaleSharingCanaryLedger;now?:()=>number}) {
-  const config=payload.saleSharingOptOut;
-  if(!config||config.policyVersion===SALE_SHARING_OPT_OUT_POLICY)return;
-  const campaign=options.campaign===undefined?activeSaleSharingCanaryCampaign():options.campaign;
-  const validate=()=>assertSaleSharingCanary({authorization:config.canaryAuthorization,scanId:payload.scanId,targetUrl:payload.targetUrl,region:payload.awsRegion,functionName:payload.functionName,policyVersion:config.policyVersion,route:config.exactRouteAuthorization},campaign,options.now?.()??Date.now());
-  options.signal.throwIfAborted();const authorization=validate();
-  if(!campaign)throw Error("sale_sharing_canary_inactive");
-  await consumeSaleSharingCanary(authorization,"dispatch",options.ledger??createSaleSharingCanaryStore(campaign,options.signal));
-  options.signal.throwIfAborted();validate();
-}
-
 export async function dispatchLocalV2DagLambdaScan(input: {
   dispatchTimeoutMs?: number;
   lambdaClient?: LambdaInvokeClient;
@@ -527,7 +520,7 @@ export async function dispatchLocalV2DagLambdaScan(input: {
   const { InvokeCommand, LambdaClient } = await import("@aws-sdk/client-lambda");
   const sdkImportMs = Date.now() - sdkImportStartedAtMs;
   const clientReadyStartedAtMs = Date.now();
-  let lambdaClient = input.lambdaClient ?? (payload.saleSharingOptOut?.canaryAuthorization?new LambdaClient({region:payload.awsRegion,maxAttempts:1}):lambdaClientsByRegion.get(payload.awsRegion));
+  let lambdaClient = input.lambdaClient ?? lambdaClientsByRegion.get(payload.awsRegion);
   if (!lambdaClient) {
     lambdaClient = new LambdaClient({ region: payload.awsRegion });
     lambdaClientsByRegion.set(payload.awsRegion, lambdaClient);
@@ -562,9 +555,6 @@ export async function dispatchLocalV2DagLambdaScan(input: {
       await Promise.race([credentials(), aborted]);
     }
     credentialResolutionMs = Date.now() - credentialStartedAtMs;
-    if(payload.saleSharingOptOut?.canaryAuthorization){
-      await Promise.race([reserveSaleSharingCanaryDispatch(payload,{signal:abortController.signal}),aborted]);
-    }
     const requestStartedAtMs = Date.now();
     response = await Promise.race([
       lambdaClient.send(command, { abortSignal: abortController.signal }),

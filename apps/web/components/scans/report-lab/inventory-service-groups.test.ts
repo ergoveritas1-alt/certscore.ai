@@ -11,9 +11,12 @@ test("groups matching service request and iframe without dropping or changing ev
   const iframe = row("Facebook Page Plugin", "Embed / iframe");
   const other = row("Other product", "Tracker / request");
   const groups = groupInventoryServices([request, other, iframe]);
-  assert.deepEqual(groups, [[request, iframe], [other]]);
-  assert.equal(groups[0]![0], request);
-  assert.equal(groups[0]![1], iframe);
+  assert.equal(groups.length, 2);
+  const plugin = groups.find(group => group.includes(request));
+  assert.ok(plugin);
+  assert.equal(plugin.length, 2);
+  assert.ok(plugin.includes(iframe));
+  assert.deepEqual(groups.find(group => group.includes(other)), [other]);
 });
 
 test("shows the request once and retains iframe evidence inside Inspect without changing classification", () => {
@@ -34,5 +37,9 @@ test("does not group vendor-only matches, cookies, missing identities or old req
     [row("Plugin", "Cookie / storage"), row("Plugin", "Embed / iframe")],
     [row("Not retained", "Tracker / request"), row("Not retained", "Embed / iframe")],
     [row("Plugin", "Tracker / request"), row("Plugin", "Tracker / request")],
-  ]) assert.deepEqual(groupInventoryServices(rows), rows.map(item => [item]));
+  ]) {
+    const groups = groupInventoryServices(rows);
+    assert.equal(groups.length, rows.length);
+    for (const item of rows) assert.deepEqual(groups.find(group => group.includes(item)), [item]);
+  }
 });

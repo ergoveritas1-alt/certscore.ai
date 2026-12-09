@@ -128,9 +128,9 @@ Use Node 22, 23, or 24 for local development. Node 20 is below the workspace eng
 9. Create the S3-compatible bucket referenced by `S3_BUCKET`.
 10. Install Playwright Chromium for the validation runtime:
    - `pnpm --filter @website-signal-risk-scanner/validation-worker exec playwright install chromium`
-11. Start validation local development with a watched validation worker:
-   - `pnpm dev:validation`
-12. Start the main local app by itself when needed:
+11. Start CertScore.ai locally with the watched validation worker that prepares scan reports:
+   - `pnpm dev:certscore:web`
+12. Start just the web server for UI-only work:
    - `pnpm --filter @website-signal-risk-scanner/web dev`
 13. Use `WS01` when you need the standalone scanner locally.
 14. Start the standalone scanner locally against the same dev database and storage env as `localhost:3000`:

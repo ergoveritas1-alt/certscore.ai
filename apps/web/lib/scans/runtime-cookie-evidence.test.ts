@@ -633,8 +633,8 @@ test("preserves a snapshot timestamp as first-observed time without treating it 
     hybridRuntimeEvidence: {
       cookieWriteObservations: [{
         beforeConsent: true,
-        cookieName: "_ga_CANARY",
-        cookieDomain: "ergoveritas.com",
+        cookieName: "_ga_FIXTURE",
+        cookieDomain: "example.test",
         cookieEssentiality: "non_essential",
         cookiePurpose: "analytics",
         operation: "browser_snapshot",

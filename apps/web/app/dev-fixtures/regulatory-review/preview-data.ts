@@ -17,6 +17,7 @@ const summaries: Record<string, string> = {
   "california-collection-notice-link": "The directly linked Notice at Collection returned HTTP 404 in this illustrative result. Notice adequacy at collection points remains unassessed.",
   "california-rights-information-link": "The directly linked State Privacy Rights page returned HTTP 404 in this illustrative result. Other request methods remain unassessed.",
   "california-post-reject": "Advertising requests reached an illustrative recipient after the recorded cookie Reject click.",
+  "california-reject-return-mismatch": "The return page received the saved Reject cookie, but the consent manager reported Accept.",
   "california-collection-notice": "The complete linked notice describes how a contact form uses email addresses and omits retention periods or criteria.",
   "california-choice-friction": "The linked sale or sharing opt-out page says visitors must create an account to make the request.",
   "california-sensitive-transmission": "A successful request to an external domain matched a sensitive field in an illustrative form interaction.",

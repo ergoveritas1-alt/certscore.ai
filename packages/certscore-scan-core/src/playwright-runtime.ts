@@ -77,7 +77,9 @@ export function chromiumContextOptions(env: NodeJS.ProcessEnv = process.env): Br
   ]);
 
   return {
-    ignoreHTTPSErrors: true,
+    ignoreHTTPSErrors: !(env.CERTSCORE_LOCAL_KLARO_TRUSTED_HTTPS === "1" &&
+      env.CERTSCORE_FULL_SITE_LOCAL_EXECUTION === "1" && env.CERTSCORE_V2_DAG_LAMBDA_SIMULATED === "true" &&
+      env.NODE_ENV !== "production" && !env.AWS_LAMBDA_RUNTIME_API),
     viewport: DEFAULT_VIEWPORT,
     ...(userAgent ? { userAgent } : {}),
     ...(locale ? { locale } : {}),

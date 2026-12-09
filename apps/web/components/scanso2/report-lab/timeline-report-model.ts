@@ -1,3 +1,4 @@
+import type { CookieRetentionReviewPresentation } from "../../../lib/scans/cookie-retention-review";
 import { embeddedCookieDisclosureSchema } from "../../../lib/scans/embedded-cookie-disclosure";
 import { formatReportSeconds, formatScanDurationSeconds } from "../../../lib/scans/report-time";
 import { describePostRejectFinding } from "../../../lib/scans/post-reject-finding-copy";
@@ -414,7 +415,10 @@ function mapChecklistFinding(
   const evidence = postRejectCopy
     ? finding.evidencePreview.map((item) => item.replace(/Post-choice tracking reduction/gi, postRejectCopy.title))
     : finding.evidencePreview;
+  const cookieRetention = finding.id === "long_lived_cookie_retention_review"
+    ? finding.evidenceDetails?.cookieEvidence?.review as CookieRetentionReviewPresentation | undefined : undefined;
   return {
+    ...(cookieRetention ? { cookieRetention } : {}),
     correctionSteps: row?.correctionSteps.length ? row.correctionSteps : [finding.remediation],
     evidence,
     evidenceJson: row?.evidenceJson ?? {
@@ -425,7 +429,7 @@ function mapChecklistFinding(
     focus: category,
     id: finding.id,
     rank,
-    status: concernKind === "partial_rating" || finding.id === "acceptance_signal_contradicts_action"
+    status: cookieRetention ? "Review" : concernKind === "partial_rating" || finding.id === "acceptance_signal_contradicts_action"
       ? "Partial concern"
       : "Potential gap",
     summary,
@@ -645,7 +649,8 @@ export function buildTimelineReportModel(scanRecord: ScanDetailResponse): Timeli
   const controls = consentControlReportLabels(consentControlSummary);
   const executiveUnifiedFindings = projectExecutiveFindingsFromUnifiedPackets(
     canonical.ownerUnifiedFindings.filter(
-      (finding) => finding.unifiedFindingId === "acceptance_signal_contradicts_action",
+      (finding) => finding.unifiedFindingId === "acceptance_signal_contradicts_action" ||
+        finding.unifiedFindingId === "cookie_retention_lifetime_review_signal",
     ),
   ).topFindings;
   const findings = selectCanonicalHighPriorityFindings([

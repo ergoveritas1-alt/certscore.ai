@@ -10,6 +10,52 @@ import {
   CERTSCORE_OWNED_ANALYTICS_ACCEPT_RECIPE,
 } from "./post-accept-cmp-recipes.js";
 
+test("Klaro confirms a scoped Accept cookie when the resolved button selector omits the dialog ID", async () => {
+  const server = createServer((_request, response) => {
+    response.setHeader("content-type", "text/html; charset=utf-8");
+    response.end(`<!doctype html><html><body>
+      <div class="klaro"><aside id="klaro-cookie-notice" role="dialog" aria-label="Cookie preferences">
+        <p>Choose whether to use analytics cookies.</p>
+        <div class="cn-buttons"><button class="cm-btn-success">Accept all</button></div>
+      </aside></div>
+      <script>
+        window.klaro = {};
+        window.klaroConfig = {
+          storageMethod: 'cookie', storageName: 'shop_preferences', cookiePath: '/shop/',
+          services: [{name: 'analytics', required: false}]
+        };
+        document.querySelector('button').addEventListener('click', () => {
+          document.cookie = 'shop_preferences=' + encodeURIComponent(JSON.stringify({analytics: true})) +
+            '; Path=/shop/; SameSite=Lax';
+          document.querySelector('aside').hidden = true;
+        });
+      </script></body></html>`);
+  });
+  const origin = await listen(server);
+  try {
+    const controlSelector = "button.cm-btn-success";
+    const bannerSelector = ".klaro";
+    const packet = await runPostAcceptObserver({
+      url: new URL("shop/product", origin).href,
+      scanId: "klaro-scoped-accept-worker",
+      interactionAuthorization: { authorizationId: "loopback_local_lab", kind: "loopback" },
+      recipe: {
+        artifactVersion: "certscore.post_accept_action_recipe.v1", recipeId: "klaro-scoped-accept-worker",
+        cmpId: "Klaro", resolverMethod: "canonical_consent_control_registry_recipe",
+        controlSelector, controlExpectedNormalizedLabel: "accept all", bannerSelector,
+        confirmation: { kind: "canonical_accept_transition", controlSelector, bannerSelector },
+      },
+      actionSearchTimeoutMs: 1_500, confirmationTimeoutMs: 800, observationWindowMs: 1_000,
+      resultBudgetMs: 6_500,
+    });
+    assert.equal(packet.acceptanceRegistration.status, "confirmed");
+    assert.equal(packet.acceptanceRegistration.witnesses[0]?.witnessType, "canonical_acceptance_state");
+    assert.ok(packet.storage.postAction.some(item => item.name === "shop_preferences"));
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  }
+});
+
 test("graph action capture preserves a single confirmed Accept and its registration anchor", async () => {
   await withFixture({ ambiguous: false }, async ({ url, actionCount }) => {
     const packet = await runPostAcceptObserver({

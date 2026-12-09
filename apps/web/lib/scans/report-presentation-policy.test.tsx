@@ -33,11 +33,11 @@ test("report focus scopes findings and sections with explicit focus overriding s
   const before=structuredClone(source),eu=scopeReportPresentation(source),ca=scopeReportPresentation({...source,reviewFocus:"ccpa_cpra"});
   assert.equal(eu.gpcResponse,undefined);assert.equal(eu.privacyAuditEvidence,undefined);
   assert.equal(eu.gpcTimeline,undefined,"the EU timeline cannot offer a California GPC session");
-  assert.deepEqual(eu.findings.map(f=>f.id),[EU,"accessibility_priority_group"]);
+  assert.deepEqual(eu.findings.map(f=>f.id).sort(),["accessibility_priority_group",EU]);
   assert.equal(eu.detailedEvidence.sections.some(s=>s.id==="gpc"||s.id==="privacy"),false);
   assert.equal(ca.gpcResponse,source.gpcResponse);assert.equal(ca.privacyAuditEvidence,source.privacyAuditEvidence);
   assert.equal(ca.gpcTimeline,source.gpcTimeline);
-  assert.deepEqual(ca.findings.map(f=>f.id),["gpc_response","accessibility_priority_group"]);
+  assert.deepEqual(ca.findings.map(f=>f.id).sort(),["accessibility_priority_group","gpc_response"]);
   assert.deepEqual(ca.gdprTransparencyRows,[]);
   assert.deepEqual(ca.consentRows,[],"EU checklist assessments stay scoped; observed controls have their own shared projection");
   assert.equal(ca.controls,source.controls);

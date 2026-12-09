@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { build } from "esbuild";
 import { mkdtemp, writeFile, rm } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
 import { reportRequestScanFixture } from "../apps/web/server/scans/report-forms.fixture";
 import { buildTimelineReportModel } from "../apps/web/components/scans/report-lab/timeline-report-model";
 
@@ -16,6 +16,9 @@ test("actual evidence route preserves framework in pages/downloads and rejects c
     workpaper: "export function buildTrackingWorkpaper(){throw Error('Unexpected workpaper');} export function renderTrackingWorkpaperCsv(){throw Error('Unexpected CSV');}",
     ticket: "export function issueReportDownloadTicket(){throw Error('Unexpected ticket');} export function verifyReportDownloadTicket(){return null;}",
     fullsite: "export async function loadFullSiteReport(){throw Error('Unexpected full-site read');} export async function loadFullSiteReportPreview(){throw Error('Unexpected full-site preview read');}",
+    siteAssessment: "export async function loadScanSiteAssessment(){return null;}",
+    siteConsent: "export async function loadFullSiteConsentEvidence(){throw Error('Unexpected full-site consent read');}",
+    localArchive: "export function isLocalLaterReturnReport(){return false;} export async function loadLocalLaterReturnReport(){throw Error('Unexpected local archive read');}",
     access: "import {state} from 'test-state'; export class ReportEvidenceAccessError extends Error{} export async function loadAuthorizedReportEvidence(){return state.record;}",
     resource: "export function deriveApiV2GpcResponse(){return null;} export function deriveApiV2PostAcceptObservation(){return null;} export function deriveApiV2PostRefusalObservation(){return null;} export const API_V2_SCAN_ID_PATTERN=/^[a-f0-9-]{36}$/; export function apiV2JsonResponse({body,status,headers}){return Response.json(body,{status,headers});} export function buildApiV2Error(value){return value;}",
     keys: "export function parseBearerToken(){return 'owned';} export async function validateCertScoreBearerToken(){throw Error('Unexpected credential lookup');}",
@@ -24,8 +27,8 @@ test("actual evidence route preserves framework in pages/downloads and rejects c
     details: "export function buildDetailedEvidenceExport(){return {};}",
     model: "import {state} from 'test-state'; export async function buildVerifiedTimelineReportModel(){return state.model;}",
   };
-  const suffixes: Record<string, string> = { "/full-evidence-package": "package", "/detailed-evidence-report": "details", "/report-export": "export", "/tracking-workpaper": "workpaper", "/report-download-ticket": "ticket", "/full-site-report": "fullsite", "/report-evidence-access": "access", "/scan-resource": "resource", "/integrations/api-keys": "keys", "/api-v2-read-throttle": "throttle", "/scan-report-projection": "projection", "/verified-timeline-report-model": "model" };
-  const output = await build({ tsconfig: process.env.TSX_TSCONFIG_PATH ?? "apps/web/tsconfig.test.json", stdin: { contents: `export {GET} from './apps/web/app/api/v2/scans/[scanId]/report-evidence/route.ts'; export {state} from 'test-state';`, resolveDir: process.cwd() }, bundle: true, write: false, format: "esm", platform: "node", plugins: [{ name: "owned-route", setup(api) {
+  const suffixes: Record<string, string> = { "/full-evidence-package": "package", "/detailed-evidence-report": "details", "/report-export": "export", "/tracking-workpaper": "workpaper", "/report-download-ticket": "ticket", "/full-site-report": "fullsite", "/server/scans/site-assessment": "siteAssessment", "/full-site-consent-evidence": "siteConsent", "/local-later-return-report": "localArchive", "/report-evidence-access": "access", "/scan-resource": "resource", "/integrations/api-keys": "keys", "/api-v2-read-throttle": "throttle", "/scan-report-projection": "projection", "/verified-timeline-report-model": "model" };
+  const output = await build({ tsconfig: process.env.TSX_TSCONFIG_PATH ?? "apps/web/tsconfig.test.json", stdin: { contents: `export {GET} from './apps/web/app/api/v2/scans/[scanId]/report-evidence/route.ts'; export {state} from 'test-state';`, resolveDir: process.cwd() }, bundle: true, write: false, format: "cjs", platform: "node", plugins: [{ name: "owned-route", setup(api) {
     api.onResolve({ filter: /.*/ }, args => {
       const key = args.path === "test-state" ? "state" : Object.entries(suffixes).find(([suffix]) => args.path.endsWith(suffix))?.[1];
       return key ? { path: key, namespace: "owned" } : undefined;
@@ -34,8 +37,8 @@ test("actual evidence route preserves framework in pages/downloads and rejects c
   } }] });
   const directory = await mkdtemp(join(tmpdir(), "certscore-evidence-framework-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
-  const file = join(directory, "route.mjs"); await writeFile(file, output.outputFiles[0]!.text);
-  const { GET, state } = await import(pathToFileURL(file).href);
+  const file = join(directory, "route.cjs"); await writeFile(file, output.outputFiles[0]!.text);
+  const { GET, state } = createRequire(import.meta.url)(file);
   const scan = reportRequestScanFixture(), model = buildTimelineReportModel(scan); assert.ok("findings" in model);
   state.record = scan; state.model = model;
   state.model.reviewFocus = "gdpr_eprivacy";

@@ -4,34 +4,14 @@ import { DeleteMessageCommand, ReceiveMessageCommand, SendMessageCommand, SQSCli
 import { readRejectFirstLayerProof, rejectFirstLayerProofMatches,
   type RejectFirstLayerProof } from "@certscore/scan-core/reject-gate-shadow-receipt";
 
-const functionName = "certscore-v2-dag-local-ar-canary-20261123";
 const queueUrl = "https://sqs.eu-central-1.amazonaws.com/199536052647/certscore-v2-dag-local-ar-prep-20261123";
 const version = "certscore.reject-preparation-release.v1";
 export const REJECT_PREPARATION_RELEASE_TIMEOUT_MS = 750;
-const targets = new Set(["deferred-aria", "delayed-banner", "native-aria", "nested-caption", "quiet-aria",
-  "quiet-reject", "reject-first", "visible-text"].map(fixture =>
-  `https://www.ergoveritas.com/testar-recovery-20261123-${fixture}.html`));
-
-type PreparationTarget = {
-  awsRegion: string;
-  targetUrl: string;
-  functionName: string;
-  resultPurpose: string;
-  targetEnvironment: string;
-  postRefusalObservation?: {enabled: boolean; interactionAuthorization: {kind: string; authorizationId: string}};
-};
 type Binding = { scanId: string; targetUrl: string; parentDispatchSha256: string; preparationId: string };
 
-export function rejectPreparationCanaryEnabled(payload: PreparationTarget, env = process.env) {
-  return env.CERTSCORE_REJECT_PREPARATION_CANARY_ENABLED === "1" &&
-    env.AWS_LAMBDA_FUNCTION_NAME === functionName &&
-    /^[1-9][0-9]*$/.test(env.AWS_LAMBDA_FUNCTION_VERSION ?? "") &&
-    payload.functionName === `${functionName}:${env.AWS_LAMBDA_FUNCTION_VERSION}` &&
-    payload.targetEnvironment === "production" && payload.resultPurpose === "synthetic_verification" &&
-    payload.awsRegion === "eu-central-1" && targets.has(payload.targetUrl) &&
-    payload.postRefusalObservation?.enabled === true &&
-    payload.postRefusalObservation.interactionAuthorization.kind === "owned_canary" &&
-    payload.postRefusalObservation.interactionAuthorization.authorizationId === "ergoveritas_owned_post_refusal_canary.v1";
+// The named AWS canary dispatch is retired.
+export function rejectPreparationCanaryEnabled(_payload: unknown, _env?: NodeJS.ProcessEnv) {
+  return false;
 }
 
 export function newRejectPreparationId() {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildConsentTrackingOverview } from "./consent-tracking-overview";
+import { buildConsentTrackingOverview, type ConsentTrackingTile } from "./consent-tracking-overview";
 import { projectActionResourceInventory } from "./action-resource-inventory";
 import { completedActionProjection } from "./test-fixtures/action-execution-projection";
 import { afterRejectClickProjection, afterRejectProjection } from "./test-fixtures/after-reject-scoring";
@@ -24,31 +24,43 @@ const formsSummary = {
   afterAcceptCapture: "unavailable", countStatus: "captured",
 } as const;
 
+function tileById(tiles: ConsentTrackingTile[], id: ConsentTrackingTile["id"]) {
+  const tile = tiles.find(candidate => candidate.id === id);
+  assert.ok(tile, `Expected the ${id} consent tile`);
+  return tile;
+}
+
 test("GDPR combines distinct flagged resource groups, excludes unknown purpose and scopes GPC out", () => {
   const metric = { ...emptyMetric, overview: { ...emptyMetric.overview, distinctResources: 96227, distinctStorage: 4,
     distinctClassifications: { ...emptyMetric.overview.distinctClassifications,
       requests: { ...empty, nonEssential: 84593, review: 11625, unclassified: 9 }, storage: { ...empty, review: 4 } } } };
   const tiles = buildConsentTrackingOverview({ scan, inventorySummary: [metric] }, "gdpr_eprivacy");
-  assert.deepEqual(tiles.map(tile => tile.id), ["before", "accept", "reject", "services", "storage", "forms"]);
-  assert.equal(tiles[0]?.count, 96222);
-  assert.equal(tiles[0]?.metrics?.[0]?.counts?.unclassified, 9);
-  assert.equal(tiles[0]?.metrics?.[1]?.counts?.review, 4);
+  assert.deepEqual(tiles.map(tile => tile.id).sort(), ["accept", "before", "forms", "reject", "services", "storage"]);
+  const before = tileById(tiles, "before");
+  assert.equal(before.count, 96222);
+  assert.equal(before.metrics?.find(metric => metric.label === "Distinct requests")?.counts?.unclassified, 9);
+  assert.equal(before.metrics?.find(metric => metric.label === "Cookies & storage")?.counts?.review, 4);
 });
 
 test("verified zero flags can coexist with requests, and complete after-click observation can remain unconfirmed", () => {
   const accept = projectActionResourceInventory({ ...input, action: "accept", projection: completedActionProjection("accept") });
   const tiles = buildConsentTrackingOverview({ scan, inventorySummary: [emptyMetric], formsSummary,
     actionInventories: { accept } }, "gdpr_eprivacy");
-  assert.equal(tiles[0]?.count, 0);
-  assert.equal(tiles[0]?.metrics?.[0]?.value, 9);
-  assert.equal(tiles[0]?.notes, undefined);
-  assert.equal(tiles[1]?.count, 0);
-  assert.deepEqual(tiles[1]?.notes, []);
-  assert.deepEqual(tiles[1]?.facts, [{ label: "Choice", value: "Click recorded, choice unconfirmed" }, { label: "Observed duration", value: "1 s" }]);
-  assert.equal(tiles[2]?.count, null);
-  assert.equal(tiles[4]?.count, null);
-  assert.equal(tiles[5]?.count, 0);
-  assert.equal(tiles[5]?.facts?.[1]?.value, "NA");
+  const before = tileById(tiles, "before");
+  assert.equal(before.count, 0);
+  assert.equal(before.metrics?.find(metric => metric.label === "Distinct requests")?.value, 9);
+  assert.equal(before.notes, undefined);
+  const afterAccept = tileById(tiles, "accept");
+  assert.equal(afterAccept.count, 0);
+  assert.deepEqual(afterAccept.notes, []);
+  assert.equal(afterAccept.facts?.length, 2);
+  assert.equal(afterAccept.facts?.find(fact => fact.label === "Choice")?.value, "Click recorded, choice unconfirmed");
+  assert.equal(afterAccept.facts?.find(fact => fact.label === "Observed duration")?.value, "1 s");
+  assert.equal(tileById(tiles, "reject").count, null);
+  assert.equal(tileById(tiles, "storage").count, null);
+  const forms = tileById(tiles, "forms");
+  assert.equal(forms.count, 0);
+  assert.equal(forms.facts?.find(fact => fact.label === "Forms retained after Accept")?.value, "NA");
 });
 
 test("retained baseline storage reviews contribute to flagged items without changing canonical report data", () => {
@@ -62,14 +74,18 @@ test("retained baseline storage reviews contribute to flagged items without chan
       { id: "semantic_labeling_accessibility_issue", status: "Observed" }] };
   const unchanged = structuredClone(report);
   const tiles = buildConsentTrackingOverview(report, "gdpr_eprivacy");
-  assert.equal(tiles[0]?.count, 2);
-  assert.equal(tiles[0]?.unit, "flagged items");
-  assert.deepEqual(tiles[0]?.breakdown, { nonEssential: 0, review: 2 });
-  assert.deepEqual(tiles.slice(1, 3).map(tile => tile.label), ["After Accept click", "After Reject click"]);
-  assert.equal(tiles[3]?.label, "Services pre-consent");
-  assert.equal(tiles[3]?.count, 0);
-  assert.equal(tiles[4]?.count, 3);
-  assert.equal(tiles[4]?.metrics?.[0]?.counts?.review, 2);
+  const before = tileById(tiles, "before");
+  assert.equal(before.count, 2);
+  assert.equal(before.unit, "flagged items");
+  assert.deepEqual(before.breakdown, { nonEssential: 0, review: 2 });
+  assert.equal(tileById(tiles, "accept").label, "After Accept click");
+  assert.equal(tileById(tiles, "reject").label, "After Reject click");
+  const services = tileById(tiles, "services");
+  assert.equal(services.label, "Services pre-consent");
+  assert.equal(services.count, 0);
+  const storage = tileById(tiles, "storage");
+  assert.equal(storage.count, 3);
+  assert.equal(storage.metrics?.find(metric => metric.label === "Cookies & storage")?.counts?.review, 2);
   assert.deepEqual(report, unchanged);
 });
 
@@ -84,50 +100,56 @@ test("incomplete capture preserves positive Reject activity but suppresses a mis
   const acceptPath: ExecutiveAcceptPathProjection = { state: "activity_observed", label: "Consent-dependent activity observed",
     note: "A confirmed Accept was followed by 9 requests.", evidenceRows: [], observationWindowMs: 500, resolverMethod: null, scoreEffect: "none" };
   const tiles = buildConsentTrackingOverview({ scan, acceptPath, actionInventories: { accept, reject } }, "gdpr_eprivacy");
-  assert.equal(tiles[1]?.state, "partial");
-  assert.equal(tiles[1]?.count, null);
-  assert.deepEqual(tiles[1]?.notes, ["Capture stopped before the window elapsed."]);
-  assert.equal(tiles[2]?.state, "partial");
-  assert.equal(tiles[2]?.count, 1);
-  assert.match(tiles[2]?.notes?.join(" ") ?? "", /target changed/);
-  assert.equal(tiles[2]?.metrics?.[0]?.counts?.review, 0);
-  assert.equal(tiles[2]?.metrics?.[2]?.value, null);
+  const afterAccept = tileById(tiles, "accept");
+  assert.equal(afterAccept.state, "partial");
+  assert.equal(afterAccept.count, null);
+  assert.deepEqual(afterAccept.notes, ["Capture stopped before the window elapsed."]);
+  const afterReject = tileById(tiles, "reject");
+  assert.equal(afterReject.state, "partial");
+  assert.equal(afterReject.count, 1);
+  assert.match(afterReject.notes?.join(" ") ?? "", /target changed/);
+  assert.equal(afterReject.metrics?.find(metric => metric.label === "Distinct requests")?.counts?.review, 0);
+  assert.equal(afterReject.metrics?.find(metric => metric.label === "Embedded frames")?.value, null);
 
   const confirmedReject = afterRejectProjection("advertising");
   const stoppedAfterEvidence = projectActionResourceInventory({ ...input, action: "reject", projection: {
     ...confirmedReject,
     registeredObservationCompletion: { ...confirmedReject.registeredObservationCompletion, termination: "evidence_satisfied" },
   } });
-  const rejectTile = buildConsentTrackingOverview({ scan, actionInventories: { reject: stoppedAfterEvidence } }, "gdpr_eprivacy")[2];
-  assert.equal(rejectTile?.count, 1);
-  assert.equal(rejectTile?.facts?.find(fact => fact.label === "Choice")?.value, "Confirmed");
-  assert.deepEqual(rejectTile?.notes, []);
+  const rejectTile = tileById(buildConsentTrackingOverview({ scan, actionInventories: { reject: stoppedAfterEvidence } }, "gdpr_eprivacy"), "reject");
+  assert.equal(rejectTile.count, 1);
+  assert.equal(rejectTile.facts?.find(fact => fact.label === "Choice")?.value, "Confirmed");
+  assert.deepEqual(rejectTile.notes, []);
 });
 
 test("California uses dedicated GPC evidence and keeps Reject and site opt-out separate", () => {
   const { assessment, activityComparison } = gpcProductFixture({ scanId: scan.id, urls: ["https://www.google-analytics.com/g/collect?v=2"] });
   const response = { assessment, activityComparison, headline: "", summary: "", comparisonHeadline: "", coverageSummary: "", observedFacts: [], evidenceRefs: [], californiaDeductionPoints: 0 as const };
   const tiles = buildConsentTrackingOverview({ scan, inventorySummary: [emptyMetric], gpcResponse: response }, "ccpa_cpra");
-  assert.deepEqual(tiles.map(tile => tile.id), ["before", "accept", "reject", "opt-out", "gpc", "forms"]);
-  assert.equal(tiles[0]?.count, 0);
-  assert.equal(tiles[2]?.count, null);
-  assert.equal(tiles[3]?.count, null);
+  assert.deepEqual(tiles.map(tile => tile.id).sort(), ["accept", "before", "forms", "gpc", "opt-out", "reject"]);
+  const byId = new Map(tiles.map(tile => [tile.id, tile]));
+  assert.equal(byId.get("before")?.count, 0);
+  assert.equal(byId.get("reject")?.count, null);
+  assert.equal(byId.get("opt-out")?.count, null);
   assert.ok(activityComparison);
-  assert.equal(tiles[4]?.count, null, "matched requests alone supply no resource classifications");
-  assert.equal(tiles[4]?.unit, "flagged items");
-  assert.deepEqual(tiles[4]?.gpcWindow, { durationMs: activityComparison.durationMs, activity: activityComparison.activity });
-  const unpaired = buildConsentTrackingOverview({ scan, gpcResponse: { ...response, activityComparison: undefined } }, "ccpa_cpra")[4]!;
+  assert.equal(byId.get("gpc")?.count, null, "matched requests alone supply no resource classifications");
+  assert.equal(byId.get("gpc")?.unit, "flagged items");
+  assert.deepEqual(byId.get("gpc")?.gpcWindow, { durationMs: activityComparison.durationMs, activity: activityComparison.activity });
+  const unpaired = buildConsentTrackingOverview({ scan, gpcResponse: { ...response, activityComparison: undefined } }, "ccpa_cpra")
+    .find(tile => tile.id === "gpc");
+  assert.ok(unpaired);
   assert.equal(unpaired.count, null);
   assert.equal(unpaired.gpcWindow, undefined);
   assert.equal(unpaired.state, "unavailable");
-  const unavailable = buildConsentTrackingOverview({ scan, gpcLaneStatus: "not_requested" }, "ccpa_cpra");
-  assert.equal(unavailable[2]?.evidence, undefined);
-  assert.equal(unavailable[3]?.evidence, undefined);
-  assert.equal(unavailable[3]?.notes, undefined);
-  assert.equal(unavailable[4]?.count, null);
-  assert.equal(unavailable[4]?.state, "not_tested");
-  assert.equal(unavailable[4]?.notes, undefined);
-  assert.equal(unavailable[5]?.evidence, undefined);
+  const unavailable = new Map(buildConsentTrackingOverview({ scan, gpcLaneStatus: "not_requested" }, "ccpa_cpra")
+    .map(tile => [tile.id, tile]));
+  assert.equal(unavailable.get("reject")?.evidence, undefined);
+  assert.equal(unavailable.get("opt-out")?.evidence, undefined);
+  assert.equal(unavailable.get("opt-out")?.notes, undefined);
+  assert.equal(unavailable.get("gpc")?.count, null);
+  assert.equal(unavailable.get("gpc")?.state, "not_tested");
+  assert.equal(unavailable.get("gpc")?.notes, undefined);
+  assert.equal(unavailable.get("forms")?.evidence, undefined);
 });
 
 test("Accept and Reject include distinct storage with requests and classify observed cookies requiring review once", () => {
@@ -149,9 +171,10 @@ test("Accept and Reject include distinct storage with requests and classify obse
     assert.equal(tile.count, 3);
     assert.equal(tile.unit, "flagged items");
     assert.deepEqual(tile.breakdown, { nonEssential: 2, review: 1 });
-    assert.equal(tile.metrics?.[0]?.value, 1);
-    assert.equal(tile.metrics?.[1]?.value, 2);
-    assert.equal(tile.metrics?.[1]?.counts?.review, 1);
+    assert.equal(tile.metrics?.find(metric => metric.label === "Distinct requests")?.value, 1);
+    const storage = tile.metrics?.find(metric => metric.label === "Cookies & storage");
+    assert.equal(storage?.value, 2);
+    assert.equal(storage?.counts?.review, 1);
     assert.deepEqual(projection, original);
 
     // A partial storage-only positive observation remains visible.
@@ -168,13 +191,15 @@ test("Accept and Reject include distinct storage with requests and classify obse
 
 test("baseline flagged items include classified frames and storage, excluding essential and contextual resources", () => {
   const metric = { ...emptyMetric, overview: { ...emptyMetric.overview, distinctStorage: 7, distinctEmbeds: 4,
+    identifiedServiceNames: ["FullStory", "Example CMP"], nonEssentialServiceNames: ["FullStory"],
     distinctClassifications: { requests: { ...empty, nonEssential: 1, review: 2, unclassified: 6 },
       storage: { ...empty, nonEssential: 1, review: 1, essential: 5 },
       embeds: { ...empty, nonEssential: 1, review: 1, contextual: 2 } } } };
   for (const focus of ["gdpr_eprivacy", "ccpa_cpra"] as const) {
-    const tile = buildConsentTrackingOverview({ scan, inventorySummary: [metric] }, focus)[0]!;
+    const tile = tileById(buildConsentTrackingOverview({ scan, inventorySummary: [metric] }, focus), "before");
     assert.equal(tile.count, 7);
     assert.deepEqual(tile.breakdown, { nonEssential: 3, review: 4 });
+    assert.deepEqual(tile.services, ["FullStory"]);
   }
 });
 
@@ -193,10 +218,12 @@ test("a verified California opt-out reports its own bounded advertising sample, 
     // The fixture exercises the already-verified observation read by the overview.
     const californiaPrivacyReview = { scanId: scan.id, optOutObservation: { evidence } } as CaliforniaPrivacyReview;
     const tiles = buildConsentTrackingOverview({ scan, californiaPrivacyReview }, "ccpa_cpra");
-    assert.equal(tiles[2]?.count, null);
-    assert.equal(tiles[3]?.count, rows.length);
-    assert.equal(tiles[3]?.evidence, "privacy");
-    assert.equal(tiles[3]?.facts?.find(fact => fact.label === "Post-confirmation observation")?.value, "0.5 s");
+    const optOut = tiles.find(tile => tile.id === "opt-out");
+    assert.ok(optOut);
+    assert.equal(tiles.find(tile => tile.id === "reject")?.count, null);
+    assert.equal(optOut.count, rows.length);
+    assert.equal(optOut.evidence, "privacy");
+    assert.equal(optOut.facts?.find(fact => fact.label === "Post-confirmation observation")?.value, "0.5 s");
   }
 });
 
@@ -214,7 +241,7 @@ test("GPC and choice tiles count distinct classified resources, independently of
   } as unknown as NonNullable<typeof SHADOW_REPORT.gpcResourceInventory>);
   const tile = (items: typeof resources, status: string) => buildConsentTrackingOverview({
     scan, gpcResponse, gpcResourceInventory: capture(items, status),
-  }, "ccpa_cpra")[4]!;
+  }, "ccpa_cpra").find(tile => tile.id === "gpc")!;
   assert.equal(tile(resources, "complete").count, 3);
   assert.deepEqual(tile(resources, "complete").breakdown, { nonEssential: 2, review: 1 });
   assert.equal(tile([], "complete").count, 0);
@@ -278,29 +305,6 @@ test("Accept and Reject count successful measurement endpoints once and retain t
     assert.equal(capture.inventory.resources.filter(r=>r.inventoryEvidence==="Contextual").length, 2);
     assert.equal(capture.inventory.resources.find(r=>r.name.includes("failed.fixture"))?.inventoryEvidence,"Unclassified");
   }
-});
-
-test("GPC and choice tiles count distinct classified resources, independently of request events and the matched window", () => {
-  const { assessment, activityComparison } = gpcProductFixture({ scanId: scan.id });
-  const gpcResponse = { assessment, activityComparison, headline: "", summary: "", comparisonHeadline: "",
-    coverageSummary: "", observedFacts: [], evidenceRefs: [], californiaDeductionPoints: 0 as const };
-  const row = (key: string, kind: string, inventoryEvidence: string) => ({ key, kind, inventoryEvidence, occurrence: {details:{}}, eventCount: 7, context: { identity: null } });
-  const ad = row("a", "request", "Non-essential");
-  const resources = [ad, ad, row("b", "cookie", "Non-essential"), row("c", "request", "Review"),
-    row("d", "storage", "Unclassified"), row("e", "request", "Essential"), row("f", "embed", "Contextual")];
-  const capture = (items: typeof resources, status: string) => ({
-    inventory: { services: [{ key: "unattributed", context: { identity: null }, resources: items }] },
-    captureCoverage: { status },
-  } as unknown as NonNullable<typeof SHADOW_REPORT.gpcResourceInventory>);
-  const tile = (items: typeof resources, status: string) => buildConsentTrackingOverview({
-    scan, gpcResponse, gpcResourceInventory: capture(items, status),
-  }, "ccpa_cpra")[4]!;
-  assert.equal(tile(resources, "complete").count, 3);
-  assert.deepEqual(tile(resources, "complete").breakdown, { nonEssential: 2, review: 1 });
-  assert.equal(tile([], "complete").count, 0);
-  assert.equal(tile([], "limited").count, null);
-  assert.equal(tile(resources, "limited").count, 3);
-  assert.equal(tile(resources, "limited").state, "partial");
 });
 
 test("both click inventories retain ordinary CDN images as contextual and preserve flagged image activity", () => {

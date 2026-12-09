@@ -1,6 +1,7 @@
+import { fullSiteJourneyInventory } from "../../../../components/scans/full-site-journey-inventory";
 import { CrawlReportScope } from "../../../../components/scans/full-site-report-scope";
 import { FullSiteSelectedPage } from "../../../../components/scans/full-site-selected-page";
-import { loadCrawlPageView, loadReportScopePages } from "../../../../server/scans/full-site-page-view";
+import { loadCrawlPageView, loadReportRejectJourneys, loadReportScopePages } from "../../../../server/scans/full-site-page-view";
 import { resolveReportReviewFocus } from "../../../../lib/scans/report-review-focus";
 import { requireReportUser, reportReturnPath } from "../../../../server/scans/report-access";
 import { FullSiteReportContinuity } from "../../../../components/scans/full-site-report-continuity";
@@ -11,6 +12,10 @@ import { headers } from "next/headers";
 import { PendingScanStartedEvent } from "../../../../components/analytics/data-layer-events";
 import { PendingScanDetailView } from "../../../../components/scans/pending-scan-detail-view";
 import { ShadowScanReport } from "../../../../components/scans/report-lab/shadow-scan-report";
+import { EvidenceSectionHeader } from "../../../../components/scans/evidence-section-header";
+import { LocalAuditSpiderGraphs } from "../../../../components/scans/local-audit-spider-graphs";
+import { loadLocalAuditRadar } from "../../../../server/scans/local-audit-radar";
+import { assessInitialConsentPreferences, isKlaroLoopbackCanaryPage, localIndividualSelectionSchema } from "@certscore/contracts";
 import { buildTerminalRuntimeVisitReport, buildTimelineReportWithDeferredPolicyDisclosure, buildVerifiedTimelineReportModel } from "../../../../server/scans/verified-timeline-report-model";
 import { ScanProgressReportVisible } from "../../../../components/scans/scan-progress-report-visible";
 import { isPlatformAdminEmail } from "../../../../server/admin/platform-admin";
@@ -126,12 +131,20 @@ export default async function ScanDetailPage({ params, searchParams }: ScanDetai
 
   const fullSiteAllowed = (await readFullSiteOptions()).allowed;
   const scopePages = fullSiteAllowed && statusProjection.fullSite ? await loadReportScopePages(scanId) : null;
+  const liveReplay = scopePages?.some(page => page.source === "operator_live_vendor_replay");
+  const loopbackCanary = scopePages?.some(page => page.source === "ergoveritas_three_page_roster" && isKlaroLoopbackCanaryPage(page.url));
+  const canaryNotice = process.env.NODE_ENV === "development" && (liveReplay || loopbackCanary)
+    ? <p className="my-3 text-sm text-slate-600">
+        {liveReplay ? "Live ErgoVeritas canary · Vendor requests simulated locally" : "Local canary · Simulated vendor traffic"}
+      </p>
+    : null;
   const selectedId = reportSearch?.reportPage;
   const selected = scopePages?.find(page => page.id === selectedId);
   if (selectedId && !selected) notFound();
   if (selected && selected.source !== "homepage") {
     const page = await loadCrawlPageView(scanId, selected.id);
     return <CrawlReportScope scanId={scanId} pages={scopePages!} selected={selected.id}>
+      {canaryNotice}
       <FullSiteSelectedPage page={page} url={selected.url} focus={resolveReportReviewFocus(requestedFocus, statusProjection.scanFrom)} />
     </CrawlReportScope>;
   }
@@ -151,23 +164,52 @@ export default async function ScanDetailPage({ params, searchParams }: ScanDetai
   const reportWithLocalEvidence = replay && report.resultDisposition !== "no_go" && replay.review.scanId === report.scan.id
     ? { ...report, historicalPrivacyNotice: historicalPrivacyNoticeReportEvidence(replay.review) }
     : report;
+  const startingUrl = scopePages?.find(page => page.source === "homepage")?.url;
+  const rejectJourneys = startingUrl && report.resultDisposition !== "no_go" ? await loadReportRejectJourneys({
+    scanId, startingUrl, startingEvidence: persistedReportProjection.runtimeArtifacts?.fullSiteCrossPageReject,
+    additionalPages: selected ? undefined : scopePages ?? undefined,
+  }) : undefined;
+  const scopedReport = reportWithLocalEvidence.resultDisposition === "no_go" ? reportWithLocalEvidence : {
+    ...reportWithLocalEvidence, rejectJourneys, fullSite: fullSiteAllowed && !selected ? reportWithLocalEvidence.fullSite : undefined,
+  };
+  const initialSelection = localIndividualSelectionSchema.safeParse(persistedReportProjection.runtimeArtifacts?.individualSelection).data;
+  const initialPreferences = !selected && scopedReport.fullSite && startingUrl && initialSelection?.url === startingUrl
+    ? initialSelection.initialPreferences : undefined;
+  const initialPreferenceAssessment = initialPreferences ? assessInitialConsentPreferences(initialPreferences) : undefined;
+  const auditRadar = process.env.NODE_ENV === "development" && !selected && scopedReport.resultDisposition !== "no_go"
+    ? await loadLocalAuditRadar(scanId, (await headers()).get("host"), initialPreferences)
+    : null;
 
   const content = (
     <FullSiteReportContinuity scanId={scanId} cacheScope={reportCacheScope}>
       <PendingScanStartedEvent />
       <ScanProgressReportVisible scanId={scanId} />
+      {canaryNotice}
       <ShadowScanReport
+        afterDetailedEvidence={auditRadar ? <LocalAuditSpiderGraphs snapshot={auditRadar} reportScanId={scanId} /> : undefined}
+        individualSelectionEvidence={initialPreferenceAssessment ? <details id="individual-selection" data-evidence-no-auto-open="" className="border-b border-r border-zinc-200 p-5">
+          <EvidenceSectionHeader title="Individual selection" recap="Starting page · Choices before consent" />
+          <p className="mt-3 text-sm font-medium">CM-014 · No preselection · {initialPreferenceAssessment.result}</p>
+          <dl className="mt-3 grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 text-sm">
+            {initialPreferenceAssessment.rows.map(({ label, state }) => <div key={label} className="contents">
+              <dt>{label}</dt><dd className="font-medium">{state}</dd>
+            </div>)}
+          </dl>
+        </details> : undefined}
         canExportPdf={canManageCompanyLogo({ isPlatformAdmin, membershipRole: membership.role })}
         reviewFocus={requestedFocus}
         fullSiteNotice={fullSiteNotice}
+        journeyInventory={scopedReport.resultDisposition !== "no_go" && scopedReport.fullSite && scopePages
+          ? fullSiteJourneyInventory({ report: { ...scopedReport, reviewFocus: resolveReportReviewFocus(requestedFocus, statusProjection.scanFrom) }, pages: scopePages, search: reportSearch })
+          : undefined}
         allowRestrictedScanOptions={canUseRestrictedScanOptions({
           membershipRole: membership.role,
           userEmail: user.email,
         })}
         defaultScanFrom={organizationSettings?.defaultScanFrom ?? "eu_ie"}
         mode="authenticated"
-        report={fullSiteAllowed && !selected ? reportWithLocalEvidence : { ...reportWithLocalEvidence, fullSite: undefined }}
-        crawlPage={Boolean(selected)}
+        report={scopedReport}
+        crawlPageId={selected?.id}
         phaseInventories={phaseInventories}
         variant="timeline"
       />

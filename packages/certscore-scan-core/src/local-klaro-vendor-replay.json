@@ -1,0 +1,12 @@
+{
+  "meta-impression": "https://www.facebook.com/tr/?id=000000000000001&ev=PageView&fbp=fb.1.1700000000000.100000001",
+  "meta-selection": "https://www.facebook.com/tr/?id=000000000000001&ev=ViewContent&fbp=fb.1.1700000000000.100000001",
+  "analytics-pageview": "https://www.google-analytics.com/g/collect?v=2&tid=G-FIXTURE&cid=100000001.1700000000&en=page_view",
+  "analytics-engagement": "https://www.google-analytics.com/g/collect?v=2&tid=G-FIXTURE&cid=100000001.1700000000&en=user_engagement",
+  "clarity-replay": "https://i.clarity.ms/collect",
+  "clarity-after-withdrawal": "https://i.clarity.ms/collect?fixture=withdrawal",
+  "fullstory-replay": "https://rs.fullstory.com/rec/page",
+  "fullstory-after-withdrawal": "https://rs.fullstory.com/rec/page?fixture=withdrawal",
+  "tiktok-advertising": "https://analytics.tiktok.com/api/v2/pixel?event=PageView",
+  "pinterest-advertising": "https://ct.pinterest.com/v3/?event=pagevisit"
+}

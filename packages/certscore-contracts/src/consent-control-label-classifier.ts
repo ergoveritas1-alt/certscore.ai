@@ -1473,10 +1473,15 @@ function classifyConsentControlLabelInternal(
     return { ...unknown(["unproven_acknowledgment_consent"]), semanticRole: "ambiguous_acknowledgment" };
   }
   const contextSatisfied = contextRequirementSatisfied(match.term, hasConsentContext, hasPreferenceContext, hasContinueConsentContext);
+  const cookiePreferencesLink = input.usage !== "action" &&
+    input.linkDestination === "same_origin_cookie_preferences" &&
+    match.term.intent === "options" && match.term.variant !== "save_preferences" &&
+    hasConsentContext && contextSatisfied;
   if (
     match.term.intent === "options" &&
     input.linkDestination !== undefined &&
     input.linkDestination !== "same_document" &&
+    !cookiePreferencesLink &&
     !(input.usage !== "action" && input.linkDestination === "unverified" &&
       input.linkRole === "button" && hasConsentContext && match.term.strength === "direct")
   ) {
@@ -1494,6 +1499,7 @@ function classifyConsentControlLabelInternal(
     reasonCodes: uniqueStrings([
       ...reasonCodes,
       `matched_${match.term.intent}`,
+      ...(cookiePreferencesLink ? ["same_origin_cookie_preferences_navigation"] : []),
       ...(match.term.observationOnly ? ["observation_only_label"] : []),
       `match_strength_${match.term.strength}`,
       match.term.variant ? `variant_${match.term.variant}` : null,

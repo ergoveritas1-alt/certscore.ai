@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; img-src 'self' data: https://ergoveritas.com; base-uri 'none'; form-action 'none'">
+  <title>A Dirty | ErgoVeritas synthetic canary</title>
+  <meta name="robots" content="noindex,nofollow">
+  <script defer src="journey.js"></script>
+  <script defer src="dirty-fixture-v2.js"></script>
+  <script defer src="klaro-0.7.21.js"></script>
+  <style>
+    body { max-width: 48rem; padding: 2rem; margin: auto; font: 1rem/1.6 system-ui, sans-serif; }
+    nav { display: flex; flex-wrap: wrap; gap: 1rem; margin-top: 2rem; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body data-fixture-settings-endpoints="true" data-fixture-dirty-withdrawal-failure="true" data-fixture-completeness="true" data-fixture-page="dirty" data-fixture-dirty-live="true">
+  <header><p>ErgoVeritas · Synthetic canary</p></header>
+  <main><p><strong>Read-only canary.</strong> Uses synthetic browser activity. Forms are examples with submissions disabled.</p>
+    <h1>A Dirty</h1>
+    <p>Synthetic test page. This page sends simulated Matomo analytics on each load, including after Reject, and once after a saved withdrawal. It keeps its canned replay and fixture cookies after Reject and with GPC enabled. Its synthetic California privacy signal receives GPC and leaves sale and sharing opt-outs off.</p>
+    <p>These pages use Klaro for cookie preferences and a same-origin endpoint for simulated analytics.</p>
+    <p data-certscore-fixture-decision="unknown" hidden></p>
+    <p style="color:#bbb;background:white">Synthetic checkout preview</p><p><label>Account reference <select tabindex="-1"><option>Example account</option></select></label></p><p><button type="button"></button></p>
+    <section aria-label="Synthetic checkout controls">
+      <img width="80" height="28" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 80 28'%3E%3Crect width='80' height='28' fill='%23475569'/%3E%3C/svg%3E">
+      <div style="display:flex;gap:1px">
+        <button type="button" aria-label="Previous sample" style="width:12px;height:12px;padding:0;font-size:8px">&#8592;</button>
+        <button type="button" aria-label="Next sample" style="width:12px;height:12px;padding:0;font-size:8px">&#8594;</button>
+      </div>
+    </section>
+    <nav aria-label="Canary pages"><a href="starter.html">Starting page</a>
+      <a href="dirty.html">A Dirty</a>
+      <a href="clean.html">A Clean</a>
+
+      <a href="reject.html?from=dirty">Page B · Reject test</a>
+    </nav>
+    <p><button type="button" id="cookie-settings" hidden>Cookie settings</button></p>
+      <section aria-labelledby="local-form-title">
+        <h2 id="local-form-title">Synthetic contact form</h2>
+        <p>Sample fields for the audit. This page cannot submit a request.</p>
+        <form name="synthetic-contact-dirty" method="post" novalidate aria-label="Synthetic contact form, dirty case">
+          <p id="local-required-legend">Fields marked * are required.</p>
+          <p><label for="local-email">Email address *</label>
+            <input id="local-email" name="email" type="email" required aria-describedby="local-required-legend"></p>
+          <p><label for="local-note">Other information *</label>
+            <textarea id="local-note" name="note"></textarea></p>
+          <p><label><input type="checkbox" name="product-updates" value="yes" checked> Product demo emails</label></p>
+          <button type="button" disabled>Submission disabled</button>
+        </form>
+      </section><details id="fixture-page-guide">
+          <summary>About this test page</summary>
+          <p>Read this guide to learn how to compare the ErgoVeritas consent test pages.</p>
+        </details></main>
+  <div id="certscore-fixture-consent-banner" data-certscore-fixture-control-inventory="complete" hidden>
+    <div id="klaro"></div>
+  </div>
+<footer aria-label="Site information">
+      <a href="/.well-known/certscore-canary/cross-page-reject-klaro-audit-v1/privacy-policy.html">Site privacy policy</a>
+      </footer></body>
+</html>

@@ -23,8 +23,8 @@ import {
   article13DisclosureRejectReason as sharedArticle13DisclosureRejectReason,
   assessArticle13PolicyTextQuality,
   looksLikeArticle13CodeOrConfigText,
-  canonicalPolicyDocumentBrandRelationship,
-  reviewedOptOutPolicyIndexLink,
+
+
   classifyConsentSurfaceText,
   classifyConsentControlLabel,
   classifyGdprSupplementLink,
@@ -5007,8 +5007,7 @@ function sameSitePolicyIndexClassification(input: {
   domLocation: PolicySurfaceCandidate["domLocation"];
   normalizedUrl: string;
 }): ReturnType<typeof classifySurface> | undefined {
-  const reviewedOwnerIndex=reviewedOptOutPolicyIndexLink(input.baseUrl,input.normalizedUrl,input.candidateText,input.domLocation);
-  if (!sameOrigin(input.baseUrl, input.normalizedUrl) && !reviewedOwnerIndex) return undefined;
+  if (!sameOrigin(input.baseUrl, input.normalizedUrl)) return undefined;
   if (!["footer", "header", "body"].includes(input.domLocation)) return undefined;
 
   const normalizedLabel = normalizeWhitespace(input.candidateText).normalize("NFKC").toLowerCase();
@@ -5016,7 +5015,7 @@ function sameSitePolicyIndexClassification(input: {
     (entry.policyIndexLabels ?? []).some((label) =>
       normalizedLabel === label.normalize("NFKC").toLowerCase()
     )
-  ) ?? (reviewedOwnerIndex ? PRIVACY_EVIDENCE_LOCALE_REGISTRY.find(entry=>entry.locale==="en") : undefined);
+  );
   if (!matchedEntry) return undefined;
 
   return {
@@ -6278,7 +6277,6 @@ function commonPolicyPathsFor(baseUrl: string, localeHints: SupportedPrivacyEvid
   return uniqueStrings([
     ...genericCorePaths,
     ...hintedLocalePaths,
-    ...knownPublisherPrivacyCenterUrls(baseUrl),
     ...genericSecondaryPaths,
   ]);
 }
@@ -6289,22 +6287,6 @@ function commonPolicyPathLabel(path: string): string {
     return parsed.pathname.replace(/[-/]/g, " ").trim() || parsed.hostname;
   } catch {
     return path.replace(/[-/]/g, " ").trim();
-  }
-}
-
-function knownPublisherPrivacyCenterUrls(baseUrl: string): string[] {
-  try {
-    const hostname = new URL(baseUrl).hostname.toLowerCase();
-    const urls: string[] = [];
-    if (hostname === "news.sky.com") {
-      urls.push("https://www.sky.com/help/articles/privacy-hub-home");
-    }
-    if (hostname === "www.wp.pl" || hostname === "wp.pl" || hostname.endsWith(".wp.pl")) {
-      urls.push("https://holding.wp.pl/poufnosc");
-    }
-    return urls;
-  } catch {
-    return [];
   }
 }
 
@@ -8064,23 +8046,6 @@ export function classifyPolicyDocumentOwnership(input: {
       targetRelationship: "target_controller",
       ownershipConfidence: 0.98,
       ownershipReasonCodes: ["same_registrable_domain_as_scan_target"],
-    };
-  }
-
-  const canonicalBrandRelationship = canonicalPolicyDocumentBrandRelationship({
-    targetUrl: input.targetUrl,
-    documentUrl: input.documentUrl,
-    observedAt: input.observedAt,
-  });
-  if (canonicalBrandRelationship) {
-    return {
-      documentOwnerEntity: canonicalBrandRelationship.ownerEntity,
-      targetRelationship: "first_party_brand",
-      ownershipConfidence: 0.98,
-      ownershipReasonCodes: [
-        "canonical_first_party_brand_relationship",
-        canonicalBrandRelationship.reasonCode,
-      ],
     };
   }
 
@@ -11628,6 +11593,15 @@ function selectSectionExcerptForProfile(
       if (hasProcessingPurposeDataContext(bound) && isArticle13DisclosureEvidenceUsable(bound, profile.disclosureType)) return bound;
     }
   }
+  if (profile.disclosureType === "data_retention" && sourceHeading && text.length <= 640) {
+    const statements = text.split(/(?<=[.!?])\s+/u);
+    // A compact schedule can state a different duration for each data category.
+    // Keep the exact source passage when every sentence qualifies on its own.
+    if (statements.length > 1 && statements.every(statement =>
+      /\b[1-9]\d*\s*(?:days?|weeks?|months?|years?)\b/i.test(statement) &&
+      isArticle13DisclosureEvidenceUsable(statement, "data_retention")
+    )) return text;
+  }
   const preferredPatterns: Partial<Record<Article13DisclosureType, RegExp[]>> = {
     controller_contact: [
       /information on (?:the )?controller.{0,360}(?:e-?mail|email|tel(?:ephone)?|address|@[a-z0-9.-]+\.[a-z]{2,})/i,
@@ -12651,7 +12625,6 @@ export function isFetchablePolicyCandidateForPolicySurface(input: {
   if (isPlaceholderHref(input.href) || isPlaceholderHref(input.normalizedUrl)) {
     return false;
   }
-  if(input.surfaceType==="privacy_policy"&&reviewedOptOutPolicyIndexLink(input.baseUrl,input.normalizedUrl,input.linkText,"footer"))return true;
   if (isFetchablePolicyHrefForPolicySurface(
     input.baseUrl,
     input.href,

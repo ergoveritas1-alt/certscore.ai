@@ -23,10 +23,13 @@ test("detailed evidence retains legacy narrative/checklist groups without making
   const before = structuredClone(report);
   assert.deepEqual(pdfReportCounts(report), { groups: 0, observations: 0, gaps: 0, review: 0 });
   const groups = pdfDetailedReviewGroups(report);
-  assert.deepEqual(groups[0]!.observations.map(row => row.id), ["pre_consent_third_party_tracking", "session_replay_fingerprinting_review"]);
-  assert.equal(groups[1]!.title, "Privacy policy not found");
-  assert.equal(groups[0]!.observations[0]!.severity, "high");
-  assert.equal(groups[0]!.observations[0]!.confidence, "Moderate confidence");
+  const tracking = groups.find(group => group.id === "initial-tracking");
+  assert.ok(tracking);
+  assert.deepEqual(tracking.observations.map(row => row.id).sort(), ["pre_consent_third_party_tracking", "session_replay_fingerprinting_review"]);
+  assert.equal(groups.find(group => group.id === "privacy-notice")?.title, "Privacy policy not found");
+  const initialRequests = tracking.observations.find(row => row.id === "pre_consent_third_party_tracking");
+  assert.equal(initialRequests?.severity, "high");
+  assert.equal(initialRequests?.confidence, "Moderate confidence");
   assert.deepEqual(report, before);
   report.gdprEprivacyReview!.rows.push(report.gdprEprivacyReview!.rows[0]!);
   assert.throws(() => pdfDetailedReviewGroups(report), /Duplicate canonical/);

@@ -1,3 +1,5 @@
+import { startingPageCrossPageRejectCaliforniaVisits } from "./cross-page-reject-california";
+import { projectReportPriorityFindings } from "../../lib/scans/report-priority-projection";
 import { retainedConsentAssessment } from "../../lib/scans/after-action-report-eligibility";
 import { projectRetainedAdTechRequestDetails } from "../../lib/scans/adtech-request-details";
 import { projectActionResourceInventory } from "../../lib/scans/action-resource-inventory";
@@ -8,6 +10,7 @@ import { buildReportAppendixEvidence } from "./report-export-evidence";
 import { deriveCanonicalOverallScoreForReport } from "./canonical-overall-score";
 import { projectScanReportNoGo, resolveScanReportScore } from "../../lib/scans/scan-report-disposition";
 import { californiaAssessmentPresentation } from "../../lib/scans/california-assessment-presentation";
+import { readStartingPageWithdrawal, summarizeWithdrawalPages } from "../../lib/scans/withdrawal-report";
 import { projectSiteAssessment } from "../../lib/api-v2/site-assessment";
 import type { FullSiteReportExport } from "./full-site-report";
 import { readAccessibilityAudit, projectAccessibilityAuditSummary } from "../../lib/scans/accessibility-audit-evidence";
@@ -262,6 +265,7 @@ function buildRuntimeAppendix(scanRecord: ScanDetailResponse, normalizedConcerns
         path: cookie.cookiePath ?? null,
         expiresAt: cookie.expiresAt ?? null,
         lifespanSeconds: cookie.lifespanSeconds ?? null,
+        lifespanSource: cookie.lifespanSource ?? null,
         party: cookie.party,
         essentiality: cookie.essentiality ?? null,
         essentialityConfidence: cookie.essentialityConfidence ?? null,
@@ -353,8 +357,12 @@ export function buildCanonicalReportExport(scanRecord: ScanDetailResponse, fullS
   const score = { value: fullSite ? fullSite.score?.value ?? null : startingPageScore,
     scope: fullSite ? "full_site" as const : "starting_page" as const };
   const assessment = consentAssessment(scanRecord);
-  const californiaScore = deriveCaliforniaRegulatoryScore({ assessment: readCaliforniaPrivacyReviewFromConsent(assessment),
-    checklistRows: canonical.checklistRows, unifiedFindings: canonical.ownerUnifiedFindings });
+  const californiaReview = readCaliforniaPrivacyReviewFromConsent(assessment);
+  const startingPageWithdrawal = !noGo ? readStartingPageWithdrawal(scanRecord.runtimeArtifacts, scanRecord.scan.id) : undefined;
+  const californiaScore = deriveCaliforniaRegulatoryScore({ assessment: californiaReview,
+    checklistRows: canonical.checklistRows, unifiedFindings: canonical.ownerUnifiedFindings,
+    withdrawalPages: startingPageWithdrawal ? [startingPageWithdrawal] : [] },
+    startingPageCrossPageRejectCaliforniaVisits(scanRecord, californiaReview?.documentUrl));
   const findings = canonical.ownerUnifiedFindings as Array<Record<string, unknown>>;
   const siteIntegrity = selectSiteIntegrityFinding(canonical.ownerUnifiedFindings);
   const normalizedConcerns = canonical.normalizedConcerns as Array<Record<string, unknown>>;
@@ -381,6 +389,9 @@ export function buildCanonicalReportExport(scanRecord: ScanDetailResponse, fullS
   const siteAssessment = fullSite ? projectSiteAssessment(fullSite) : undefined;
   const executiveSummary = buildExecutiveSummary({ assessment, checklistPresentation: canonical.checklistPresentation,
     findings: findings.filter(finding => finding.unifiedFindingId !== SITE_INTEGRITY_FINDING_ID) });
+  const cookieRetentionReviews = focus === "gdpr_eprivacy" ? projectReportPriorityFindings([], canonical.ownerUnifiedFindings
+    .filter(finding => finding.unifiedFindingId === "cookie_retention_lifetime_review_signal"))
+    .flatMap(finding => finding.cookieRetention ? [finding.cookieRetention] : []) : [];
   if (focus === "ccpa_cpra") executiveSummary.sentences = [
     "CCPA/CPRA review assesses privacy notices, California rights, request methods, collection notices, sale/sharing disclosures and choices.",
     privacyAuditEvidence ? `${privacyAuditEvidence.controls.length} observed privacy-choice/settings surfaces${privacyAuditEvidence.contractVersion === "certscore.privacy-audit-evidence.v2" && privacyAuditEvidence.controlCandidates.length ? ` and ${privacyAuditEvidence.controlCandidates.length} link candidates needing proof` : ""}, plus ${privacyAuditEvidence.notices.length} notice documents, are retained in the bounded workpaper. Presence does not establish a working opt-out or adequate disclosure.`
@@ -395,6 +406,8 @@ export function buildCanonicalReportExport(scanRecord: ScanDetailResponse, fullS
   return redactGpcProducerBindings({
     ...(noGo ?? {}),
     ...(fullSite ? { fullSite, siteAssessment } : {}),
+    ...(!siteAssessment && startingPageWithdrawal
+      ? { withdrawalAfterAccept: summarizeWithdrawalPages([startingPageWithdrawal]) } : {}),
     artifactType: "certscore_canonical_report_export",
     artifactVersion: CANONICAL_REPORT_EXPORT_VERSION,
     generatedAt: new Date().toISOString(),
@@ -424,7 +437,7 @@ export function buildCanonicalReportExport(scanRecord: ScanDetailResponse, fullS
       pagesRequested: scanRecord.scan.pagesRequested,
       pagesScanned: siteAssessment?.pagesScanned ?? scanRecord.scan.pagesScanned,
     },
-    executiveSummary,
+    executiveSummary: { ...executiveSummary, ...(cookieRetentionReviews.length ? { cookieRetentionReviews } : {}) },
     visualReferences:buildReportVisualReferences(scanRecord,assessment?.scan.finalUrl??assessment?.scan.requestedUrl),
     ...(pageInformation?{pageInformation}:{}),
     gdprEprivacyReview: canonical.checklistPresentation

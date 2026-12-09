@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createElement } from "react";
+import React, { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ScanPageHeader } from "./scan-page-header";
+
+Object.assign(globalThis, { React });
 
 test("ScanPageHeader can override completed status for limited coverage", () => {
   const html = renderToStaticMarkup(

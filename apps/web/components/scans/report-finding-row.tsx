@@ -8,7 +8,7 @@ import { VendorBrandChip } from "./vendor-brand-chip";
 import { RegulatoryChecklistCorrectionSteps, RegulatoryChecklistEvidenceDetails, hasRegulatoryChecklistCorrectionSteps } from "./regulatory-checklist-evidence-details";
 import type { ShadowEvidenceStatus, ShadowFinding } from "./report-lab/shadow-report-data";
 import { EvidenceJumpLink } from "./evidence-jump-link";
-import { findingEvidenceAnchor } from "../../lib/scans/report-evidence-navigation";
+import { findingEvidenceAnchor, MIXED_COLLECTION_EVIDENCE_ANCHOR } from "../../lib/scans/report-evidence-navigation";
 import { topFindingReaderSummary, topFindingWhyItMatters } from "../../lib/scans/top-finding-reader-summary";
 import { ENFORCEMENT_REVIEWED_AT, regulatoryReviewContext } from "../../lib/scans/regulatory-review-catalog";
 import type { ReportReviewFocus } from "@certscore/api-contracts";
@@ -129,22 +129,29 @@ export function EvidenceTools({
   );
 }
 
-export function FindingRow({ finding, dense = false, priority = false, pages, observations, idPrefix = "", reviewFocus = "gdpr_eprivacy" }: { reviewFocus?: ReportReviewFocus; finding: ShadowFinding; dense?: boolean; priority?: boolean; pages?: Array<{id: string; url: string; homepage: boolean}>; observations?: SitePriorityFinding["observations"]; idPrefix?: string }) {
+export function FindingRow({ finding, dense = false, priority = false, showFullSummary = false, pages, observations, idPrefix = "", reviewFocus = "gdpr_eprivacy" }: { reviewFocus?: ReportReviewFocus; finding: ShadowFinding; dense?: boolean; priority?: boolean; showFullSummary?: boolean; pages?: Array<{id: string; url: string; homepage: boolean}>; observations?: SitePriorityFinding["observations"]; idPrefix?: string }) {
   const detailsRef = useRef<HTMLDetailsElement>(null);
   const combinedOptOut = finding.id === "california_privacy_choice_not_observed" && Boolean(finding.evidenceJson.combinedGpcAssessment);
   const context = priority ? regulatoryReviewContext(finding.id, reviewFocus, combinedOptOut) : null;
   const applicability = priority ? findingApplicabilityContext(finding.id, reviewFocus, finding.evidenceJson.presentationGroup) : null;
-  const mappedReferences = context ? regulatoryFindingReferences(context.rule) : [];
+  const collectionUnderGpc = finding.id === "california_collection_review" && finding.title.endsWith("under GPC");
+  const mappedReferences = context ? regulatoryFindingReferences(collectionUnderGpc
+    ? "CCPA §1798.120; regulation §7025" : context.rule) : [];
   const regulatoryReferences = !mappedReferences.length && applicability?.citationRule
     ? regulatoryFindingReferences(applicability.citationRule) : mappedReferences;
   const references = regulatoryReferences.length || !priority
     ? regulatoryReferences : accessibilityFindingReferences(finding.id, finding.evidenceJson);
-  const evidenceAnchor = findingEvidenceAnchor(finding.id, finding.evidenceJson.presentationGroup);
+  const evidenceAnchor = findingEvidenceAnchor(finding.id, finding.evidenceJson.presentationGroup, finding.title);
   const readerSummary = priority || finding.id === "gpc_response" ? topFindingReaderSummary(finding) : finding.summary;
   const why = context?.why ?? (priority ? topFindingWhyItMatters(finding) : null);
   const id = `${idPrefix}${finding.id}`;
   const rank = String(finding.rank).padStart(2, "0");
   const badge = <StatusBadge status={finding.status} priority={finding.priority} />;
+  const prioritySummary = <>
+    <FindingReferenceLine references={references.slice(0, 2)} scope={applicability?.scopeCheck ?? ""} />
+    {!dense ? <p className={`mt-0.5 text-xs leading-5 text-zinc-600 ${showFullSummary ? "" : "line-clamp-3 group-has-[>details[open]]/priority-finding:line-clamp-none"}`}>{formatRetainedReportTiming(readerSummary)}</p> : null}
+    {why ? <p className="mt-1 max-w-3xl text-xs leading-5 text-zinc-600"><span className="font-semibold text-zinc-900">Why it matters: </span>{why}</p> : null}
+  </>;
   const detailsContent = (
       <div className={`${dense ? "pl-0 sm:pl-11" : priority ? "px-3 sm:pl-16 sm:pr-4" : "pl-0 sm:pl-12"} pb-6`}>
         {dense ? <p className="mb-3 max-w-3xl text-sm leading-6 text-zinc-600">{formatRetainedReportTiming(readerSummary)}</p> : null}
@@ -186,6 +193,10 @@ export function FindingRow({ finding, dense = false, priority = false, pages, ob
             {finding.vendors.map((vendor, index) => <VendorBrandChip key={`${vendor}:${index}`} label={vendor} showMeta={false} />)}
           </div>
         ) : null}
+        {evidenceAnchor === MIXED_COLLECTION_EVIDENCE_ANCHOR && <nav id={MIXED_COLLECTION_EVIDENCE_ANCHOR} aria-label="Evidence by visit" className="mb-3 flex flex-wrap gap-4 text-xs">
+          <EvidenceJumpLink targetId="gpc-evidence">GPC visit evidence</EvidenceJumpLink>
+          <EvidenceJumpLink targetId="consent-review-evidence">Reject visit evidence</EvidenceJumpLink>
+        </nav>}
         <ul className="grid gap-2 text-sm text-zinc-600 sm:grid-cols-2">
           {finding.evidence.map((item, index) => (
             <li className="border-l-2 border-sky-300 pl-3 leading-6" key={`${item}:${index}`}>{formatRetainedReportTiming(item)}</li>
@@ -216,9 +227,7 @@ export function FindingRow({ finding, dense = false, priority = false, pages, ob
           <h3 className="text-base font-semibold text-zinc-950">{finding.title}</h3>
           {pages?.length ? <span className="text-xs text-zinc-600">{pages.length} {pages.length === 1 ? "affected page" : "affected pages"}</span> : null}
         </div>
-        <FindingReferenceLine references={references.slice(0, 2)} scope={applicability?.scopeCheck ?? ""} />
-        {!dense ? <p className="mt-0.5 line-clamp-3 text-xs leading-5 text-zinc-600 group-has-[>details[open]]/priority-finding:line-clamp-none">{formatRetainedReportTiming(readerSummary)}</p> : null}
-        {why ? <p className={`mt-1 max-w-3xl text-zinc-700 ${combinedOptOut ? "text-xs leading-5" : "text-sm leading-5"}`}><span className="font-semibold text-zinc-900">Why it matters: </span>{why}</p> : null}
+        {prioritySummary}
         {!dense ? <span className="mt-2 inline-flex sm:hidden">{badge}</span> : null}
       </div>
       {!dense ? <div className="hidden items-start gap-2 sm:flex">

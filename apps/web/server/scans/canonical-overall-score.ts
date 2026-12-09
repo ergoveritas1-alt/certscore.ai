@@ -11,16 +11,20 @@ import {
   CANONICAL_OVERALL_SCORE_VERSION,
 } from "../../lib/scans/california-gpc-response-policy";
 import { deriveRegulatoryCoverageScore, deriveGdprEprivacyDeductionBreakdown } from "../../lib/scans/regulatory-coverage-score";
+import type { WithdrawalPage } from "@certscore/api-contracts";
+import { readStartingPageWithdrawal, withdrawalFinding, withdrawalFindingId, withdrawalPoints,
+  withdrawalScorePolicy } from "../../lib/scans/withdrawal-report";
 
 export { CANONICAL_OVERALL_SCORE_SOURCE, CANONICAL_OVERALL_SCORE_VERSION };
 
 // GPC deductions are suspended, including effects retained in historical packets.
 
 export function deriveCanonicalOverallScoreExplanationForReport(input: {
-  scanRecord: ScanReportAccessContext;
+  scanRecord: ScanReportAccessContext & { scan?: { status?: string; id?: string } };
   checklistRows: GdprEprivacyCoverageChecklistItem[];
   unifiedFindings: UnifiedFindingDisplayPacket[];
   scorePolicyVersion?: GdprEprivacyScoringPolicyVersion;
+  withdrawalPages?: readonly WithdrawalPage[];
 }) {
   if (projectScanReportNoGo(input.scanRecord)) return null;
   const postureScore = deriveRegulatoryCoverageScore({
@@ -29,7 +33,9 @@ export function deriveCanonicalOverallScoreExplanationForReport(input: {
   }).score;
   if (postureScore === null) return null;
   const integrityEffects = siteIntegrityFindingEffects(input.unifiedFindings);
-  const deductions = deriveGdprEprivacyDeductionBreakdown(input.checklistRows, input.scorePolicyVersion);
+  type Deduction = ReturnType<typeof deriveGdprEprivacyDeductionBreakdown>[number];
+  const deductions: Array<Omit<Deduction, "family" | "label"> & { family: string; label: string }> =
+    deriveGdprEprivacyDeductionBreakdown(input.checklistRows, input.scorePolicyVersion);
   const accessibility = accessibilityFindingDeductionBreakdown(input.unifiedFindings);
   if (accessibility.deductionPoints) {
     deductions.push({ family: accessibility.family, label: accessibility.label, deductionPoints: accessibility.deductionPoints, rules: accessibility.rules });
@@ -39,6 +45,14 @@ export function deriveCanonicalOverallScoreExplanationForReport(input: {
     const rule = SCORING_RULE_BY_ID.get(ruleId)!;
     deductions.push({ family: rule.family, label: SCORING_FAMILIES[rule.family].label, deductionPoints: points,
       rules: [{ ruleId, label: rule.label, policyDeductionPoints: points, decisionVerification: "not_applicable" }] });
+  }
+  const startingPageWithdrawal = input.withdrawalPages === undefined
+    ? readStartingPageWithdrawal(input.scanRecord.runtimeArtifacts, input.scanRecord.scan?.id) : undefined;
+  const withdrawal = withdrawalFinding(input.withdrawalPages ?? (startingPageWithdrawal ? [startingPageWithdrawal] : []), 1);
+  if (withdrawal) {
+    const points = withdrawalPoints.gdpr_eprivacy;
+    deductions.push({ family: withdrawalScorePolicy, label: withdrawal.title, deductionPoints: points,
+      rules: [{ ruleId: withdrawalFindingId, label: withdrawal.title, policyDeductionPoints: points, decisionVerification: "confirmed" }] });
   }
   const totalPolicyDeductionPoints = deductions.reduce((sum, row) => sum + row.deductionPoints, 0);
   const score = resolveScanReportScore(input.scanRecord, Math.max(SCORE_FLOOR, SCORE_BASE - totalPolicyDeductionPoints));

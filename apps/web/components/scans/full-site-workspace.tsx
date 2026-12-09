@@ -1,6 +1,8 @@
 "use client";
+import type { FullSiteJourneyInventory } from "./full-site-journey-inventory";
 import { formatReportSeconds } from "../../lib/scans/report-time";
 import { mergeHomepagePriorityFindings } from "../../lib/scans/report-priority-merge";
+import { withdrawalFinding, withdrawalFindingId } from "../../lib/scans/withdrawal-report";
 import { trackFullSiteCompletion } from "../../lib/analytics/scan-conversions";
 import { ServicesSnapshotContext } from "./services-signal-snapshot";
 
@@ -128,7 +130,9 @@ export function FullSiteWorkspace({
   executiveSnapshot,
   executiveActions,
   homepageTimeline,
+  journeyInventory,
   homepageOptOut,
+  rejectJourneys,
   evidenceDirectory,
   homepageVerdict,
   homepageHighlightLinks,
@@ -157,7 +161,9 @@ export function FullSiteWorkspace({
   executiveSnapshot?: ReactNode;
   executiveActions?: ReactNode;
   homepageTimeline?: ReactNode;
+  journeyInventory?: FullSiteJourneyInventory;
   homepageOptOut?: ConsentTrackingTile;
+  rejectJourneys?: import("../../lib/scans/cross-page-reject-summary").RejectJourneyReport;
   evidenceDirectory?: ReactNode;
   homepageVerdict?: string;
   homepageHighlightExpansion?: import("../../lib/scans/assessment-highlights").AssessmentHighlightCopy;
@@ -177,9 +183,8 @@ export function FullSiteWorkspace({
   scanNext?: ReactNode;
   children: ReactNode;
 }) {
-  const inventoryRowLimit = useTableRowLimit(6);
   const retainedReport = useFullSiteReportContinuity();
-  const [inventoryView, setInventoryView] = useState<"resources" | "services">("services");
+  const [preferredInventoryView, setInventoryView] = useState<"resources" | "services" | null>(null);
   const [collapseVersion, setCollapseVersion] = useState(0);
   const [tab, setTab] = useState<"resources" | "pages" | "homepage">(
     "resources",
@@ -209,6 +214,8 @@ export function FullSiteWorkspace({
   }, [data, detailAnchor]);
   const [partialOverview, setPartialOverview] = useState<FullSiteReportOverview | null>(null);
   const [partialSupporting, setPartialSupporting] = useState<FullSiteReportSupporting | null>(null);
+  const inventoryRowLimit = useTableRowLimit(tab === "pages" ? 6 : 3, 0,
+    Boolean(data || partialSupporting) && (tab === "pages" || tab === "resources" && !journeyInventory?.evidence));
   const [reportPauseUntil, setReportPauseUntil] = useState(0);
   const reportPauseRef = useRef(0);
   const reportPauseScanRef = useRef(scanId);
@@ -218,6 +225,7 @@ export function FullSiteWorkspace({
     !["waiting_homepage", "running"].includes(preview.summary.state.status) && preview.summary.counts.active === 0);
   const overview = data ?? partialOverview ?? preview;
   const inventoryOverview = data?.networkOverview ?? preview?.networkOverview;
+  const inventoryView = preferredInventoryView ?? (journeyInventory || data?.networkOverview.identifiedServices === 0 ? "resources" : "services");
   const [detailPage, setDetailPage] = useState(""),
     [resource, setResource] = useState(""),
     [detailOffset, setDetailOffset] = useState(0);
@@ -555,12 +563,18 @@ export function FullSiteWorkspace({
   const formsLimited = data ? Boolean(data.collectionSurfaces.limitedPages || data.collectionSurfaces.pagesWithoutInventory) : preview?.forms.limited ?? true;
   const preliminary = initialPending && valuesUpdating && !overview?.score && !scannedPages && preliminarySiteInventoryMetrics(preConsentPreview);
   const inventorySummary = <FullSiteChoiceSummary focus={reviewFocus} inventory={inventoryOverview} preliminary={preliminary || undefined} coverage={overview?.score?.choiceCoverage}
+    rejectJourneys={rejectJourneys} withdrawal={overview?.score?.withdrawalAfterAccept} laterRejectReturns={overview?.score?.laterRejectReturns}
+    laterWithdrawalReturns={overview?.score?.laterWithdrawalReturns}
     activity={overview?.score?.choiceActivity} forms={formCount == null ? undefined : formCount + afterAcceptForms.length + (overview?.score?.additionalAcceptForms ?? 0)}
     formsLimited={formsLimited || afterAcceptFormsLimited || overview?.score?.additionalAcceptFormsLimited || Boolean(overview?.score?.choiceCoverage && overview.score.additionalAcceptForms == null)}
     optOut={homepageOptOut && { ...homepageOptOut, evidence: undefined, caption: homepageOptOut.count == null ? undefined : "Starting page" }} />;
   const homePriorities = homepageFindings.map(finding => ({ ...finding, pages: homepageUrl ? [{ id: scanId, url: homepageUrl, homepage: true }] : [] }));
   const cachedPriorities = overview?.score?.priorityReview;
-  const priorityFindings = mergeHomepagePriorityFindings(cachedPriorities, homePriorities);
+  const priorityFindings = mergeHomepagePriorityFindings(cachedPriorities, homePriorities).map(finding => {
+    if (finding.id !== withdrawalFindingId || !overview?.score?.withdrawalAfterAccept) return finding;
+    const detail = withdrawalFinding(overview.score.withdrawalAfterAccept.pages, finding.rank);
+    return detail ? { ...finding, summary: detail.summary, evidence: detail.evidence } : finding;
+  });
   const reviewScore = overview?.score ? { ...overview.score, priorityReview: priorityFindings } : overview?.score;
   const comparableScoredPages = reviewScore && reviewScore.scoredPages > 1 &&
     reviewScore.value != null && reviewScore.californiaSiteScore?.score != null ? reviewScore.scoredPages : undefined;
@@ -568,7 +582,7 @@ export function FullSiteWorkspace({
     <FullSiteRegionContext.Provider value={state?.region ?? initialNotice?.region}>
     <FullSiteScanDurationContext.Provider value={scanDuration}>
     <FullSiteTimingContext.Provider value={timing}>
-    <ServicesSnapshotContext.Provider value={{ overview: inventoryOverview, navigate: () => { requestDetails("site-resource-inventory"); setInventoryView("services"); setFilters(initialFilters); setOffset(0); document.getElementById("site-resource-table")?.scrollIntoView({ behavior: "smooth", block: "start" }); } }}>
+    <ServicesSnapshotContext.Provider value={{ overview: inventoryOverview, navigate: () => { requestDetails("site-resource-inventory"); setInventoryView("services"); setFilters(initialFilters); setOffset(0); (document.getElementById("site-resource-table") ?? document.getElementById("site-resource-inventory"))?.scrollIntoView({ behavior: "smooth", block: "start" }); } }}>
     <div
       className="mx-auto max-w-[1500px] px-4 py-4 text-zinc-900 sm:px-6"
       data-full-site-report
@@ -653,13 +667,19 @@ export function FullSiteWorkspace({
         <>
           {tab === "resources" ? <>
           <FullSiteExecutiveSummary scopePages={data?.pageChoices ?? preview?.completedPages} reportIdentity={homepageUrl ? {scanId, documentUrl: homepageUrl, sourceHash: californiaAssessment?.sourceHash} : undefined} reviewFocus={reviewFocus} californiaScore={californiaScore} inventorySummary={inventorySummary} actions={reportActionsAvailable ? executiveActions : null} statusLabel={reportStatus} score={reviewScore} pending={!overview || valuesUpdating} loadingSavedResult={!initialPending && !overview && !["waiting_homepage", "running"].includes(initialNotice?.status ?? "")} scannedPages={scannedPages} snapshot={executiveSnapshot} homepageVerdict={homepageVerdict} homepageHighlightLinks={homepageHighlightLinks} homepageHighlightExpansion={homepageHighlightExpansion} />
-          {!(initialPending && !overview?.score) ? <SitePriorityReview reportIdentity={homepageUrl ? {scanId, documentUrl: homepageUrl, sourceHash: californiaAssessment?.sourceHash} : undefined} californiaAssessment={californiaAssessment} reviewFocus={reviewFocus} scannedPages={scannedPages} findings={priorityFindings} pending={!overview || valuesUpdating} sitewideAvailable={Boolean(overview?.score)} /> : null}
+          {!(initialPending && !overview?.score) ? <SitePriorityReview carousel reportIdentity={homepageUrl ? {scanId, documentUrl: homepageUrl, sourceHash: californiaAssessment?.sourceHash} : undefined} californiaAssessment={californiaAssessment} reviewFocus={reviewFocus} scannedPages={scannedPages} findings={priorityFindings} pending={!overview || valuesUpdating} sitewideAvailable={Boolean(overview?.score)} /> : null}
           {homepageTimeline && <section className="my-3 bg-white" aria-label="Starting page timeline">
-            <p className="text-xs text-slate-600">Starting page · {homepageUrl}</p>
+            <div className="flex flex-wrap justify-between gap-2 text-xs text-slate-600">
+              <p>Starting page · {homepageUrl}</p>
+              {journeyInventory && <a className="font-medium text-sky-800 hover:underline" href="#site-resource-inventory">Full-site Services &amp; Resources ↓</a>}
+            </div>
             {homepageTimeline}
           </section>}
           </> : null}
-          {!data && !partialSupporting ? <section id="site-resource-inventory" className="my-5 rounded-xl border border-zinc-200 bg-white p-5">
+          {tab === "resources" && journeyInventory?.evidence ? <section id="site-resource-inventory" className="my-5 min-w-0 rounded-xl border border-zinc-200 bg-white p-4 lg:p-5">
+            <h2 className="mb-3 text-xl font-semibold tracking-tight text-zinc-950">Full-site Services &amp; Resources</h2>
+            {journeyInventory.evidence}
+          </section> : !data && !partialSupporting ? <section id="site-resource-inventory" className="my-5 rounded-xl border border-zinc-200 bg-white p-5">
             <h2 className="text-xl font-semibold">Supporting details</h2>
             <div className="mt-3">
               {reportReadStatus ?? <p role="status" className="flex items-center gap-2 text-sm text-slate-600">
@@ -667,14 +687,12 @@ export function FullSiteWorkspace({
                 {running && !loadDetails ? "Supporting details will load when the scan finishes." : "Loading services, resources & evidence…"}
               </p>}
             </div>
-          </section> : <>
-          <section id="site-resource-inventory" className="my-5 min-w-0 rounded-xl border border-zinc-200 bg-white p-4 lg:p-5">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-3"><div>{tab !== "pages" ? <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-zinc-500">Pre-consent supporting evidence</p> : null}<h2 className="text-xl font-semibold tracking-tight text-zinc-950">{tab === "pages" ? "Page observations and coverage" : "Services & Resources"}</h2></div>{tab !== "pages" ? <div className="flex shrink-0 gap-1" role="group" aria-label="Inventory view">{(["services", "resources"] as const).map(view => <button key={view} type="button" aria-pressed={inventoryView === view} className={`rounded-md px-2.5 py-1 text-xs font-medium capitalize transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600 ${inventoryView === view ? "bg-slate-100 text-slate-900" : "text-slate-500 hover:bg-slate-50 hover:text-slate-900"}`} onClick={() => { setInventoryView(view); setOffset(0); }}>{view}</button>)}</div> : null}</div>
-
+          </section> : <section id="site-resource-inventory" className="my-5 min-w-0 rounded-xl border border-zinc-200 bg-white p-4 lg:p-5">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-3"><div>{tab !== "pages" ? <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-zinc-500">Pre-consent supporting evidence</p> : null}<h2 className="text-xl font-semibold tracking-tight text-zinc-950">{tab === "pages" ? "Page observations and coverage" : "Full-site Services & Resources"}</h2></div>{tab !== "pages" ? <div className="flex shrink-0 gap-1" role="group" aria-label="Inventory view">{(["services", "resources"] as const).map(view => <button key={view} type="button" aria-pressed={inventoryView === view} className={`rounded-md px-2.5 py-1 text-xs font-medium capitalize transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600 ${inventoryView === view ? "bg-slate-100 text-slate-900" : "text-slate-500 hover:bg-slate-50 hover:text-slate-900"}`} onClick={() => { setInventoryView(view); setOffset(0); }}>{view}</button>)}</div> : null}</div>
 
             <div className="my-2 flex items-start justify-between gap-3 text-xs text-slate-500">
               {tab === "pages" || inventoryView !== "services" ? <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 py-1.5 leading-5"><span className="shrink-0"><ScanLiveValue key={inventoryView} active={valuesUpdating} value={data ? `${tab === "pages" ? data.pages.total : data.resources.total} ${tab === "pages" ? "pages" : "resources"}` : "Loading inventory…"} /></span>{tab === "pages" ? <span className="text-slate-500">· Starting page audit and additional-page capture outcomes.</span> : null}</div> : null}
-              {data && tab === "resources" ? <details className="min-w-0 flex-1"><summary className="w-fit cursor-pointer rounded px-1 py-1.5 text-xs font-medium leading-5 text-zinc-600 hover:bg-zinc-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-600">Resource breakdowns</summary><div className="mt-2 overflow-hidden rounded-lg border border-zinc-200 [&>section]:my-0 [&>section]:border-0"><SitewideInventorySummary mix={data.inventoryMix} updating={valuesUpdating} /></div></details> : null}
+              {data && tab === "resources" ? <details key={`${scanId}-${inventoryView}`} className="min-w-0 flex-1"><summary className="w-fit cursor-pointer rounded px-1 py-1.5 text-xs font-medium leading-5 text-zinc-600 hover:bg-zinc-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-600">Resource breakdowns</summary><div className="mt-2 overflow-hidden rounded-lg border border-zinc-200 [&>section]:my-0 [&>section]:border-0"><SitewideInventorySummary mix={data.inventoryMix} updating={valuesUpdating} /></div></details> : null}
               <div className={tab === "pages" ? "hidden" : "ml-auto flex shrink-0 items-center gap-2"}><button type="button" onClick={() => setCollapseVersion(value => value + 1)} className="h-8 rounded px-2 text-xs text-sky-700 hover:bg-sky-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-600">Collapse all</button>{data ? <CopyJsonButton className="inline-flex h-8 w-8 items-center justify-center rounded border border-zinc-200 text-sky-700" label="Copy entire inventory table with all service and resource details as JSON" payload={JSON.stringify({ services: data.services, pages: data.pageChoices }, null, 2)} /> : null}</div>
             </div>
             {activeFilters.length ? <button className="mb-2 text-xs text-sky-800 underline" onClick={() => { setFilters(initialFilters); setOffset(0); }}>Show all resources</button> : null}
@@ -788,10 +806,9 @@ export function FullSiteWorkspace({
                 : `${tab === "pages" ? data.pages.total : data.resources.total} rows${tab === "pages" && data.pages.total > 6 ? " · Up to 6 visible. Scroll for more." : ""}`}</p>}
             </div>
             </div>
-          </section>
-          {tab === "resources" ? <CollectionSurfacesTable afterAcceptLimited={afterAcceptFormsLimited} rows={[...(data?.collectionSurfaces?.rows ?? partialSupporting?.collectionSurfaces.rows ?? []), ...afterAcceptForms]} loading={!data && !partialSupporting} scanning={valuesUpdating} pagesWithoutInventory={data?.collectionSurfaces?.pagesWithoutInventory ?? partialSupporting?.collectionSurfaces.pagesWithoutInventory} limitedPages={data?.collectionSurfaces?.limitedPages ?? partialSupporting?.collectionSurfaces.limitedPages} /> : null}
-          {tab === "resources" ? formDestinationEvidence : null}
-          </>}
+          </section>}
+          {tab === "resources" && (data || partialSupporting) ? <CollectionSurfacesTable afterAcceptLimited={afterAcceptFormsLimited} rows={[...(data?.collectionSurfaces?.rows ?? partialSupporting?.collectionSurfaces.rows ?? []), ...afterAcceptForms]} loading={!data && !partialSupporting} scanning={valuesUpdating} pagesWithoutInventory={data?.collectionSurfaces?.pagesWithoutInventory ?? partialSupporting?.collectionSurfaces.pagesWithoutInventory} limitedPages={data?.collectionSurfaces?.limitedPages ?? partialSupporting?.collectionSurfaces.limitedPages} /> : null}
+          {tab === "resources" && (data || partialSupporting) ? formDestinationEvidence : null}
           {tab === "resources" ? <SitewideEvidenceContext.Provider value={overview?.score?.evidencePages ? { pages: overview.score.evidencePages, limitedPages: overview.score.limitedPages } : null}><SiteIntegritySiteContext.Provider value={overview?.score?.siteIntegrity ?? null}>{evidenceDirectory}</SiteIntegritySiteContext.Provider></SitewideEvidenceContext.Provider> : null}
           {detailPage ? (
             <section

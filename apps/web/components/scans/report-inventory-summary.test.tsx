@@ -95,7 +95,8 @@ test("executive cards show only canonical privacy counts, concise states and evi
     {id:"third_party_iframe_pre_consent",assessmentStatus:"review_signal",status:"Review signal",retainedEvidence:{embeddedContentHosts:["www.facebook.com"],iframeObservationCount:805}},
   ])} />);
   assert.match(html, />0</);
-  assert.match(html, /≥1/);
+  assert.match(html, /title="Incomplete capture"[^>]*>1<\/p>/);
+  assert.doesNotMatch(html, /≥/);
   assert.match(html, /Not confirmed/);
   assert.match(html, /Review needed/);
   assert.match(html, /href="#evidence"/);

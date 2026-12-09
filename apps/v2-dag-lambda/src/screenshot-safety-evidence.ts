@@ -8,6 +8,7 @@ import {
   normalizeConsentControlText,
   verifyConsentControlInspection,
   verifiedMainFrameVisualCapture,
+  verifiedConsentVisualBounds,
   type CanonicalEvidenceBundle,
 } from "@certscore/contracts";
 import { comparisonPair, geometryCaptureTimingValid } from "@certscore/scan-core/consent-control-comparison-pair";
@@ -118,18 +119,17 @@ export async function verifiedPairedScreenshot(input: {
       if (!side) return null;
       const matches = candidates.filter(row => row?.candidateId === side.candidateId);
       const candidate = matches[0];
-      const frame = object(candidate?.frameContext);
-      const bounds = object(candidate?.boundingBox);
+      const bounds = candidate && verifiedConsentVisualBounds(geometry, candidate);
+      const iframe = object(candidate?.frameContext)?.frameKind === "child_frame" ? object(geometry.iframeVisualCapture) : undefined;
+      if (iframe && !(Math.abs(Date.parse(String(iframe.capturedAt)) - Date.parse(input.bundle.startedAt) - screenshot.capturedAtMs) <= 500)) return null;
       const proof = inspection.candidates.find(row => row.candidateId === side.candidateId);
       if (matches.length !== 1 || !candidate || candidate.actionType !== action ||
         candidate.layer !== "first_layer" || candidate.decisionStatus !== "confirmed_visible" ||
         candidate.enabled !== true || candidate.intersectsViewport !== true ||
-        candidate.screenshotArtifactRef !== screenshot.path || frame?.frameKind !== "main_frame" ||
-        frame.frameUrl !== screenshot.url || proof?.role !== "decision" || proof.unresolvedIntents.length ||
-        !bounds || ![bounds.x, bounds.y, bounds.width, bounds.height].every(value => typeof value === "number" && Number.isFinite(value)) ||
-        Number(bounds.x) < 0 || Number(bounds.y) < 0 || Number(bounds.width) <= 0 || Number(bounds.height) <= 0 ||
-        Number(bounds.x) + Number(bounds.width) > Number(viewport.width) || Number(bounds.y) + Number(bounds.height) > Number(viewport.height) ||
-        (measurement && ![bounds.x, bounds.y, bounds.width, bounds.height].every((value, i) => value === measurement.bounds[i])) ||
+        candidate.screenshotArtifactRef !== screenshot.path || proof?.role !== "decision" || proof.unresolvedIntents.length ||
+        !bounds || bounds[0] < 0 || bounds[1] < 0 || bounds[0] + bounds[2] > Number(viewport.width) ||
+        bounds[1] + bounds[3] > Number(viewport.height) ||
+        (measurement && !bounds.every((value, i) => value === measurement.bounds[i])) ||
         !observation.controls.some(row => row.actionType === action && row.visible !== false &&
           (row.layer === undefined || row.layer === "first_layer") &&
           (!row.selectorHint?.startsWith("ax:") || (() => {

@@ -13,6 +13,28 @@ import { possibleCmpCookieTemplate } from "./cmp-cookie-template";
 export { possibleCmpCookieTemplate } from "./cmp-cookie-template";
 export { parseNamedCmpPartnerDisclosure } from "./cmp-named-disclosure";
 
+// Item evidence supplements the historical name-overlap counters.
+const cmpCookieDeclarationMatchSchema = z.discriminatedUnion("status", [
+  z.object({
+    status: z.literal("matched"),
+    basis: z.enum(["exact_name", "wildcard_pattern"]),
+    providerBasis: z.enum(["exact_domain", "retained_vendor", "canonical_vendor"]).optional(),
+    observedDomain: z.string().min(1).max(255),
+    pageUrl: z.string().url().max(1800),
+    observationRef: z.string().max(240),
+    visitRelation: z.enum(["same_document", "separate_visits"]),
+    declaration: z.object({
+      name: z.string().min(1).max(160), provider: z.string().min(1).max(240).nullable(),
+      purpose: z.string().max(240), duration: z.string().max(240),
+      source: z.enum(["cmp_visible_inventory", "cmp_api_inventory", "cmp_loaded_inventory"]),
+      ref: z.string().max(240),
+    }).strict(),
+  }).strict(),
+  z.object({
+    status: z.enum(["ambiguous_cookie", "ambiguous_declaration", "provider_unresolved", "scope_unverified", "declaration_details_unavailable"]),
+  }).strict(),
+]);
+
 const cmpNamedDisclosureSchema = z.object({
   version: z.literal("cmp_named_partner_disclosure.v1"), excerpt: z.string().min(1).max(600),
   names: z.array(z.string().min(1).max(80)).min(1).max(20),
@@ -98,6 +120,7 @@ export const cmpInventoryTablesSchema = z.object({
     observedExpiry: cmpCookieExpiryEvidenceSchema.optional(),
   }).strict().refine(row => !row.observedExpiry || (row.observedExpiry.name === row.name && row.observedExpiry.visit === "Accept"), "Observed expiry requires an exact cookie-name and capture match")).max(100).optional(),
   cookies: z.array(z.object({ name: z.string().min(1).max(160), matchedPattern: z.string().min(1).max(160).nullable(), observedIn: z.array(z.enum(["before_choice", "after_accept"])).min(1).max(2),
+    declarationMatch: cmpCookieDeclarationMatchSchema.optional(),
     possibleTemplateMatch: z.object({ pattern: z.string().min(1).max(160), basis: z.literal("ga4_placeholder.v1") }).strict().optional(),
     observedExpiry: cmpCookieExpiryEvidenceSchema.optional(),
   }).strict().superRefine((row, ctx) => {
@@ -333,7 +356,9 @@ export const cmpBasicEvidenceSchema = z.object({
   limitations: z.array(z.string().min(1).max(120)).max(8),
 }).strict().superRefine((packet,ctx)=>{
   const progress=packet.captureProgress;
-  if(packet.configuredCategories && (packet.provider!=="OneTrust" || progress?.declarationsAtMs===undefined))ctx.addIssue({code:"custom",message:"Configured categories require the bound OneTrust inventory checkpoint"});
+  if (packet.configuredCategories && (!["OneTrust", "Klaro"].includes(packet.provider) || progress?.declarationsAtMs === undefined)) {
+    ctx.addIssue({ code: "custom", message: "Configured categories require a supported provider and a bound declarations checkpoint" });
+  }
   if(packet.visibleInventory && progress?.controlsAtMs===undefined)ctx.addIssue({code:"custom",message:"Visible tables require the bound control checkpoint"});
   const documentBound = packet.documentUrl === packet.targetUrl || packet.documentBindingPolicy === "passive_final_document.v1" && /^https?:$/.test(new URL(packet.documentUrl).protocol);
   if (progress && (progress.documentToken!==packet.documentToken || !documentBound ||

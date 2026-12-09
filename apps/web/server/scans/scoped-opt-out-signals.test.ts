@@ -26,17 +26,12 @@ function canonical(f:ReturnType<typeof fixture>){
  const parent=consentControlAssessmentSchema.parse(p),packets=buildUnifiedFindingDisplayPackets({reviewFindingCandidates:[],validationFindings:[],validationFindingLookup:new Map(),runtimeArtifacts:{consentControlAssessment:parent}});
  return {review,parent,packets,presence:projectCaliforniaOptOutPresence(packets,f.bundle.scanId,f.bundle.normalizedUrl),score:deriveCaliforniaRegulatoryScore({assessment:review,checklistRows:[],unifiedFindings:packets})};
 }
-for(const c of cases)test(`${c.host}: scoped positive survives the canonical pipeline without changing score or broad policy ownership`,()=>{
+for(const c of cases.slice(0, 2))test(`${c.host}: scoped positive survives the canonical pipeline without changing score or broad policy ownership`,()=>{
  const r=canonical(fixture(c));assert.equal(r.presence.state,"observed");assert.equal(r.presence.signal?.scope,c.scope);assert.ok(r.presence.signal?.scopeLabel);
  const signal=r.presence.signal!;assert.ok(Buffer.byteLength(JSON.stringify(signal))<=2048);
  const without=structuredClone(r.parent);assert.ok(without.californiaPrivacyReview?.contractVersion==="certscore.california-privacy-review.v10");delete without.californiaPrivacyReview.optOutPresenceSignal;delete without.californiaPrivacyReview.broadOptOutAssessment;
  const packets=buildUnifiedFindingDisplayPackets({reviewFindingCandidates:[],validationFindings:[],validationFindingLookup:new Map(),runtimeArtifacts:{consentControlAssessment:without}});
  assert.deepEqual(deriveCaliforniaRegulatoryScore({assessment:without.californiaPrivacyReview,checklistRows:[],unifiedFindings:packets}),r.score);
- if(c.host.includes("ramnode")||c.host.includes("bournemouth")){
-  assert.ok(r.review.contractVersion==="certscore.california-privacy-review.v10");
-  assert.equal(r.review.reviewCoverage.sourceDocuments.length,0,"Owner grant never upgrades general governing policy coverage");
-  const bad=fixture(c);bad.bundle.normalizedUrl="https://unrelated.test/";assert.notEqual(canonical(bad).presence.state,"observed");
- }
  assert.equal(optOutPresenceSignalSchema.safeParse({...signal,scope:"other"}).success,false);
 });
 test("generic cookie choices, analytics-only objections and placeholder routes remain unresolved",()=>{
@@ -44,17 +39,25 @@ test("generic cookie choices, analytics-only objections and placeholder routes r
   const f=fixture({...cases[0],text} as typeof cases[0]);assert.notEqual(canonical(f).presence.state,"observed");
  }
 });
+test("a legacy cross-domain owner mapping cannot create a new positive signal", () => {
+  for (const affected of [cases[2], cases[3]]) {
+    const result = canonical(fixture(affected));
+    assert.notEqual(result.presence.state, "observed");
+    assert.ok(result.review.contractVersion === "certscore.california-privacy-review.v10");
+    assert.equal(result.review.reviewCoverage.sourceDocuments.length, 0);
+  }
+});
 test("reviewed owner grants bind exact target, policy route, date and public HTTPS identity",()=>{
  const target="https://ramnode.com/",url="https://www.inmotionhosting.com/legal/privacy-policy/",at="2026-10-24T12:00:00Z";
  assert.ok(reviewedOptOutPolicyOwner(target,url,at));
  for(const [t,u,d] of [[target,url,"2026-10-23T23:59:59Z"],["https://ramnode.com.evil.test/",url,at],[target,url+"?site=other",at],[target,url+"other",at],[target,url.replace("https:","http:"),at]])assert.equal(reviewedOptOutPolicyOwner(t!,u!,d!),undefined);
 });
-test("owner-policy text requires original verified bytes, the observed index chain and unchanged parent scope",()=>{
+test("a cross-domain policy index cannot activate the historical owner mapping",()=>{
  const f=fixture(cases[3]),policy=f.bundle.policySurfaceObservations[0]!;
  const index={...policy,observationId:"owner-index",url:"https://www.newsquest.co.uk/our-policies/",normalizedUrl:"https://www.newsquest.co.uk/our-policies/",finalUrl:"https://www.newsquest.co.uk/our-policies/",documentRole:"policy_index" as const,linkText:"policies"};
  f.bundle.policySurfaceObservations=[policy,index];f.policyEvidence.projection.documents=f.policyEvidence.projection.documents.slice(0,1);f.policyEvidence.texts=f.policyEvidence.texts.slice(0,1);
  Object.assign(policy,{parentObservationId:index.observationId,traversalDepth:1,directlyLinkedFromScannedPage:false,parentSurfaceUrl:index.finalUrl,linkSourcePageUrl:index.finalUrl});
- assert.equal(canonical(f).presence.state,"observed");
+ assert.notEqual(canonical(f).presence.state,"observed");
  for(const mutate of [(x:typeof f)=>{x.policyEvidence.texts[0]!.text+="altered";},(x:typeof f)=>{x.bundle.policySurfaceObservations[1]!.linkObservationState="candidate";},(x:typeof f)=>{x.bundle.policySurfaceObservations[1]!.finalUrl="https://other.test/";}]){
   const bad=structuredClone(f);mutate(bad);assert.notEqual(canonical(bad).presence.state,"observed");
  }

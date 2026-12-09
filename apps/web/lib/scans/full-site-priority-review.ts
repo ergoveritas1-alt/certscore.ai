@@ -74,6 +74,17 @@ export function buildSitePriorityReview(rows: GdprEprivacyCoverageChecklistItem[
     ...integrity, rank: priorities.length + 1,
     pages: "pages" in integrity ? integrity.pages : pages.filter(page => page.homepage).map(({ id, url, homepage }) => ({ id, url, homepage })),
   });
-  priorities.push(...projectCaliforniaRegulatoryPriorities(unified).filter(finding => !priorities.some(existing => existing.id === finding.id)).map(finding => ({ ...finding, rank: 1, pages: pages.filter(page => page.homepage).map(({ id, url, homepage }) => ({ id, url, homepage })) })));
+  const californiaPages = pages.filter(page => page.homepage).map(({ id, url, homepage }) => ({ id, url, homepage }));
+  const californiaPriorities = new Map<string, SitePriorityFinding>();
+  for (const finding of projectCaliforniaRegulatoryPriorities(unified)) {
+    const existing = californiaPriorities.get(finding.id);
+    if (existing) {
+      existing.observations ??= [];
+      existing.observations.push({ id: finding.id, title: finding.title, summary: finding.summary, pages: californiaPages });
+    } else if (!priorities.some(existing => existing.id === finding.id)) {
+      californiaPriorities.set(finding.id, { ...finding, rank: 1, pages: californiaPages });
+    }
+  }
+  priorities.push(...californiaPriorities.values());
   return groupAccessibilityPriorityEntries(priorities.sort(comparePriorityReviewFindings)).map((finding, index) => ({ ...finding, rank: index + 1 }));
 }

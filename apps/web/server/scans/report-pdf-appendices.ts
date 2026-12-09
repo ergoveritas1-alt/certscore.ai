@@ -1,8 +1,11 @@
+import { withdrawalAvailabilityLabel } from "../../lib/scans/withdrawal-report";
 import { formatReportSeconds, formatRetainedReportTiming } from "../../lib/scans/report-time";
+import { formatRejectReturnItemDetail, rejectReturnCookieHeading, rejectReturnReadbackLabels } from "../../lib/scans/cross-page-reject-summary";
 import { readAfterRejectScoringAssessment } from "../../lib/scans/after-reject-scoring-contract";
 import {documentChoiceDetails} from './report-document-choice-details';
 import { reportRequestInventory } from "./report-request-inventory";
 import {describeCmpAuditAvailability} from "../../../../packages/certscore-api-contracts/src/cmp-audit-availability";
+import { cmpCookieDeclarationLines, cmpCookieRemainingAfterAccept, cmpDeclarationSourceLabel, cmpServiceSourceLabel } from "../../lib/scans/cmp-cookie-declaration-copy";
 import { REPORT_TRANSPORT_CHECKS } from "../../lib/scans/report-runtime-inventory";
 import { pdfNarrativeFindings } from "./report-pdf-evidence";
 import type { CanonicalReportExport } from "./report-export";
@@ -16,6 +19,7 @@ import { pdfChoiceWindows, pdfInventoryRows, pdfTimingEvents, pdfRejectTimingEve
 import { reportSectionInFocus } from "../../lib/scans/report-framework-scope";
 import { reportStatusLabel } from "../../lib/scans/report-status-presentation";
 import { publicReportPdfBaseUrl } from "./report-pdf-public-safety";
+import { laterRejectChoiceLabel, laterReturnUnavailableLabel, noOptionalRequestsBeforeNewChoice } from "../../lib/scans/later-reject-return-labels";
 
 type Layout = { text(value: unknown, size?: number): PdfLine[]; heading(text: string): PdfLine };
 const value = (input: unknown): string => input === null || input === undefined || input === "" ? "Not retained"
@@ -187,14 +191,14 @@ export function appendixEvidenceLines(report: CanonicalReportExport, layout: Lay
       if (inventory?.categories?.length) a.push(...chart("Captured category settings", distribution(inventory.categories.map(item => setting(item.checked)))),
         ...pdfEvidenceTable(`cmp-categories-${row.id}`, ["Category", "Captured setting"], inventory.categories.map(item => [item.name, setting(item.checked)])));
       if (inventory?.privacyChoices?.length) a.push(...pdfEvidenceTable(`cmp-choices-${row.id}`, ["Privacy choice", "Availability", "Captured setting"], inventory.privacyChoices.map(item => [item.label, item.enabled ? "Enabled" : "Inactive", setting(item.checked)]), [256, 128, 128]));
-      if (inventory?.services?.length) a.push(...pdfEvidenceTable(`cmp-services-${row.id}`, ["CMP service", "Identification source", "Evidence reference"], inventory.services.map(item => [item.name, label(item.source), value(item.sourceRef)]), [192, 160, 160]));
+      if (inventory?.services?.length) a.push(...pdfEvidenceTable(`cmp-services-${row.id}`, ["CMP service", "Identification source", "Evidence reference"], inventory.services.map(item => [item.name, cmpServiceSourceLabel[item.source], value(item.sourceRef)]), [192, 160, 160]));
       for (const disclosure of inventory?.serviceDisclosures ?? []) a.push(...layout.text(`Named-service disclosure: ${disclosure.excerpt}`, 9));
-      if (inventory?.declarations?.length) a.push(...pdfEvidenceTable(`cmp-declarations-${row.id}`, ["Cookie / pattern", "CMP-stated purpose", "CMP-stated retention / observed expiry"], inventory.declarations.map(item => [item.name,
+      if (inventory?.declarations?.length) a.push(...pdfEvidenceTable(`cmp-declarations-${row.id}`, ["Cookie / pattern and source", "CMP-stated purpose", "CMP-stated duration / observed time remaining"], inventory.declarations.map(item => [`${item.name} · ${cmpDeclarationSourceLabel[item.source]}`,
         `${item.purpose || "Not captured"}${item.inferredPurpose ? ` | Inferred separately: ${item.inferredPurpose.category}; ${item.inferredPurpose.basis}` : ""}`,
-        `${formatRetainedReportTiming(item.duration || "Not captured")}${item.observedExpiry ? ` | Observed ${item.observedExpiry.visit}: ${new Date(item.observedExpiry.expiresAtEpochSeconds * 1000).toISOString()}; ${Math.round(item.observedExpiry.remainingSeconds / 86400 * 10) / 10} days remaining` : ""}`]), [128, 192, 192]));
+        `${formatRetainedReportTiming(item.duration || "Not captured")}${item.observedExpiry ? ` | ${cmpCookieRemainingAfterAccept(item.observedExpiry.remainingSeconds)}` : ""}`]), [128, 192, 192]));
       if (inventory?.cookies?.length) a.push(...pdfEvidenceTable(`cmp-cookie-matches-${row.id}`, ["Observed cookie", "CMP comparison", "Capture"], inventory.cookies.map(item => [item.name,
-        item.matchedPattern ? `Matched: ${item.matchedPattern}` : item.possibleTemplateMatch ? `Possible template only: ${item.possibleTemplateMatch.pattern}` : "No matched declaration retained",
-        `${item.observedIn.map(label).join(", ")}${item.observedExpiry ? `; expires ${new Date(item.observedExpiry.expiresAtEpochSeconds * 1000).toISOString()}` : ""}`]), [160, 192, 160]));
+        cmpCookieDeclarationLines(item).join(" · "),
+        `${item.observedIn.map(label).join(", ")}${item.observedExpiry ? `; time remaining at browser inspection: ${cmpCookieRemainingAfterAccept(item.observedExpiry.remainingSeconds)}. Expires ${new Date(item.observedExpiry.expiresAtEpochSeconds * 1000).toISOString()}` : ""}`]), [106, 290, 116]));
       if (support?.requests?.length) a.push(...pdfEvidenceTable(`cmp-requests-${row.id}`, ["Vendor / purpose", "Request", "After Reject"], support.requests.map(item => [`${item.vendor}; ${item.category}`, `${item.hostname}${item.path}`, `+${formatReportSeconds(item.msAfterReject)}`]), [145, 257, 110]));
       if (support?.cookieComparison) {
         const c = support.cookieComparison;
@@ -210,7 +214,9 @@ export function appendixEvidenceLines(report: CanonicalReportExport, layout: Lay
     ]), [180, 242, 90]));
   }
 
-  a.push(...pdfChoicePathEvidence(report, layout));
+  a.push(...pdfChoicePathEvidence(report, layout), ...pdfIndividualSelection(report, layout), ...pdfWithdrawalEvidence(report, layout),
+    ...pdfLaterReturnEvidence(report.siteAssessment?.laterWithdrawalReturns, layout, true),
+    ...pdfCrossPageRejectEvidence(report, layout), ...pdfLaterReturnEvidence(report.siteAssessment?.laterRejectReturns, layout, false));
 
   sections.storage.push(...chart("Cookie and storage purposes", distribution(runtime.rows.filter(row => row.type === "cookie" || row.type === "storage").flatMap(row => row.purpose).map(purpose => /^unknown(?: purpose)?(?: -.*)?$/i.test(purpose) ? "Unknown purpose" : purpose))));
   sections.external.push(...chart("Initial-page service / tracker purposes", distribution(runtime.rows.filter(row => row.type !== "cookie" && row.type !== "storage").flatMap(row => row.purpose))));
@@ -256,6 +262,185 @@ export function appendixEvidenceLines(report: CanonicalReportExport, layout: Lay
     if (item.subchecks.length) destination.push(...pdfEvidenceTable(`checklist-subchecks-${item.id}`, ["Check", "Status", "Evidence / note"], item.subchecks.map(check => [check.label, check.status, `${check.note}; ${check.evidenceRefs.join(", ")}`]), [180, 110, 222]));
   }
   return sections;
+}
+
+export function pdfWithdrawalEvidence(report: CanonicalReportExport, layout: Layout): PdfLine[] {
+  const evidence = report.siteAssessment?.withdrawalAfterAccept ?? report.withdrawalAfterAccept;
+  if (!evidence) return [];
+  const pageName = (url: string) => new URL(url).pathname.split("/").at(-1) || url;
+  const rows = evidence.pages.map(page => [
+    page.auditedUrl,
+    [withdrawalAvailabilityLabel(page.reason) ?? page.readbackLabel, page.readback && `Decision cookie: ${page.readback.cookie === false ? "Denied" : "Unknown"}`,
+      page.windowMs !== null && `Observed for ${formatReportSeconds(page.windowMs)}`,
+      page.extended && "Extended for late activity",
+      page.analyticsStorage?.presentAtEnd === true ? "Analytics storage retained" :
+        page.analyticsStorage?.presentAtEnd === false ? "Analytics storage absent at end" : ""].filter(Boolean).join(" · "),
+    page.acceptRequestCount == null ? "Unavailable" : String(page.acceptRequestCount),
+    page.itemCount === null ? "Unavailable" : String(page.itemCount),
+  ]);
+  const acceptRequests = evidence.pages.flatMap(page => (page.acceptRequests ?? []).map(request => [
+    pageName(page.auditedUrl),
+    [request.method, request.resource].filter(Boolean).join(" "),
+    request.httpStatus === null ? "Unavailable" : `HTTP ${request.httpStatus}`,
+    request.firstSeenMs === null ? "Unavailable" : formatReportSeconds(request.firstSeenMs),
+    String(request.observations),
+  ]));
+  const requests = evidence.pages.flatMap(page => page.requests.map(request => [
+    pageName(page.auditedUrl),
+    request.phase === "confirmed_withdrawal" ? "After confirmed withdrawal" : request.phase === "save_transition" ? "During Save" : "Unverified timing",
+    `${request.label} · ${request.method} ${request.resource}`,
+    request.httpStatus ? `HTTP ${request.httpStatus}` : request.awaitingResponseAtEnd ? "Pending" : "Unavailable",
+    request.startedAtMs === undefined ? "Unavailable" : formatReportSeconds(request.startedAtMs),
+  ]));
+  return [
+    { ...layout.heading("Withdrawal after Accept"), keepWithNextHeight: 80 },
+    ...layout.text(`${evidence.measuredPages} pages measured · ${evidence.itemCount ?? "Count unavailable"} requests after confirmed withdrawal.`, 9),
+    ...pdfEvidenceTable("withdrawal-pages", ["Audited page", "Choice and observation", "Requests after Accept", "Requests after confirmed withdrawal"], rows, [192, 150, 78, 92]),
+    ...pdfEvidenceTable("withdrawal-accept-requests", ["Page", "Initial Accept request", "HTTP status", "First seen after Accept click", "Count"], acceptRequests, [75, 218, 62, 88, 69]),
+    ...pdfEvidenceTable("withdrawal-requests", ["Page", "Phase", "Service and resource", "HTTP status", "Time from withdrawal start"], requests, [72, 104, 192, 63, 81]),
+  ];
+}
+
+export function pdfCrossPageRejectEvidence(report: CanonicalReportExport, layout: Layout): PdfLine[] {
+  const crossPage = report.siteAssessment?.crossPageReject;
+  if (!crossPage) return [];
+  const itemCount = crossPage.itemCount === null ? "Item count unavailable." :
+    `${crossPage.itemCount} ${crossPage.itemCount === 1 ? "item" : "items"} after Reject.`;
+  const labels = {
+    analytics: "Simulated analytics request",
+    replay: "Synthetic session replay request",
+    storage: "Simulated analytics storage key",
+    nonessential_request: "Non-essential request",
+  } as const;
+  const rows = crossPage.pages.map(page => {
+    const outcome = [label(page.status), page.verifiedClick ? "Verified Reject click" : "Reject click unverified"];
+    if (page.reason) outcome.push(label(page.reason));
+    if (page.returned) {
+      const { decisionReadback, decisionCookie, prompt, observedWindowMs } = page.returned;
+      outcome.push(
+        decisionReadback === "denied" || decisionReadback === "accepted"
+          ? rejectReturnReadbackLabels[decisionReadback] : `Choice readback: ${label(decisionReadback)}`,
+        `Decision cookie: ${label(decisionCookie)}`,
+        ...(page.returned.localStorageDecision ? [
+          "Decision saved on other page: Reject in local storage",
+          `Local storage at start and end: ${[page.returned.localStorageDecision.onReturn.start, page.returned.localStorageDecision.onReturn.end]
+            .map(state => state === "denied" ? "Reject" : state === "accepted" ? "Accept" : label(state)).join(", ")}`,
+        ] : []),
+        `Prompt at start and end: ${prompt.start}, ${prompt.end}`,
+        `Return observed for ${formatReportSeconds(observedWindowMs)}`,
+      );
+    }
+    const countLabel = page.itemCount === null ? "Unavailable" : String(page.itemCount);
+    const crossOrigin = page.returned?.crossOriginAnalytics;
+    const iframe = page.returned?.iframeAnalytics;
+    const worker = page.returned?.workerAnalytics;
+    const crossOriginIframe = page.returned?.crossOriginIframeAnalytics;
+    const items = [
+      crossOrigin || iframe || worker || crossOriginIframe
+        ? `Same-origin items: ${countLabel}` : page.itemCount === null ? "Count unavailable" : countLabel,
+      ...(crossOrigin ? [
+        `${iframe || worker || crossOriginIframe ? "Main-document cross-origin analytics requests" : "Cross-origin analytics requests"}: ${crossOrigin.requestCount ?? "Unavailable"}`,
+        `Earlier-document cross-origin requests excluded: ${crossOrigin.earlierDocumentRequestsExcluded}`,
+      ] : []),
+      ...(iframe ? [
+        `${crossOriginIframe ? "Same-origin iframe analytics requests" : "Iframe analytics requests"}: ${iframe.requestCount ?? "Unavailable"}`,
+        `Earlier ${crossOriginIframe ? "same-origin " : ""}iframe requests excluded: ${iframe.earlierDocumentRequestsExcluded}`,
+      ] : []),
+      ...(crossOriginIframe ? [
+        `${crossOriginIframe.attribution === "nested" ? "Nested cross-origin iframe requests" : "Cross-origin iframe requests"}: ${crossOriginIframe.requestCount ?? "Unavailable"}`,
+        `${crossOriginIframe.attribution === "nested" ? "Earlier nested iframe requests excluded" : "Earlier cross-origin iframe requests excluded"}: ${crossOriginIframe.earlierDocumentRequestsExcluded}`,
+      ] : []),
+      ...(worker ? [
+        `Dedicated-worker analytics requests: ${worker.requestCount ?? "Unavailable"}`,
+        `Earlier worker requests excluded: ${worker.earlierDocumentRequestsExcluded}`,
+      ] : []),
+      ...(page.itemCount !== null && page.returned?.itemCountScope === "permitted_same_origin_requests"
+        ? ["Scope: Permitted same-origin non-essential requests"] : []),
+      ...page.observedItems.map(item => {
+        const detail = page.observedItemDetails?.find(row => row.id === item);
+        return detail ? `${detail.label} · ${formatRejectReturnItemDetail(detail)}` : labels[item];
+      })];
+    return [[page.auditedUrl, page.rejectUrl && `Reject page ${page.rejectUrl}`].filter(Boolean).join(" · "),
+      outcome.join(" · "), items.join(" · ")];
+  });
+  const reviewCookies = crossPage.pages.flatMap(page => (page.returned?.reviewCookies ?? []).map(cookie =>
+    [page.auditedUrl, cookie.name, cookie.entity, label(cookie.purpose)]));
+  return [
+    { ...layout.heading("After rejecting on another page"), keepWithNextHeight: 80 },
+    ...layout.text(`${itemCount} ${crossPage.verifiedClicks} verified clicks. Item counts measured on ${crossPage.measuredPages} pages.`, 9),
+    ...(crossPage.completedWithoutCount || crossPage.incompletePages
+      ? layout.text(`Completed without an item count: ${crossPage.completedWithoutCount}. Incomplete observations: ${crossPage.incompletePages}.`, 9)
+      : []),
+    ...(rows.length ? pdfEvidenceTable("cross-page-reject", ["Audited page and Reject page", "Choice and return", "Items observed"], rows, [220, 157, 135]) : []),
+    ...(reviewCookies.length ? [
+      { ...layout.heading(rejectReturnCookieHeading(report.reviewFocus)), keepWithNextHeight: 80 },
+      ...pdfEvidenceTable("cross-page-review-cookies", ["Audited page", "Cookie", "Provider", "Purpose"], reviewCookies, [220, 82, 130, 80]),
+    ] : []),
+  ];
+}
+
+function pdfIndividualSelection(report: CanonicalReportExport, layout: Layout): PdfLine[] {
+  const selection = report.siteAssessment?.individualSelection;
+  if (!selection) return [];
+  const heading = layout.heading("Individual selection");
+  if (selection.status === "unavailable") return [heading, ...layout.text("Starting page. Individual selection could not be verified.")];
+  const { analyticsRequestCount, unexpectedAdvertisingRequestCount } = selection;
+  return [
+    heading,
+    ...layout.text("Starting page. Verified saved choice. Analytics on, Advertising off."),
+    ...layout.text(`${analyticsRequestCount} successful analytics ${analyticsRequestCount === 1 ? "request" : "requests"} and ${unexpectedAdvertisingRequestCount} unexpected advertising ${unexpectedAdvertisingRequestCount === 1 ? "request" : "requests"} in ${formatReportSeconds(selection.observationMs)}.`),
+    ...pdfEvidenceTable("individual-selection-requests", ["Resource", "Purpose", "HTTP status", "After verification"],
+      selection.requests.map(request => [
+        request.resource, label(request.purpose), String(request.httpStatus), `${request.afterVerificationMs} ms`,
+      ]), [240, 100, 70, 102]),
+  ];
+}
+
+export function pdfLaterReturnEvidence(pages: NonNullable<CanonicalReportExport["siteAssessment"]>["laterRejectReturns"],
+  layout: Layout, afterWithdrawal: boolean): PdfLine[] {
+  if (!pages?.length) return [];
+  const title = afterWithdrawal ? "Later return after withdrawal" : "Later return after Reject";
+  const tablePrefix = afterWithdrawal ? "later-withdrawal-return" : "later-reject-return";
+  const pageName = (url: string) => new URL(url).pathname.split("/").at(-1) || url;
+  const readback = ({ cookie, manager }: { cookie: boolean | null; manager: boolean | null }, provider: string) =>
+    `Cookie ${laterRejectChoiceLabel(cookie)} · ${provider} ${laterRejectChoiceLabel(manager)}`;
+  const rows = pages.map(page => {
+    const name = pageName(page.url);
+    if (page.status === "unavailable") return [name, "Unavailable", laterReturnUnavailableLabel(page.reason, afterWithdrawal), "Unavailable"];
+    const provider = page.version === "local_onetrust_reject_return.v1" ? "OneTrust" : "Klaro";
+    const facts = [
+      page.cookieExpiry
+        ? page.cookieExpiry.onReturn === "expired"
+          ? `Reject was saved in a cookie. The cookie expired before return. Undecided on return. ${page.requestCount === 0
+            ? noOptionalRequestsBeforeNewChoice : "Requests observed before a new choice."}`
+          : "Reject read back from the unexpired cookie on return."
+        : page.localStorageChoice
+        ? page.localStorageChoice.onReturn === "undecided"
+          ? `Reject was saved in local storage. Undecided on return. ${page.requestCount === 0
+            ? noOptionalRequestsBeforeNewChoice : "Requests observed before a new choice."}`
+          : "Reject read back from local storage on return."
+        : `Start: ${readback(page.start, provider)}. End: ${readback(page.end, provider)}.`,
+      ...(page.cookieExpiry ? [`Cookie expiration: ${new Date(page.cookieExpiry.expiresAtMs).toISOString()}.`] : []),
+      ...(page.localStorageChoice?.fixtureTtlMs !== undefined
+        ? [`Fixture expiry ${formatReportSeconds(page.localStorageChoice.fixtureTtlMs)}.`] : []),
+      `Consent prompt ${page.promptObserved ? "appeared" : "stayed hidden"}.`,
+      `Session gap ${formatReportSeconds(page.gapMs)} · Observed for ${formatReportSeconds(page.windowMs)}.`,
+      `Analytics storage before the visit: ${page.analyticsKeyBefore ? "Present" : "Absent"}.`,
+      `Analytics storage on return: ${page.analyticsKeyOnReturn ? "Present" : "Absent"}.`,
+    ];
+    return [name, page.savedChoiceLabel, facts.join(" "), String(page.requestCount)];
+  });
+  const requests = pages.flatMap(page => page.status === "completed" ? page.requests.map(request => [
+    pageName(page.url),
+    `${request.method} ${request.resource}`,
+    request.httpStatus === null ? "Unavailable" : `HTTP ${request.httpStatus}`,
+    formatReportSeconds(request.startedAtMs),
+  ]) : []);
+  return [
+    { ...layout.heading(title), keepWithNextHeight: 100 },
+    ...pdfEvidenceTable(`${tablePrefix}-pages`, ["Page", "Saved choice", "Readback and observation", "Requests on return"], rows, [75, 76, 282, 79]),
+    ...pdfEvidenceTable(`${tablePrefix}-requests`, ["Page", "Request", "HTTP status", "Time from return"], requests, [75, 236, 85, 116]),
+  ];
 }
 
 export function pdfChoicePathEvidence(report: CanonicalReportExport, layout: Layout): PdfLine[] {

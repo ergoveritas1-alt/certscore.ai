@@ -36,7 +36,7 @@ test("historical v8 web and both PDFs select one canonical priority from four na
   const details = pdfOtherReviewGroups(report).flatMap(g => g.observations.map(o => o.id));
   assert.deepEqual(details, ["policy_clarity_risk", "accept_reject_outcomes_indistinguishable", "post_accept_consent_dependent_activity"]);
   const v2 = buildReportPdfV2Model(report);
-  assert.equal(v2.metrics[0]!.label, "Top issues"); assert.equal(v2.metrics[0]!.value, "1");
+  assert.equal(v2.metrics.find(metric => metric.label === "Top issues")?.value, "1");
   assert.equal(v2.issues.length, 1); assert.equal(v2.otherIssues.length, 2); assert.equal(v2.findings.length, 4);
   assert.deepEqual(v2.trace.priorityFindingIds, selected.topIssues.map(f => f.id));
   const lines = pdfFrontmatter(report, "https://certscore.ai", { text: (text, opts) => [{ text, ...opts }], heading: text => ({ text }) });

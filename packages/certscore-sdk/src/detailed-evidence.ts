@@ -12,6 +12,20 @@ export interface ReportEvidenceDocument {
     status: string;
     severity?: string;
     summary: string;
+    cookieRetention?: {
+      cookieName: string;
+      domain: string;
+      path: string | null;
+      pageUrl: string | null;
+      sourceRequestUrl: string | null;
+      sourceRefs?: string[];
+      durationDays: number;
+      durationBasis: "browser_expiry" | "max_age" | "expires" | "retained_duration";
+      thresholdDays: number;
+      thresholdOperator: "greater_than_or_equal";
+      thresholdOwner: "CertScore.ai";
+      summary: string;
+    };
     applicabilityGuidance?: {
       when: string;
       checks: string[];

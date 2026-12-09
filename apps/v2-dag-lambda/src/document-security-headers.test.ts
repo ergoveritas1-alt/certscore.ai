@@ -107,7 +107,7 @@ test("sharded loopback scans publish bound final-document header facts to the ca
       const payload = parseLocalV2DagLambdaDispatchPayload({ artifactOnly: true, awsRegion: "us-west-1", callbackCorrelationId: scanId,
         contractVersion: LOCAL_V2_DAG_LAMBDA_DISPATCH_CONTRACT_VERSION, hostname: "127.0.0.1", processor: LOCAL_V2_DAG_SCAN_PROCESSOR,
         productionFindingIntegration: false, profile: "standard", functionName: "wsec-hdr-fixture", scannerRuntime: "certscore-v2-dag-parallel-path",
-        strongEvidenceMode: "webmd", resourceInventoryCrawl: false, resourceInventoryDiscovery: false, orchestrationMode: "sharded",
+        resourceInventoryCrawl: false, resourceInventoryDiscovery: false, orchestrationMode: "sharded",
         resultHandoff: "sqs", resultPurpose: "synthetic_verification", resultQueueUrl: "local://wsec-hdr",
         scanId, targetEnvironment: "local", targetUrl, vpcMode: "none" });
       const lanes: string[] = [];

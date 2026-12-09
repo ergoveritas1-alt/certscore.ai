@@ -3,6 +3,7 @@ import React, { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import test from "node:test";
 import { CompactRejectPathCard } from "../executive-summary-card";
+import { CompactRejectPathCard as CompactRejectPathCardO2 } from "../../scanso2/executive-summary-card";
 import { ChoicePathResults } from "./shadow-scan-report";
 import { ChoicePathResults as ChoicePathResultsO2 } from "../../scanso2/report-lab/shadow-scan-report";
 import type { ShadowReportData } from "./shadow-report-data";
@@ -12,7 +13,7 @@ import type { ShadowReportData } from "./shadow-report-data";
 
 const path = {
   label: "After-Reject observation recorded", note: "The Reject control was clicked. Two requests were recorded.",
-  state: "incomplete", scoreEffect: "none", evidenceRows: [], timelineEvents: [],
+  state: "incomplete" as const, scoreEffect: "none" as const, evidenceRows: [], timelineEvents: [],
   observationWindowMs: 3000, resolverMethod: null, registrationConfirmed: false,
 };
 function render(rejectPath: unknown) {
@@ -58,7 +59,7 @@ test("path execution success stays independent of the finding and consent decisi
   const execution = { policyVersion: "choice_path_execution.v1", status: "succeeded",
     clickCompleted: true, observationCompleted: true, consentConfirmed: false };
   const html = render({ ...path, afterClickCoverage: "complete", execution });
-  assert.match(html, /Consent unconfirmed/);
+  assert.doesNotMatch(html, /Consent unconfirmed/i);
   assert.match(html, /data-path-execution-status="succeeded"/);
   assert.match(html, /Consent-state confirmation: not recorded/);
   assert.doesNotMatch(html, /Succeeded with confirmation/);
@@ -80,6 +81,18 @@ for (const [surface, component] of [["scans", ChoicePathResults], ["scanso2", Ch
     const html = renderToStaticMarkup(createElement(component, { report }));
     assert.equal((html.match(/data-path-execution-status="succeeded"/g) ?? []).length, 2);
     assert.equal((html.match(/Consent-state confirmation: not recorded/g) ?? []).length, 2);
-    assert.doesNotMatch(html, /Succeeded with confirmation/);
+    assert.doesNotMatch(html, /Consent unconfirmed|Succeeded with confirmation/i);
   });
 }
+
+test("both executive Reject cards omit the unconfirmed badge and show the observation", () => {
+  const projection = { ...path, afterClickCoverage: "complete", execution: {
+    policyVersion: "choice_path_execution.v1", status: "succeeded",
+    clickCompleted: true, observationCompleted: true, consentConfirmed: false,
+  } } as const;
+  for (const component of [CompactRejectPathCard, CompactRejectPathCardO2]) {
+    const html = renderToStaticMarkup(createElement(component, { projection }));
+    assert.match(html, /Two requests were recorded/);
+    assert.doesNotMatch(html, /Consent unconfirmed/i);
+  }
+});

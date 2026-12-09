@@ -656,7 +656,7 @@ test("GdprEprivacyCoverageChecklistCard renders concise session replay evidence 
 
   assert.match(
     html,
-    /Session replay or behavioral analytics signals were observed: Microsoft Clarity, Hotjar, and Contentsquare; first seen 2\.41s after scan start\./
+    /Session replay or behavioral analytics signals were observed: Microsoft Clarity, Hotjar, and Contentsquare; first seen 2\.41 s after scan start\./
   );
   assert.match(html, /Review summary/);
   assert.match(html, /GDPR\/ePrivacy posture summarizes the applicable findings supported by retained evidence/);
@@ -730,7 +730,7 @@ test("GdprEprivacyCoverageChecklistCard uses only request-bound timing in concis
 
   assert.match(
     html,
-    /The first retained qualifying request was Quantcast Measure at 0.521s after scan start/
+    /The first retained qualifying request was Quantcast Measure at 0\.521 s after scan start/
   );
   assert.match(html, /aria-label="Potential gap"/);
   assert.match(html, /border-rose-200 bg-rose-50 text-rose-700/);
@@ -2078,7 +2078,7 @@ test("GdprEprivacyCoverageChecklistCard names social media providers and timing"
 
   assert.match(html, /Meta\/Facebook/);
   assert.match(html, /LinkedIn/);
-  assert.match(html, /first seen 1.39s after scan start/i);
+  assert.match(html, /first seen 1\.39 s after scan start/i);
   assert.doesNotMatch(html, /Potential gap from retained scanner evidence; A social\/media embed, plugin, widget, or pixel provider loaded before any recorded consent choice in retained network\/runtime evidence\\./i);
 });
 

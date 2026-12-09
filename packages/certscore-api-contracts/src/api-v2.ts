@@ -429,7 +429,13 @@ export const apiV2FindingDetailSchema = apiV2FindingSummarySchema.extend({
     .optional()
 });
 
-export const apiV2DomainLatestScanSchema = z
+export const apiV2DomainLatestScanSchema: z.ZodObject<{
+  type: z.ZodLiteral<"certscore_domain_latest_scan">;
+  domain: z.ZodString;
+  scan: z.ZodNullable<typeof apiV2ScanResourceSchema>;
+  links: z.ZodOptional<typeof apiV2LinksSchema>;
+  disclaimer: z.ZodOptional<z.ZodString>;
+}, "passthrough"> = z
   .object({
     type: z.literal("certscore_domain_latest_scan"),
     domain: z.string(),
@@ -439,7 +445,15 @@ export const apiV2DomainLatestScanSchema = z
   })
   .passthrough();
 
-export const apiV2ScanPulseSchema = z
+export const apiV2ScanPulseSchema: z.ZodObject<{
+  type: z.ZodLiteral<"certscore_scan_pulse">;
+  scanId: z.ZodString;
+  resultDisposition: z.ZodOptional<typeof scanResultDispositionSchema>;
+  noGo: z.ZodOptional<typeof scanNoGoResultSchema>;
+  pulse: typeof pulseResponseSchema;
+  links: z.ZodOptional<typeof apiV2LinksSchema>;
+  disclaimer: z.ZodOptional<z.ZodString>;
+}, "passthrough"> = z
   .object({
     type: z.literal("certscore_scan_pulse"),
     scanId: z.string(),

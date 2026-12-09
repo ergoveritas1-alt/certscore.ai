@@ -9,7 +9,6 @@ import {
   dispatchLocalV2DagLambdaScan,
   ingestLocalV2DagLambdaResultMessage,
   parseLocalV2DagLambdaResultMessage,
-  reserveSaleSharingCanaryDispatch,
   summarizeLocalV2DagLambdaDispatchForEvent
 } from "./local-v2-dag-lambda-dispatch";
 import { LOCAL_V2_DAG_SCAN_PROCESSOR } from "./local-v2-dag-scan-config";
@@ -268,28 +267,6 @@ test("drops stale prior policy URLs before Lambda dispatch", () => {
 });
 
 test("adds the default-off reject worker to eligible sharded scans with target-scoped authorization", () => {
-  for (let number = 1; number <= 4; number += 1) {
-    const canaryConfig = buildLambdaScanConfig();
-    canaryConfig.hostname = "ergoveritas.com";
-    canaryConfig.normalizedUrl = `https://ergoveritas.com/test${number}.html`;
-    canaryConfig.execution = {
-      ...canaryConfig.execution,
-      v2DagLambda: {
-        ...(canaryConfig.execution?.v2DagLambda as Record<string, unknown>),
-        orchestrationMode: "sharded",
-        postRefusalRejectWorkerEnabled: true,
-      },
-    };
-    const canaryPayload = buildLocalV2DagLambdaDispatchPayload({
-      scanConfig: canaryConfig,
-      scanId: `scan-canary-reject-${number}`,
-    });
-    assert.equal(canaryPayload.postRefusalObservation?.dispatchDelayMs, 500);
-    assert.equal(canaryPayload.postRefusalObservation?.actionSearchTimeoutMs, 14_000);
-    assert.equal(canaryPayload.postRefusalObservation?.interactionAuthorization.kind, "owned_canary");
-    assert.equal(canaryPayload.postRefusalObservation?.resolver.kind, "canonical_cmp_registry");
-  }
-
   const ordinaryConfig = buildLambdaScanConfig();
   ordinaryConfig.execution = {
     ...ordinaryConfig.execution,
@@ -334,7 +311,7 @@ test("adds the default-off reject worker to eligible sharded scans with target-s
   }).postRefusalObservation, undefined);
 });
 
-test("dispatches both owned canary lanes for exact www ErgoVeritas post-action URLs", () => {
+test("legacy www ErgoVeritas URLs do not activate ordinary public dispatch", () => {
   for (const pathname of ["/testar1.html", "/testar2.html", "/sample_09_03_26_01.html"]) {
     const canaryConfig = buildLambdaScanConfig();
     canaryConfig.hostname = "www.ergoveritas.com";
@@ -355,8 +332,8 @@ test("dispatches both owned canary lanes for exact www ErgoVeritas post-action U
       scanConfig: canaryConfig,
       scanId: `scan-www-${pathname}`,
     });
-    assert.equal(payload.postAcceptObservation?.interactionAuthorization.kind, "owned_canary");
-    assert.equal(payload.postRefusalObservation?.interactionAuthorization.kind, "owned_canary");
+    assert.equal(payload.postAcceptObservation, undefined);
+    assert.equal(payload.postRefusalObservation, undefined);
   }
 });
 
@@ -368,7 +345,7 @@ test("builds local Lambda dispatch payload with bounded debug overrides", () => 
         actionSearchDeadlineMs: 12_000,
         preActionObservationMs: 5_000,
         scenarioResourceMode: "cmp_safe",
-        strongEvidenceMode: "webmd"
+
       }
     }),
     scanId: "scan-local-1"
@@ -379,7 +356,7 @@ test("builds local Lambda dispatch payload with bounded debug overrides", () => 
     preActionObservationMs: 5_000,
     scenarioConcurrency: 1,
     scenarioResourceMode: "cmp_safe",
-    strongEvidenceMode: "webmd"
+
   });
   assert.equal(payload.productionFindingIntegration, false);
 });
@@ -737,30 +714,6 @@ test("presence-only dispatch rejects a trusted canary override and ignores scan-
     assert.equal(buildLocalV2DagLambdaDispatchPayload(input).saleSharingOptOut?.canaryAuthorization,undefined);
     assert.throws(()=>buildLocalV2DagLambdaDispatchPayload({...input,canaryCampaign:campaign}),/excludes sale\/sharing canary/);
     assert.throws(()=>buildLocalV2DagLambdaDispatchPayload({...input,scanId:"unlisted",canaryCampaign:campaign}),/excludes sale\/sharing canary/);
-  }finally{if(previous===undefined)delete process.env.CERTSCORE_SALE_SHARING_OPT_OUT_ENABLED;else process.env.CERTSCORE_SALE_SHARING_OPT_OUT_ENABLED=previous;}
-});
-
-test("web reservation burns one attempt and rechecks expiry before allowing invocation",async()=>{
-  const previous=process.env.CERTSCORE_SALE_SHARING_OPT_OUT_ENABLED;
-  try{
-    process.env.CERTSCORE_SALE_SHARING_OPT_OUT_ENABLED="1";
-    const campaign=saleSharingCanaryFixture(),a=campaign.slots[0],signal=new AbortController().signal;
-    const payload=buildLocalV2DagLambdaDispatchPayload({scanConfig:buildLambdaScanConfig({orchestrationMode:"sharded",saleSharingEnabled:true,scanFrom:"california",targetUrl:a.targetUrl}),scanId:a.scanId});
-    // Historical, unmarked dispatches still retain their independent canary reservation guard.
-    delete payload.privacyCaptureProfile;
-    payload.functionName=a.functionName;
-    payload.saleSharingOptOut={policyVersion:SALE_SHARING_EXACT_ROUTE_POLICY,enabled:true,scanId:a.scanId,exactTargetUrl:a.targetUrl,
-      exactRouteAuthorization:saleSharingExactRouteAuthorization(a.targetUrl)!,canaryAuthorization:a};
-    let writes=0,now=Date.now();const records=new Map<string,unknown>();
-    const ledger={async read(k:string){return records.get(k)??null;},async create(k:string,v:unknown){writes++;if(records.has(k))throw Error("already_claimed");records.set(k,v);}};
-    await assert.rejects(reserveSaleSharingCanaryDispatch(payload,{signal,ledger}));assert.equal(writes,0);
-    await reserveSaleSharingCanaryDispatch(payload,{signal,campaign,ledger});
-    await assert.rejects(reserveSaleSharingCanaryDispatch(payload,{signal,campaign,ledger}),/already_claimed/);
-    assert.equal(records.size,1);
-    const expiredLedger={async read(){return null;},async create(){now=Date.parse(a.expiresAt);}};
-    await assert.rejects(reserveSaleSharingCanaryDispatch(payload,{signal,campaign,ledger:expiredLedger,now:()=>now}),/not_authorized/);
-    const controller=new AbortController();controller.abort();
-    await assert.rejects(reserveSaleSharingCanaryDispatch(payload,{signal:controller.signal,campaign,ledger}));assert.equal(writes,2);
   }finally{if(previous===undefined)delete process.env.CERTSCORE_SALE_SHARING_OPT_OUT_ENABLED;else process.env.CERTSCORE_SALE_SHARING_OPT_OUT_ENABLED=previous;}
 });
 

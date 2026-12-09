@@ -1,4 +1,5 @@
 import React from "react";
+import { summarizeWithdrawalPages } from "../../lib/scans/withdrawal-report";
 import type { ReportReviewFocus } from "@certscore/api-contracts";
 import type { projectCrawlPageView } from "../../server/scans/full-site-page-view";
 import { RegulatoryReviewFocus } from "./report-posture-tabs";
@@ -26,6 +27,9 @@ export function FullSiteSelectedPage({ page, url, focus }: {
     resourceInventory: page.inventory, actionInventories: page.actionInventories,
     adTechDetails: projectAdTechRequestDetails(page.evidenceReport, focus) }) : null;
   const identity = {scanId:page.assessment?.scanId ?? page.timeline.pageId, documentUrl:page.url, sourceHash:page.assessment?.sourceHash};
+  const rejectJourneys = page.fullSiteCrossPageReject ? { results: [page.fullSiteCrossPageReject], missing: 0,
+    servicesByScan: { [page.fullSiteCrossPageReject.scanId]: page.crossPageRejectServices ?? [] },
+    inventory: page.crossPageRejectInventory, reviewCookies: page.crossPageReviewCookies } : undefined;
   return <DiscoveredPageEvidenceScope><ReportInventoryNavigation><main className="mx-auto max-w-[1500px] px-4 py-4 text-zinc-900 sm:px-6">
     <div className="flex flex-wrap items-center gap-2">
       {page.imageHref && <ShareReportActions key={page.imageHref} domainLabel={page.url} scanId={page.timeline.pageId}
@@ -36,11 +40,15 @@ export function FullSiteSelectedPage({ page, url, focus }: {
     <p className="break-all font-mono text-sm text-slate-600">{page.url}</p>
     <FullSiteExecutiveSummary reviewFocus={focus} pending={false} scannedPages={1}
       score={{value:page.score, scoredPages:1, priorityReview:page.findings}} californiaScore={page.california} reportIdentity={identity}
-      inventorySummary={<ConsentTrackingSummary crawl requestDetails={report?.adTechDetails} tiles={page.tiles[focus]} />} />
-    <SitePriorityReview reviewFocus={focus} reportIdentity={identity} californiaAssessment={page.assessment}
+      inventorySummary={<ConsentTrackingSummary crawl requestDetails={report?.adTechDetails} tiles={page.tiles[focus]}
+        rejectJourneys={rejectJourneys} withdrawal={page.withdrawal ? summarizeWithdrawalPages([page.withdrawal]) : undefined}
+        laterWithdrawalReturns={page.laterWithdrawalReturn ? [page.laterWithdrawalReturn] : undefined}
+        laterRejectReturns={page.laterRejectReturn ? [page.laterRejectReturn] : undefined} />} />
+    <SitePriorityReview carousel reviewFocus={focus} reportIdentity={identity} californiaAssessment={page.assessment}
       scannedPages={1} pending={false} sitewideAvailable findings={page.findings} />
-    <ReportPhaseEvidence retainedPage report={{scan:{id:page.timeline.pageId,url:page.url}, timeline:page.timeline.events,
+    <ReportPhaseEvidence retainedPage report={{scan:{id:page.timeline.pageId,url:page.url}, reviewFocus:focus, timeline:page.timeline.events,
       actionTimelines:{accept:page.timeline.accept,reject:page.timeline.reject}, gpcTimeline:focus === "ccpa_cpra" ? page.timeline.gpc : null,
+      rejectJourneys, withdrawal: page.withdrawal, withdrawalInventory: page.withdrawalInventory,
       resourceInventory:page.inventory, gpcResourceInventory:page.gpcResourceInventory ?? page.gpcRequestInventory, actionInventories:page.actionInventories, collectionTableRows:page.formRows, afterAcceptFormsLimited:page.afterAcceptLimited}} />
     <CollectionSurfacesTable rows={page.formRows} limitedPages={Number(page.formsLimited)} afterAcceptLimited={page.afterAcceptLimited} />
     {report && <FormDestinationEvidence projection={report.formDestinations} warning={report.formDestinationWarning} />}

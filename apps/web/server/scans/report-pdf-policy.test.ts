@@ -52,10 +52,19 @@ test("policy appendix keeps every disclosure status, shares provenance and expli
 
 test("policy source references do not attribute a second document's excerpt to the first source", () => {
   const report = fixture();
-  report.appendix.evidenceDossier!.checklistDetails[1]!.facts[0]!.value = "https://example.test/second-policy";
+  const second = report.appendix.evidenceDossier!.checklistDetails.find(detail => detail.id === "check-1");
+  const secondSource = second?.facts.find(fact => fact.label === "selectedPolicySectionUrl");
+  assert.ok(secondSource);
+  secondSource.value = "https://example.test/second-policy";
   const lines = pdfPolicyEvidenceLines(report, { text: text => [{ text: String(text) }], heading: text => ({ text }) });
-  const rows = lines.filter(line => line.kind === "tableRow");
-  assert.match(rows[0]!.cells![2]!.join(" "), /^S1\./);
-  assert.match(rows[1]!.cells![2]!.join(" "), /^S2\./);
-  assert.ok(lines.some(line => line.text === "S2: https://example.test/second-policy"));
+  const sources = ["https://example.test/privacy", secondSource.value];
+  const references = sources.map((source, index) => {
+    const citation = lines.find(line => line.href === source)?.text.match(/^(S\d+): /)?.[1];
+    assert.ok(citation, `Expected a source reference for ${source}`);
+    const disclosure = `Disclosure ${index + 1}`;
+    const row = lines.find(line => line.kind === "tableRow" && line.cells?.some(cell => cell.join(" ") === disclosure));
+    assert.ok(row?.cells?.some(cell => cell.join(" ").startsWith(`${citation}.`)), `${disclosure} cites its source`);
+    return citation;
+  });
+  assert.equal(new Set(references).size, 2);
 });

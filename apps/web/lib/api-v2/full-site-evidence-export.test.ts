@@ -40,22 +40,28 @@ test("full-site export preserves all pages, resources, form fields and coverage 
   assert.deepEqual(reconstructed.fullSiteReport, JSON.parse(JSON.stringify(fullSiteReport)));
   assert.equal(reconstructed.fullSiteReport.pages.rows.length, 75);
   assert.equal(reconstructed.fullSiteReport.resources.rows.length, 120);
-  assert.deepEqual(reconstructed.fullSiteReport.collectionSurfaces.rows[0].form, source.collectionSurfaces.rows[0]!.form);
+  const exportRows = reconstructed.fullSiteReport.collectionSurfaces.rows as FullSiteReportResponse["collectionSurfaces"]["rows"];
+  const exportedForm = exportRows.find(row => row.id === "form");
+  assert.ok(exportedForm);
+  assert.deepEqual(exportedForm.form, source.collectionSurfaces.rows.find(row => row.id === "form")?.form);
   assert.equal(reconstructed.fullSiteReport.collectionSurfaces.pagesWithoutInventory, 2);
 });
 test("available snapshots use scoped downloads; withheld and unavailable states are unchanged", () => {
   const exported = fullSiteEvidenceExport(scanId, fixture());
   const rows = exported.collectionSurfaces.rows;
-  assert.equal(rows[0]!.snapshot.status, "available");
-  if (rows[0]!.snapshot.status === "available") assert.equal(rows[0]!.snapshot.url, `https://certscore.ai/api/v2/scans/${scanId}/report-evidence/form-snapshot?formPage=${pageId}&formRef=collection_form_0`);
-  assert.deepEqual(rows[1]!.snapshot, { status: "withheld" });
-  assert.deepEqual(rows[2]!.snapshot, { status: "unavailable" });
+  const available = rows.find(row => row.id === "form")?.snapshot;
+  assert.ok(available?.status === "available");
+  assert.equal(available.url, `https://certscore.ai/api/v2/scans/${scanId}/report-evidence/form-snapshot?formPage=${pageId}&formRef=collection_form_0`);
+  assert.deepEqual(rows.find(row => row.id === "withheld")?.snapshot, { status: "withheld" });
+  assert.deepEqual(rows.find(row => row.id === "unavailable")?.snapshot, { status: "unavailable" });
 });
 test("accidental table pagination and malformed image references fail closed", () => {
   const report = fixture();
   assert.throws(() => fullSiteEvidenceExport(scanId, { ...report, pages: { ...report.pages, rows: [] } }), /all retained/);
   assert.throws(() => fullSiteEvidenceExport(scanId, { ...report, resources: { ...report.resources, rows: [] } }), /all retained/);
-  report.collectionSurfaces.rows[0]!.snapshot = { status: "available", url: "/bad" };
+  const form = report.collectionSurfaces.rows.find(row => row.id === "form");
+  assert.ok(form);
+  form.snapshot = { status: "available", url: "/bad" };
   assert.throws(() => fullSiteEvidenceExport(scanId, report), /Invalid retained/);
 });
 

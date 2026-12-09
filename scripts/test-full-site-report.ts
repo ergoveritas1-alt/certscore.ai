@@ -27,7 +27,7 @@ async function main() {
   process.env.DATABASE_SSL_MODE = "disable";
   process.env.DB_QUERY_LOG_ENABLED = "false";
   const db = await import("../packages/db/src/index");
-  const { loadFullSiteReport, loadFullSiteExport } = await import(
+  const { loadFullSiteReport, loadFullSiteExport, loadFullSiteReportPreview } = await import(
     "../apps/web/server/scans/full-site-report"
   );
   const scanId = randomUUID(),
@@ -198,7 +198,9 @@ async function main() {
     );
     assert.equal(detail?.selectedResource?.pageIds[0], contactId);
     assert.equal(detail?.evidence?.total, 1);
-    const exported = await loadFullSiteExport(scanId);
+    const { priorityReportFixture, priorityScanRecord } = await import("../apps/web/server/scans/report-priority.fixture");
+    const exportScan = priorityScanRecord(priorityReportFixture()).scan;
+    const exported = await loadFullSiteExport(scanId, { scan: { ...exportScan, id: scanId, completedAt: date } });
     assert.ok(exported);
     assert.deepEqual(exported.summary.totals, report.summary.totals);
     assert.equal(exported.pages.length, 201);
@@ -208,7 +210,7 @@ async function main() {
     );
     const bundle = await build({
       stdin: {
-        contents: `import React from 'react';import{createRoot}from'react-dom/client';import{FullSiteControls}from'./apps/web/components/scans/full-site-controls';import{FullSiteWorkspace}from'./apps/web/components/scans/full-site-workspace';function Fixture(){return <><form onSubmit={e=>{e.preventDefault();window.submitted=Object.fromEntries(new FormData(e.currentTarget))}}><FullSiteControls/><button>Submit fixture</button></form><FullSiteWorkspace scanId="${scanId}" requested={${JSON.stringify(requested)}}><p>Homepage audit fixture score: 87</p></FullSiteWorkspace></>}createRoot(document.getElementById('root')).render(<Fixture/>);`,
+        contents: `import React from 'react';import{createRoot}from'react-dom/client';import{PathnameContext}from'next/dist/shared/lib/hooks-client-context.shared-runtime';import{FullSiteControls}from'./apps/web/components/scans/full-site-controls';import{FullSiteWorkspace}from'./apps/web/components/scans/full-site-workspace';globalThis.React=React;function Fixture(){return <PathnameContext.Provider value="/app/scans/fixture"><form onSubmit={e=>{e.preventDefault();window.submitted=Object.fromEntries(new FormData(e.currentTarget))}}><FullSiteControls/><button>Submit fixture</button></form><FullSiteWorkspace scanId="${scanId}" requested={${JSON.stringify(requested)}}><p>Homepage audit fixture score: 87</p></FullSiteWorkspace></PathnameContext.Provider>}createRoot(document.getElementById('root')).render(<Fixture/>);`,
         resolveDir: process.cwd(),
         loader: "tsx",
       },
@@ -218,6 +220,7 @@ async function main() {
       jsx: "automatic",
       tsconfig: "tsconfig.base.json",
       define: { "process.env.NODE_ENV": "'development'" },
+      banner: { js: "globalThis.process ??= { env: { NODE_ENV: 'development' } };" },
     });
     const css = await postcss([
       tailwindcss({
@@ -239,11 +242,10 @@ async function main() {
         } else if (requestUrl.pathname.startsWith("/api/scans/")) {
           calls++;
           res.setHeader("Content-Type", "application/json");
-          res.end(
-            JSON.stringify(
-              await loadFullSiteReport(scanId, requestUrl.searchParams),
-            ),
-          );
+          const fixtureReport = requestUrl.searchParams.get("view") === "overview"
+            ? await loadFullSiteReportPreview(scanId)
+            : await loadFullSiteReport(scanId, requestUrl.searchParams);
+          res.end(JSON.stringify(fixtureReport));
         } else if (requestUrl.pathname === "/fixture.js") {
           res.setHeader("Content-Type", "text/javascript");
           res.end(bundle.outputFiles[0]!.text);
@@ -269,11 +271,20 @@ async function main() {
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
     const fixtureUrl = `http://127.0.0.1:${address.port}`;
+    await db.query("update full_site_crawls set status='completed', completed_at=now() where scan_id=$1", [scanId]);
     await page.goto(fixtureUrl);
     if (!process.argv.includes("--discovery-only")) {
-    await page
-      .getByRole("switch", { name: "Full site", exact: true })
-      .waitFor();
+    const serviceView = page.getByRole("group", { name: "Inventory view" });
+    await serviceView.getByRole("button", { name: "services", exact: true }).click();
+    const inventory = page.getByRole("region", { name: "Services inventory" });
+    await inventory.getByText(/^Unattributed resources \(\d+\)$/).click();
+    await inventory.getByRole("button", { name: "Expand Unclassified resources", exact: true }).click();
+    assert.equal(await inventory.getByRole("button", { name: "Collapse Unclassified resources", exact: true }).getAttribute("aria-expanded"), "true");
+    console.log("PASS: The unattributed inventory group expands by its accessible name.");
+    await page.getByRole("switch", { name: "Full site", exact: true }).waitFor().catch(error => {
+      if (errors.length) throw new Error(`Report fixture failed to render: ${errors.join("; ")}`, { cause: error });
+      throw error;
+    });
     assert.equal(
       await page.getByLabel("Max pages", { exact: true }).count(),
       0,
@@ -303,10 +314,6 @@ async function main() {
       .getByRole("button", { name: "Submit fixture", exact: true })
       .click();
     assert.deepEqual(await page.evaluate("window.submitted"), {});
-    await page.getByRole("button", { name: "services", exact: true }).click();
-    const expansion = page.getByRole("button", { name: /^Expand / }).first();
-    await expansion.click();
-    assert.equal(await page.getByRole("button", { name: /^Collapse (?!all$)/ }).first().getAttribute("aria-expanded"), "true");
     await page.getByLabel("Relationship scenario").selectOption("post_accept");
     const before = calls;
     await page.waitForFunction(() => document.querySelector('[aria-label="Relationship scenario"]')?.value === "post_accept");

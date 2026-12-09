@@ -2163,7 +2163,7 @@ test("verified row-specific policy absence creates neutral GDPR Transparency no-
     policyDocumentRoles: ["policy_document"],
     policyDocumentSha256: ["a".repeat(64)],
     reasonCodes: ["verified_complete_owned_policy_reviewed", "row_specific_disclosure_not_observed"],
-    sourceUrls: ["https://ergoveritas.com/privacy.html"],
+    sourceUrls: ["https://example.test/privacy.html"],
     status: "not_observed_with_sufficient_coverage",
     topic
   });

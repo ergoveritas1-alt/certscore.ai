@@ -1,4 +1,7 @@
+import { localIndividualSelectionSchema } from "./individual-selection";
 import {localVendorPostSchema} from "./local-vendor-post";
+import { crossPageRejectEvidenceSchema, fullSiteCrossPageRejectSchema } from "./cross-page-reject";
+export * from "./cross-page-reject";
 import { gpcMeasurementInventorySchema, type GpcMeasurementInventory } from "./choice-request-role";
 export * from "./choice-request-role";
 import { gpcCmpPairBlockerSchema } from "./gpc-cmp-pair-coverage";
@@ -1160,6 +1163,7 @@ export const transportSecurityFormObservationSchema = z.object({
 const transportCertificateObservationSchema = z.object({
   inputUrl: transportUrlSchema,
   validCertificate: z.boolean().optional(),
+  negotiatedProtocol: z.enum(["TLSv1", "TLSv1.1", "TLSv1.2", "TLSv1.3"]).optional(),
   validationError: definitiveTransportCertificateErrorSchema.optional(),
   subject: z.string().max(240).optional(),
   issuer: z.string().max(240).optional(),
@@ -1196,6 +1200,7 @@ export const transportSecurityObservationSchema = z.object({
     attempted: z.boolean(),
     inputUrl: transportUrlSchema.optional(),
     validCertificate: z.boolean().optional(),
+    negotiatedProtocol: transportCertificateObservationSchema.shape.negotiatedProtocol,
     finalUrl: transportUrlSchema.optional(),
     certificateSubject: z.string().max(240).optional(),
     certificateIssuer: z.string().max(240).optional(),
@@ -3745,6 +3750,8 @@ const canonicalVisualAccessReviewSchema: z.ZodType<z.output<typeof visualAccessR
 const canonicalCollectionSurfaceInventorySchema: z.ZodType<z.output<typeof collectionSurfaceInventorySchema>, z.ZodTypeDef, z.input<typeof collectionSurfaceInventorySchema>> = collectionSurfaceInventorySchema;
 const canonicalFormDestinationTraceSchema: z.ZodType<z.output<typeof formDestinationTraceSchema>, z.ZodTypeDef, z.input<typeof formDestinationTraceSchema>> = formDestinationTraceSchema;
 const canonicalCollectionSurfaceSnapshotSchema: z.ZodType<z.output<typeof collectionSurfaceSnapshotSchema>, z.ZodTypeDef, z.input<typeof collectionSurfaceSnapshotSchema>> = collectionSurfaceSnapshotSchema;
+const canonicalCrossPageRejectEvidenceSchema: z.ZodType<z.output<typeof crossPageRejectEvidenceSchema>, z.ZodTypeDef, z.input<typeof crossPageRejectEvidenceSchema>> = crossPageRejectEvidenceSchema;
+const canonicalFullSiteCrossPageRejectSchema: z.ZodType<z.output<typeof fullSiteCrossPageRejectSchema>, z.ZodTypeDef, z.input<typeof fullSiteCrossPageRejectSchema>> = fullSiteCrossPageRejectSchema;
 const canonicalScanFields = {
   accessibilityAudit: canonicalAccessibilityAuditSchema.optional(),
   runtimeMetadataSnapshots: z.array(canonicalDomSnapshotSchema).max(1).optional(),
@@ -3752,6 +3759,7 @@ const canonicalScanFields = {
   runtimeEvidenceClock: runtimeEvidenceClockSchema.optional(),
   resourceInventoryContext: z.object({
     finalUrl: z.string().max(2000), links: z.array(z.string().max(2000)).max(5000),
+    consentChoiceLink: z.string().url().max(500).optional(),
     configuration: z.record(z.unknown()), configurationHash: z.string().regex(/^[a-f0-9]{64}$/),
   }).optional(),
   scanId: z.string(),
@@ -3767,6 +3775,9 @@ const canonicalScanFields = {
   postAcceptLaneOutcome: canonicalPostAcceptLaneSchema.optional(),
   postRefusalEvidence: canonicalPostRefusalPacketSchema.optional(),
   postRefusalLaneOutcome: canonicalPostRefusalLaneSchema.optional(),
+  crossPageRejectEvidence: canonicalCrossPageRejectEvidenceSchema.optional(),
+  fullSiteCrossPageReject: canonicalFullSiteCrossPageRejectSchema.optional(),
+  individualSelection: localIndividualSelectionSchema.optional(),
   gpcResponseAssessment: canonicalBundleGpcResponseAssessmentSchema.optional(),
   gpcActivityComparison: canonicalGpcActivityComparisonSchema.optional(),
   gpcCmpStateComparison: canonicalGpcCmpStateComparisonSchema.optional(),
@@ -4145,3 +4156,5 @@ export * from "./gpc-cmp-pair-coverage";
 export * from "./control-accessibility-assessment";
 
 export * from "./osano-consent-receipt";
+
+export * from "./individual-selection.js";

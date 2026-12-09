@@ -1,5 +1,8 @@
+import { projectWithdrawalPage } from "./withdrawal-assessment";
+import { projectCrossPageRejectCaliforniaEvidence } from "./cross-page-reject-california";
 import { createHash } from "node:crypto";
-import { canonicalEvidenceBundleSchema } from "@certscore/contracts";
+import { canonicalEvidenceBundleSchema, localRejectReturnSchema } from "@certscore/contracts";
+import { readChoicePathExecution } from "../../lib/scans/choice-path-execution";
 import type { CrawlObservation } from "@website-signal-risk-scanner/shared";
 import { readFullSiteChoiceEvidence } from "@website-signal-risk-scanner/shared/dist/full-site-privacy-artifact";
 import { deriveCaliforniaRegulatoryScore } from "../../lib/scans/california-regulatory-score";
@@ -16,6 +19,7 @@ export function projectCrawlPageAssessment(input: {
   choice: Record<string, unknown> | null;
   accessibilityAudit: unknown;
   siteIntegrity: unknown;
+  fullSiteCrossPageReject?: unknown;
 }) {
   const { visit, choice, rows } = input;
   const raw = choice ? readFullSiteChoiceEvidence(input.pagePrivacy) as { baseline?: unknown; gpc?: unknown } : null;
@@ -30,7 +34,28 @@ export function projectCrawlPageAssessment(input: {
   }
   const runtimeArtifacts = { ...choice, accessibilityAudit: input.accessibilityAudit, siteIntegrity: input.siteIntegrity };
   const packets = buildUnifiedFindingDisplayPackets({ runtimeArtifacts, reviewFindingCandidates: [], validationFindings: [], validationFindingLookup: new Map() });
-  const california = deriveCaliforniaRegulatoryScore({ assessment, checklistRows: rows, unifiedFindings: packets });
-  const score = deriveCanonicalOverallScoreForReport({ scanRecord: { scan: { status: visit.status }, runtimeArtifacts }, checklistRows: rows, unifiedFindings: packets });
-  return { raw, assessment, packets, california, score };
+  const crossPageReject = { receipt: input.fullSiteCrossPageReject, url: visit.finalUrl ?? visit.requestedUrl };
+  const { findings: crossPageFindings, reviewCookies: crossPageReviewCookies } =
+    projectCrossPageRejectCaliforniaEvidence(crossPageReject.receipt, visit.attemptId, crossPageReject.url, visit.completedAt);
+  const crossPageChoiceVisit = crossPageReject.receipt ? { scanId: visit.attemptId, findings: crossPageFindings, crossPageReject } : undefined;
+  const withdrawal = projectWithdrawalPage(input.pagePrivacy, visit, choice?.postAcceptEvidenceProjection);
+  const withdrawalPages = withdrawal ? [withdrawal] : [];
+  const california = deriveCaliforniaRegulatoryScore({ assessment, checklistRows: rows, unifiedFindings: packets, withdrawalPages },
+    crossPageChoiceVisit ? [crossPageChoiceVisit] : []);
+  const score = deriveCanonicalOverallScoreForReport({ scanRecord: { scan: { status: visit.status }, runtimeArtifacts },
+    checklistRows: rows, unifiedFindings: packets, withdrawalPages });
+  const privacy = (raw ?? readFullSiteChoiceEvidence(input.pagePrivacy)) as Record<string, unknown> | null;
+  const bound = privacy?.parentScanId === visit.parentScanId && privacy?.pageId === visit.pageJobId &&
+    privacy?.attemptId === visit.attemptId && privacy?.configurationHash === visit.configurationHash;
+  const readReturn = (value: unknown, confirmed: boolean | undefined) => {
+    const receipt = localRejectReturnSchema.safeParse(value).data;
+    if (bound && receipt?.url === visit.requestedUrl &&
+        (receipt.status === "unavailable" || confirmed && receipt.url === visit.finalUrl)) return receipt;
+  };
+  const laterRejectReturn = readReturn(privacy?.laterRejectReturn,
+    readChoicePathExecution(choice?.postRefusalEvidenceProjection, "reject")?.consentConfirmed);
+  const withdrawalReturn = readReturn(privacy?.laterWithdrawalReturn, withdrawal?.status === "completed");
+  const laterWithdrawalReturn = withdrawalReturn?.version === "local_klaro_reject_return.v1" ? withdrawalReturn : undefined;
+  return { raw, baseline, assessment, packets, crossPageFindings, crossPageReviewCookies, crossPageChoiceVisit, california,
+    score, withdrawal, laterRejectReturn, laterWithdrawalReturn };
 }

@@ -1,5 +1,6 @@
 import { formatReportSeconds, formatRetainedReportTiming } from "../../lib/scans/report-time";
 import { cmpCorrectionSteps } from "../../lib/scans/cmp-correction-steps";
+import { cmpCookieDeclarationLines, cmpCookieRemainingAfterAccept, cmpDeclarationSourceLabel, cmpServiceSourceLabel, formatCookieRemainingDays } from "../../lib/scans/cmp-cookie-declaration-copy";
 import React, { type ReactNode } from "react";
 import { CMP_AUDIT_CRITERIA, cmpDetailsExperience, cmpDetailsRecap, type CmpAuditProjection, type CmpAuditRow, type CmpAuditStatus } from "../../lib/scans/cmp-audit-projection";
 import { EvidenceStatusBadge, type EvidenceBadgeTone } from "./evidence-status-badge";
@@ -84,7 +85,7 @@ export function CmpDetails({ audit, vendor, compact = false, children, evidenceR
     </DetailedEvidenceFinding>;
   };
   return <details id="cmp-details" className="group/cmp border-b border-r border-zinc-200 p-5">
-    <EvidenceSectionHeader title={experience.title} recap={cmpDetailsRecap(experience, evidenceSectionRecap(rows))}
+    <EvidenceSectionHeader title={experience.title} recap={experience.mode === "capture_limited" ? "Consent checks unavailable" : cmpDetailsRecap(experience, evidenceSectionRecap(rows))}
       badge={experience.mode === "cmp_details" ? <EvidenceHeaderStatus rows={rows} /> : experience.mode === "capture_limited"
         ? <EvidenceStatusBadge label="Limited" tone="limited" /> : <EvidenceHeaderStatus rows={defaultRows.filter(row => row.status === "Review recommended")} />} />
     <div className="mt-3">
@@ -99,11 +100,13 @@ export function CmpDetails({ audit, vendor, compact = false, children, evidenceR
       {experience.availability ? <details className="mt-3 rounded-md border border-zinc-200 text-xs leading-5 text-zinc-600" data-cmp-availability>
         <summary className="cursor-pointer rounded-md px-3 py-2 font-medium text-zinc-800 hover:bg-slate-50">Why detailed CMP checks are unavailable</summary>
         <div className="space-y-2 border-t border-zinc-200 px-3 py-2">
+          <p>{experience.summary}</p>
           {experience.availability.recordedLimitations ? <p>{experience.availability.recordedLimitations}</p> : null}
           <p><strong>What to check:</strong> {experience.availability.whatToCheck}</p>
           <p><strong>Retest:</strong> {experience.availability.retest}</p>
         </div>
       </details> : null}
+      {experience.mode === "capture_limited" && !experience.availability ? <p className="mt-3 text-xs text-zinc-600">{experience.summary}</p> : null}
       {experience.mode !== "cmp_details" && experience.mode !== "consent_signals" ? <div className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-xs">
         {experience.controls ? <EvidenceJumpLink targetId="consent-choice-controls">View consent choices</EvidenceJumpLink> : null}
         {relatedEvidence.map(link => <EvidenceJumpLink key={link.targetId} targetId={link.targetId}>{link.label}</EvidenceJumpLink>)}
@@ -138,6 +141,15 @@ export function CmpDetails({ audit, vendor, compact = false, children, evidenceR
 
 function CmpSupportingEvidence({ evidence }: { evidence: NonNullable<CmpAuditRow["supportingEvidence"]> }) {
   const comparison = evidence.prominence, cookies = evidence.cookieComparison, inventory = evidence.inventory;
+  const declarations = inventory?.declarations ?? [];
+  const hasInferredPurpose = declarations.some(cookie => cookie.inferredPurpose);
+  const hasDeclaredCookieExpiry = declarations.some(cookie => cookie.observedExpiry);
+  const declarationFields = (cookie: typeof declarations[number]) => [
+    cmpDeclarationSourceLabel[cookie.source], cookie.purpose || "Not captured",
+    ...(hasInferredPurpose ? [cookie.inferredPurpose?.category.replaceAll("_", " ") ?? "Unclassified"] : []),
+    formatRetainedReportTiming(disclosureText(cookie.duration)) || "Not captured",
+    ...(hasDeclaredCookieExpiry ? [cookie.observedExpiry ? cmpCookieRemainingAfterAccept(cookie.observedExpiry.remainingSeconds) : "—"] : []),
+  ];
   return <div className="mt-2 space-y-3 rounded-md bg-zinc-50 p-3 text-xs leading-5 text-zinc-700">
     {inventory?.consentStorage?.length ? <CmpInventoryTable label="Browser consent records" columns={["Choice", "Cookie", "Observed"]}
       copyRows={inventory.consentStorage.map(record => [record.visit, record.name, record.change === "updated" ? "Updated after choice" : "Stored after choice"])}
@@ -154,8 +166,8 @@ function CmpSupportingEvidence({ evidence }: { evidence: NonNullable<CmpAuditRow
     {inventory?.expiries?.length ? <>
       <CmpInventoryTable label={`${inventory.expiries.some(item => item.visit === "Before choice") ? "CMP cookie expiry" : "Consent-cookie expiry"} · ${inventory.expiries.length}`} columns={["Capture", "Cookie", "Remaining days"]}
         columnClasses={["w-[20%] sm:w-auto", "w-[45%] sm:w-auto", "w-[35%] sm:w-auto"]}
-        copyRows={inventory.expiries.map(cookie => [cookie.visit, cookie.name, formatRemainingDays(cookie.remainingSeconds)])}
-        rows={inventory.expiries.map(cookie => [cookie.visit, <CmpInventoryIdentity name={cookie.name} kind="cookie" />, formatRemainingDays(cookie.remainingSeconds)])} />
+        copyRows={inventory.expiries.map(cookie => [cookie.visit, cookie.name, formatCookieRemainingDays(cookie.remainingSeconds)])}
+        rows={inventory.expiries.map(cookie => [cookie.visit, <CmpInventoryIdentity name={cookie.name} kind="cookie" />, formatCookieRemainingDays(cookie.remainingSeconds)])} />
       <p>Time remaining when the cookie was captured.</p>
     </> : null}
     {inventory?.privacyChoices?.length ? <CmpInventoryTable label={`Privacy choices · ${inventory.privacyChoices.length}`} columns={["Choice", "Availability", "Captured setting"]}
@@ -166,15 +178,15 @@ function CmpSupportingEvidence({ evidence }: { evidence: NonNullable<CmpAuditRow
       rows={inventory.categories.map(category => [category.name, category.checked === null ? "Not captured" : category.checked ? "On" : "Off"])} /> : null}
     {inventory?.services?.length ? <>
       <CmpInventoryTable label={`CMP services · ${inventory.services.length}`} columns={["Service", "Identified from"]}
-        copyRows={inventory.services.map(service => [service.name, service.source === "cmp_api_inventory" ? "CMP configuration" : service.source === "cmp_named_disclosure" ? "CMP disclosure" : "Labelled control"])}
-        rows={inventory.services.map(service => [<CmpInventoryIdentity name={service.name} kind="service" />, service.source === "cmp_api_inventory" ? "CMP configuration" : service.source === "cmp_named_disclosure" ? "CMP disclosure" : "Labelled control"])} />
+        copyRows={inventory.services.map(service => [service.name, cmpServiceSourceLabel[service.source]])}
+        rows={inventory.services.map(service => [<CmpInventoryIdentity name={service.name} kind="service" />, cmpServiceSourceLabel[service.source]])} />
     </> : null}
-    {inventory?.declarations?.length ? <>
-      <CmpInventoryTable label={`Cookie details · ${inventory.declarations.length}`}
-        columns={["Cookie name / pattern", "CMP-stated purpose", ...(inventory.declarations.some(cookie => cookie.inferredPurpose) ? ["Inferred purpose"] : []), "CMP-stated retention", ...(inventory.declarations.some(cookie => cookie.observedExpiry) ? ["Observed time remaining"] : [])]}
-        copyRows={inventory.declarations.map(cookie => [cookie.name, cookie.purpose || "Not captured", ...(inventory.declarations!.some(item => item.inferredPurpose) ? [cookie.inferredPurpose?.category.replaceAll("_", " ") ?? "Unclassified"] : []), formatRetainedReportTiming(disclosureText(cookie.duration)) || "Not captured", ...(inventory.declarations!.some(item => item.observedExpiry) ? [cookie.observedExpiry ? `${formatRemainingDays(cookie.observedExpiry.remainingSeconds)} days` : "—"] : [])])}
-        rows={inventory.declarations.map(cookie => [<CmpInventoryIdentity name={cookie.name} kind="cookie" />, cookie.purpose || "Not captured", ...(inventory.declarations!.some(item => item.inferredPurpose) ? [cookie.inferredPurpose?.category.replaceAll("_", " ") ?? "Unclassified"] : []), formatRetainedReportTiming(disclosureText(cookie.duration)) || "Not captured", ...(inventory.declarations!.some(item => item.observedExpiry) ? [cookie.observedExpiry ? `${formatRemainingDays(cookie.observedExpiry.remainingSeconds)} days` : "—"] : [])])} />
-      {inventory.declarations.some(cookie => cookie.observedExpiry) ? <p>Time remaining was measured after the Accept click, separately from CMP-stated retention.</p> : null}
+    {declarations.length ? <>
+      <CmpInventoryTable label={`Cookie details · ${declarations.length}`}
+        columns={["Cookie name / pattern", "Source", "CMP-stated purpose", ...(hasInferredPurpose ? ["Inferred purpose"] : []), "CMP-stated retention", ...(hasDeclaredCookieExpiry ? ["Observed time remaining"] : [])]}
+        copyRows={declarations.map(cookie => [cookie.name, ...declarationFields(cookie)])}
+        rows={declarations.map(cookie => [<CmpInventoryIdentity name={cookie.name} kind="cookie" />, ...declarationFields(cookie)])} />
+      {hasDeclaredCookieExpiry ? <p>Time remaining was measured after the Accept click, separately from CMP-stated retention.</p> : null}
     </> : null}
     {inventory?.declarations?.some(cookie => cookie.inferredPurpose) ? <p>Inferred purposes use CertScore.ai’s cookie registry, separately from the CMP’s descriptions.</p> : null}
     {inventory?.cookies?.length && !cookies ? <CookieMatchTable entries={inventory.cookies} /> : null}
@@ -198,7 +210,7 @@ function CmpSupportingEvidence({ evidence }: { evidence: NonNullable<CmpAuditRow
     {cookies ? <>
       {!inventory?.cookies?.length ? <p className="font-semibold text-zinc-900">Unmatched cookie names · {cookies.unmatchedNameCount}</p> : null}
       <p>{cookies.observedCookieNameCount} cookie names checked against {cookies.declarationPatternCount} CMP patterns, including wildcards.</p>
-      {inventory?.cookies?.length ? <CookieMatchTable entries={inventory.cookies} partial={cookies?.declarationInventoryComplete === false} /> :
+      {inventory?.cookies?.length ? <CookieMatchTable entries={inventory.cookies} /> :
         <CmpInventoryTable label="Unmatched cookie names" columns={["Cookie name", "CMP match"]}
           copyRows={cookies.unmatchedNames.map(name => [name, "No match"])}
           rows={cookies.unmatchedNames.map(name => [<CmpInventoryIdentity name={name} kind="cookie" />, <CmpCookieMatch matched={false} />])} />}
@@ -210,26 +222,23 @@ function CmpSupportingEvidence({ evidence }: { evidence: NonNullable<CmpAuditRow
   </div>;
 }
 
-function CookieMatchTable({ entries, partial = false }: { partial?: boolean; entries: NonNullable<NonNullable<NonNullable<CmpAuditRow["supportingEvidence"]>["inventory"]>["cookies"]> }) {
+function CookieMatchTable({ entries }: { entries: NonNullable<NonNullable<NonNullable<CmpAuditRow["supportingEvidence"]>["inventory"]>["cookies"]> }) {
   // Match results come from the canonical assessment; the component never runs
   // a second matcher or infers a purpose from a name.
   const hasExpiry = entries.some(cookie => cookie.observedExpiry);
-  const matchText = (cookie: typeof entries[number]) => cookie.matchedPattern !== null ? "Matched" : cookie.possibleTemplateMatch ? "Possible template match" : partial ? "No match in captured list" : "No match";
+  const comparisons = entries.map(cmpCookieDeclarationLines);
+  const capturedIn = (cookie: typeof entries[number]) => cookie.observedIn.map(phase => phase === "before_choice" ? "Before choice" : "After Accept click").join(" · ");
+  const expiry = (cookie: typeof entries[number]) => cookie.observedExpiry ? cmpCookieRemainingAfterAccept(cookie.observedExpiry.remainingSeconds) : "—";
   return <>
-    <CmpInventoryTable label={`Cookie matches · ${entries.length}`} columns={["Cookie name", "CMP match", "CMP pattern", "Observed", ...(hasExpiry ? ["Observed time remaining"] : [])]}
-      copyRows={entries.map(cookie => [cookie.name, matchText(cookie), cookie.matchedPattern ?? cookie.possibleTemplateMatch?.pattern ?? "—", cookie.observedIn.map(phase => phase === "before_choice" ? "Before choice" : "After Accept click").join(" · "), ...(hasExpiry ? [cookie.observedExpiry ? `${formatRemainingDays(cookie.observedExpiry.remainingSeconds)} days` : "—"] : [])])}
-      rows={entries.map(cookie => [<CmpInventoryIdentity name={cookie.name} kind="cookie" />, cookie.possibleTemplateMatch ? <span className="text-zinc-600">Possible template match</span> : <CmpCookieMatch matched={cookie.matchedPattern !== null} partial={partial} />,
-        <span className="font-mono text-[11px]">{cookie.matchedPattern ?? cookie.possibleTemplateMatch?.pattern ?? "—"}</span>,
-        cookie.observedIn.map(phase => phase === "before_choice" ? "Before choice" : "After Accept click").join(" · "), ...(hasExpiry ? [cookie.observedExpiry ? `${formatRemainingDays(cookie.observedExpiry.remainingSeconds)} days` : "—"] : [])])} />
+    <CmpInventoryTable label={`Cookie matches · ${entries.length}`} columns={["Cookie name", "CMP comparison", "Observed", ...(hasExpiry ? ["Observed time remaining"] : [])]}
+      copyRows={entries.map((cookie, index) => [cookie.name, comparisons[index]!.join("\n"), capturedIn(cookie), ...(hasExpiry ? [expiry(cookie)] : [])])}
+      rows={entries.map((cookie, index) => [<CmpInventoryIdentity name={cookie.name} kind="cookie" />,
+        <div className="space-y-1 py-1">{comparisons[index]!.map((line, position) => <p key={position}>{line}</p>)}</div>,
+        capturedIn(cookie), ...(hasExpiry ? [expiry(cookie)] : [])])} />
     {entries.some(cookie => cookie.possibleTemplateMatch) ? <p>Possible template matches are name similarities, not verified CMP matches.</p> : null}
-    {hasExpiry ? <p>Observed time remaining is measured after the Accept click, not the original cookie lifetime.</p> : null}
   </>;
 }
 
 function disclosureText(value: string) {
   return value.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
-}
-
-function formatRemainingDays(seconds: number) {
-  return Number((seconds / 86400).toFixed(8)).toString();
 }

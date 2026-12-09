@@ -15,7 +15,7 @@ import {
   type ApiV2ScanResource,
   apiV2ScanStatusSchema
 } from "./api-v2.js";
-import { pulseAgentInterpretationSchema, pulseResponseSchema, pulseStatusSchema, pulseTransportSecuritySchema } from "./pulse-v1.js";
+import { pulseAgentInterpretationSchema, pulseResponseSchema, pulseStatusSchema, pulseTransportSecuritySchema, type PulseResponse } from "./pulse-v1.js";
 import { scanNoGoResultSchema, scanResultDispositionSchema } from "./scan-no-go.js";
 
 export const mcpPulseDetailSchema = z.enum(["tiny", "quick", "standard", "full", "summary", "evidence"]);
@@ -220,6 +220,7 @@ export const mcpScanBundleCoreFindingSchema = z.object({
   evidenceUrl: z.string().max(2048).nullable().optional()
 }).strict();
 
+const mcpCreateScanPulseSchema: z.ZodType<PulseResponse | null> = pulseResponseSchema.nullable();
 export const mcpCreateScanOutputSchema = z
   .object({
     type: z.literal("certscore_mcp_scan_created"),
@@ -230,7 +231,7 @@ export const mcpCreateScanOutputSchema = z
     statusUrl: z.string().nullable(),
     resultUrl: z.string().nullable(),
     reportUrl: z.string().nullable(),
-    pulse: pulseResponseSchema.nullable(),
+    pulse: mcpCreateScanPulseSchema,
     resultDisposition: scanResultDispositionSchema.nullable().optional(),
     noGo: scanNoGoResultSchema.nullable().optional()
   })

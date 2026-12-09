@@ -15,7 +15,6 @@ import {buildAssessmentHighlightsPresentation} from "./assessment-highlights";
 import {selectRegulatoryReview} from "./regulatory-review-catalog";
 import {californiaPriorityGpcFixture, ANALYTICS_URL, QUALIFIED_URL, UNRESOLVED_AD_URL, californiaPriorityRejectFixture} from "./test-fixtures/california-priority-gpc";
 import {FindingRow} from "../../components/scans/report-finding-row";
-import {findingEvidenceAnchor} from "./report-evidence-navigation";
 import {buildRegulatoryAssessmentHighlights} from "./regulatory-assessment-highlights";
 import {buildAssessmentBrief} from "./assessment-brief";
 import {type CaliforniaPotentialRiskAssessment} from "./california-potential-risk-contract";
@@ -81,7 +80,7 @@ test("analytics-only collection is a qualified California top issue with intact 
   assert.notEqual(row.priority,"high");
   for(const scope of [{kind:"page"},{kind:"site",scannedPages:3}] as const){
     const copy=buildAssessmentHighlightsPresentation(r.rows,scope);
-    assert.ok([...copy.links,...(copy.expanded?.links??[])].some(link=>link.targetId===findingEvidenceAnchor(row.id)));
+    assert.ok([...copy.links,...(copy.expanded?.links??[])].some(link=>link.targetId==="gpc-evidence"));
     assert.match(`${copy.text} ${copy.expanded?.text??""}`,/sale\/sharing purpose.*unresolved/i);
     assert.match(`${copy.text} ${copy.expanded?.text??""}`,/non-personalized ads declared/);
   }

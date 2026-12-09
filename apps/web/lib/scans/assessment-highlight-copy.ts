@@ -25,6 +25,14 @@ export function assessmentHighlightFacts(summary: string, id: string | null, sup
   if (supporting && id === "california_collection_review") {
     const known = copy.match(/^(.+) Collection was observed; the sale\/sharing purpose of these specific requests remains unresolved\. Review recipient purposes, effective settings, processing arrangements and privacy-choice enforcement\. A cookie Reject click does not establish a California sale\/sharing opt-out\. These observations do not establish a legal violation\.$/);
     if (known) return [copy, `${known[1]} Sale/sharing purpose is unresolved; this does not establish an opt-out failure or legal violation.`];
+    const presence = copy.match(/^(.+)\. The sale\/sharing purpose of this activity remains unresolved\. Review recipient purposes, effective settings, processing arrangements and privacy-choice enforcement\. A cookie Reject click does not establish a California sale\/sharing opt-out\. These observations do not establish a legal violation\.$/);
+    if (presence && /\bGPC\b/.test(presence[1]!) && !/\bReject\b/i.test(presence[1]!)) {
+      // Keep each recipient's purpose, observation type, visit and processing qualifiers.
+      const observations = presence[1]!
+        .replace(/(\d+) retained (cookie snapshot observations?|requests?)\b/g, "$1 $2")
+        .replace(/, first at \+\d+(?:\.\d+)? ms from GPC visit start\b/g, " under GPC");
+      return [copy, `${observations}. Sale/sharing purpose remains unresolved.`];
+    }
   }
   if (id === "regulatory_gap__gdpr_eprivacy__post_reject_tracking_reduction") {
     copy = copy.replace(/^Partial support from scan evidence; /, "Partial evidence: ")

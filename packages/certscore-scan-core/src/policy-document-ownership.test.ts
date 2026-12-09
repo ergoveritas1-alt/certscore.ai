@@ -17,14 +17,6 @@ test("attributes same-site policies to the scanned target", () => {
   assert.equal(result.ownershipConfidence, 0.98);
 });
 
-test("NBC's reviewed affiliation is limited to the cookie notice route", () => {
-  const targetUrl = "https://www.nbc.com/";
-  const text = "NBCUniversal Cookie Notice. First-party cookies are placed by us on the Services.";
-  const verify = (documentUrl: string) => classifyPolicyDocumentOwnership({ documentUrl, targetUrl, text });
-  assert.equal(verify("https://www.nbcuniversalprivacy.com/privacy/cookies").targetRelationship, "first_party_brand");
-  assert.notEqual(verify("https://www.nbcuniversalprivacy.com/privacy/other").targetRelationship, "first_party_brand");
-});
-
 test("does not treat a cross-site provider policy as the target policy", () => {
   const result = classifyPolicyDocumentOwnership({
     documentTitle: "Cloudflare Privacy Policy",
@@ -35,28 +27,6 @@ test("does not treat a cross-site provider policy as the target policy", () => {
   assert.equal(result.targetRelationship, "service_provider");
   assert.ok((result.ownershipConfidence ?? 0) >= 0.9);
   assert.equal(result.documentOwnerEntity, "Cloudflare");
-});
-
-test("attributes only the reviewed Zillow Group notice to Trulia", () => {
-  const documentUrl = "https://www.zillow.com/corporate/zg-privacy-notice/";
-  const input = {
-    documentUrl,
-    targetUrl: "https://www.trulia.com/",
-    observedAt: "2026-11-30T12:00:00Z",
-    text: "Zillow Group Privacy Notice",
-  };
-  const ownership = classifyPolicyDocumentOwnership(input);
-  assert.equal(ownership.targetRelationship, "first_party_brand");
-  assert.equal(ownership.documentOwnerEntity, "Zillow Group, Inc.");
-  assert.ok(ownership.ownershipReasonCodes?.includes("canonical_relationship_trulia_zillow_privacy_notice"));
-  for (const override of [
-    { documentUrl: "https://privacy.zillowgroup.com/cookie" },
-    { documentUrl: "https://www.zillow.com/z/corp/privacy-policy/" },
-    { targetUrl: "https://example.org/" },
-    { observedAt: "2025-11-14T12:00:00Z" },
-  ]) {
-    assert.notEqual(classifyPolicyDocumentOwnership({ ...input, ...override }).targetRelationship, "first_party_brand");
-  }
 });
 
 test("retains a cross-site first-party notice only when the target brand is named in controller context", () => {
@@ -70,23 +40,6 @@ test("retains a cross-site first-party notice only when the target brand is name
   assert.ok((result.ownershipConfidence ?? 0) >= 0.75);
 });
 
-test("attributes TensorFlow's canonical Google-hosted privacy policy as a first-party brand document", () => {
-  const result = classifyPolicyDocumentOwnership({
-    documentTitle: "Privacy Policy – Privacy & Terms – Google",
-    documentUrl: "https://policies.google.com/privacy",
-    targetUrl: "https://www.tensorflow.org/",
-    text: "Google explains the information it collects and why it collects it.",
-  });
-
-  assert.equal(result.targetRelationship, "first_party_brand");
-  assert.equal(result.documentOwnerEntity, "Google");
-  assert.equal(result.ownershipConfidence, 0.98);
-  assert.deepEqual(result.ownershipReasonCodes, [
-    "canonical_first_party_brand_relationship",
-    "canonical_relationship_tensorflow_google",
-  ]);
-});
-
 test("does not generalize the TensorFlow relationship to unrelated Google policy links", () => {
   const result = classifyPolicyDocumentOwnership({
     documentTitle: "Privacy Policy – Privacy & Terms – Google",
@@ -96,23 +49,6 @@ test("does not generalize the TensorFlow relationship to unrelated Google policy
   });
 
   assert.equal(result.targetRelationship, "service_provider");
-});
-
-test("attributes FortiGuard's canonical Fortinet-hosted notice as a first-party brand document", () => {
-  const result = classifyPolicyDocumentOwnership({
-    documentTitle: "Fortinet Privacy Policy",
-    documentUrl: "https://www.fortinet.com/corporate/about-us/privacy",
-    targetUrl: "https://www.fortiguard.com/",
-    text: "Fortinet explains how it processes personal data and protects privacy.",
-  });
-
-  assert.equal(result.targetRelationship, "first_party_brand");
-  assert.equal(result.documentOwnerEntity, "Fortinet");
-  assert.equal(result.ownershipConfidence, 0.98);
-  assert.deepEqual(result.ownershipReasonCodes, [
-    "canonical_first_party_brand_relationship",
-    "canonical_relationship_fortiguard_fortinet",
-  ]);
 });
 
 test("does not generalize the FortiGuard relationship to unrelated Fortinet policy links", () => {
@@ -250,60 +186,6 @@ test("attributes directly linked cross-domain policies when the target brand is 
   ]);
 });
 
-test("applies time-bound canonical ownership for the MSNBC to MS NOW transition", () => {
-  const afterTransition = classifyPolicyDocumentOwnership({
-    documentTitle: "Privacy Policy | VERSANT MEDIA",
-    documentUrl: "https://www.versantprivacy.com/privacy?intake=MSNOW",
-    observedAt: "2026-08-31T00:00:00.000Z",
-    targetUrl: "https://www.msnbc.com/",
-    text: "This privacy policy explains how Versant Media processes personal information.",
-  });
-  assert.equal(afterTransition.targetRelationship, "first_party_brand");
-  assert.equal(afterTransition.ownershipReasonCodes?.includes(
-    "canonical_relationship_msnbc_ms_now_versant",
-  ), true);
-
-  const beforeTransition = classifyPolicyDocumentOwnership({
-    documentTitle: "Privacy Policy | VERSANT MEDIA",
-    documentUrl: "https://www.versantprivacy.com/privacy?intake=MSNOW",
-    observedAt: "2025-11-14T23:59:59.999Z",
-    targetUrl: "https://www.msnbc.com/",
-    text: "This privacy policy explains how Versant Media processes personal information.",
-  });
-  assert.notEqual(beforeTransition.targetRelationship, "first_party_brand");
-});
-
-test("attributes retained India Today Group and WP Guardian cross-domain policies", () => {
-  const cases = [
-    {
-      targetUrl: "https://aajtak.in/",
-      documentUrl: "https://www.indiatodaygroup.com/privacy-policy.html",
-      reasonCode: "canonical_relationship_aajtak_india_today_group",
-    },
-    {
-      targetUrl: "https://indiatoday.in/",
-      documentUrl: "https://www.indiatodaygroup.com/privacy-policy.html",
-      reasonCode: "canonical_relationship_india_today_group",
-    },
-    {
-      targetUrl: "https://wpguardian.com/",
-      documentUrl: "https://app.wpguardian.io/legal/privacy-policy",
-      reasonCode: "canonical_relationship_wpguardian_cross_tld",
-    },
-  ];
-  for (const entry of cases) {
-    const result = classifyPolicyDocumentOwnership({
-      documentTitle: "Privacy Policy",
-      documentUrl: entry.documentUrl,
-      observedAt: "2026-08-31T00:00:00.000Z",
-      targetUrl: entry.targetUrl,
-      text: "This privacy policy describes how the controller processes personal data.",
-    });
-    assert.equal(result.targetRelationship, "first_party_brand", entry.targetUrl);
-    assert.equal(result.ownershipReasonCodes?.includes(entry.reasonCode), true, entry.targetUrl);
-  }
-});
-
 test("rejects marketing/navigation copy misrouted as a privacy policy", () => {
   assert.equal(policyDocumentMatchesExpectedSurface({
     surfaceType: "privacy_policy",
@@ -363,9 +245,20 @@ test("localized policy headings are not owner entities", () => {
   assert.equal(classifyPolicyDocumentOwnership({documentTitle: "Datenschutz – Pferdeklinik-Roentorf.de", documentUrl: "https://clinic.example/privacy", targetUrl: "https://clinic.example", text: "Privacy policy"}).documentOwnerEntity, "Pferdeklinik Roentorf de");
 });
 
-test('the final MS NOW domain retains its verified Versant policy affiliation with scan-date bounds',()=>{
- const input={targetUrl:'https://www.ms.now/',documentUrl:'https://www.versantprivacy.com/privacy',documentTitle:'Privacy Policy | VERSANT MEDIA',text:'Versant Media, LLC and its affiliates collect personal data when you use our services.',observedAt:'2026-10-17T12:00:00Z'};
- assert.equal(classifyPolicyDocumentOwnership(input).targetRelationship,'first_party_brand');
- assert.notEqual(classifyPolicyDocumentOwnership({...input,observedAt:'2025-01-01T00:00:00Z'}).targetRelationship,'first_party_brand');
- assert.notEqual(classifyPolicyDocumentOwnership({...input,targetUrl:'https://unrelated.test/'}).targetRelationship,'first_party_brand');
+test("former publisher mappings alone do not establish ownership on new scans", () => {
+  for (const [targetUrl, documentUrl] of [
+    ["https://www.nbc.com/", "https://www.nbcuniversalprivacy.com/privacy/cookies"],
+    ["https://www.trulia.com/", "https://www.zillow.com/corporate/zg-privacy-notice/"],
+    ["https://www.tensorflow.org/", "https://policies.google.com/privacy"],
+    ["https://www.fortiguard.com/", "https://www.fortinet.com/corporate/about-us/privacy"],
+    ["https://aajtak.in/", "https://www.indiatodaygroup.com/privacy-policy/"],
+  ]) {
+    const result = classifyPolicyDocumentOwnership({
+      targetUrl, documentUrl,
+      observedAt: "2026-12-01T12:00:00Z",
+      text: "This privacy notice describes how we process personal information.",
+    });
+    assert.notEqual(result.targetRelationship, "first_party_brand");
+    assert.ok(!result.ownershipReasonCodes?.includes("canonical_first_party_brand_relationship"));
+  }
 });

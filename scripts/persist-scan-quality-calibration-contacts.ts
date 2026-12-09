@@ -47,7 +47,7 @@ async function main() {
   }));
   const persistSql = `with input as (
        select *
-       from jsonb_to_recordset(${args.ecsOneoff ? `${sqlLiteral(contactJson)}::jsonb` : "$2::jsonb"}) as row(
+       from jsonb_to_recordset(${args.ecsOneoff ? `${sqlLiteral(contactJson)}::jsonb` : "$1::jsonb"}) as row(
          normalized_domain text,
          calibration_run_key text,
          contact_at timestamptz,
@@ -81,7 +81,7 @@ async function main() {
   if (args.ecsOneoff) {
     await runProdDbSqlOneoff({ marker: "CALIBRATION_CONTACT_PERSIST", sql: persistSql });
   } else {
-    await query(persistSql, [args.runKey, contactJson]);
+    await query(persistSql, [contactJson]);
   }
   console.log(`Persisted ${contacts.length} calibration contacts for run ${args.runKey}`);
 }

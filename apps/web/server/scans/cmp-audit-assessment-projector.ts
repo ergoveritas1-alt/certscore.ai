@@ -2,10 +2,10 @@ import { projectScoredPostRefusalEvidence } from "./reject-identifier-projection
 import { resolveRuntimeEvidenceClock } from "@certscore/contracts";
 import { hasBoundCmpPreferenceDocument } from "@certscore/contracts";
 import { ZodError } from "zod";
-import { projectVisibleCmpInventory, projectLoadedCmpInventory, completeConfiguredCmpNames, verifiedMainFrameVisualCapture } from "@certscore/contracts";
+import { projectVisibleCmpInventory, projectLoadedCmpInventory, completeConfiguredCmpNames, sanitizeEvidenceRequestUrl, verifiedMainFrameVisualCapture } from "@certscore/contracts";
 import { createHash } from "node:crypto";
 import { possibleCmpCookieTemplate, cmpBasicEvidenceSchema, type CmpPreferencesEvidence, verifyConsentControlInspection, projectPostAcceptEvidenceForReport, postAcceptEvidencePacketSchema, postRefusalEvidencePacketSchema, cmpAuditAssessmentSchema, cmpCookieExpiryEvidenceSchema, cmpAuditCriterionSchema, cmpPreferencesEvidenceSchema, type CanonicalEvidenceBundle, type CmpAuditAssessment, type ExtendedCmpCriterion } from "@certscore/contracts";
-import { resolveCanonicalCookieKnowledge } from "@certscore/vendor-resolver";
+import { resolveCanonicalCookieKnowledge, resolveCanonicalVendorLabel } from "@certscore/vendor-resolver";
 import { KNOWN_CMP_REGISTRY, isKnownCmpCookieName } from "@website-signal-risk-scanner/shared";
 
 /** Materialize only from the coordinator's verified canonical bundle. Browser
@@ -60,9 +60,11 @@ function derivePreferenceAuditAssessment(bundle: CanonicalEvidenceBundle, geomet
   const expiries = applyClientFacts(bundle, set, rows, observations, bound ? configuredCookieNames(evidence.support.provider, evidence.configuredConsentCookies) : []);
   if (expiries.length) rows.find(row => row.id === "duration")!.inventory = { expiries };
   applyChoiceActivity(bundle, set, rows, observations.filter(capture => capture.networkCompleted));
-  applyInventoryFacts(bundle, evidence, { controlsUsable, declarationsUsable, privacyUsable, usable }, rows, set, observations);
+  applyInventoryFacts(bundle, evidence, { controlsUsable, declarationsUsable, privacyUsable, usable }, rows, set, observations,
+    { url: evidence.finalUrl, token: evidence.documentToken, ref: "CanonicalEvidenceBundle.json#cmpPreferencesEvidence" });
   if (declarationsUsable && evidence.configuredCategories?.length && rows.find(row=>row.id==="categories")!.status!=="observed") {
-    set("categories","partially_assessed",`${evidence.configuredCategories.length} categories named in the CMP configuration. Selectable category controls were not verified.`);
+    const count = evidence.configuredCategories.length;
+    set("categories", "partially_assessed", `${count} ${count === 1 ? "category" : "categories"} named in the CMP configuration. Selectable category controls were not verified.`);
     rows.find(row=>row.id==="categories")!.inventory={categories:evidence.configuredCategories.map(name=>({name,checked:null}))};
   }
   applyActionLimitations(bundle, rows);
@@ -352,6 +354,75 @@ function applyVisualLimitations(bundle: CanonicalEvidenceBundle, rows: CmpAuditA
 
 type AuditSet = (id: ExtendedCmpCriterion, status: CmpAuditAssessment["rows"][number]["status"], detail: string, refs?: string[]) => void;
 type InventoryFacts = Pick<CmpPreferencesEvidence, "controls" | "controlInventoryComplete" | "privacyLinks" | "declarations" | "declarationInventoryComplete" | "serviceNames" | "serviceDisclosures" | "declarationCoverage" | "checkpoints" | "visibleInventory" | "loadedInventory" | "inventoryManifest" | "linkedPreferenceNavigation">;
+type DeclarationDocument = { url: string | null; token?: string | null; ref: string };
+type CookieComparisonItem = NonNullable<NonNullable<CmpAuditAssessment["rows"][number]["inventory"]>["cookies"]>[number];
+
+function retainedDeclarationItems(evidence: InventoryFacts, ref: string) {
+  // Use the source records here. The inventory table intentionally collapses
+  // identical name/purpose/duration text, which can hide distinct providers.
+  const loaded = evidence.loadedInventory?.records.flatMap((row, index) => row.storageType === "cookie"
+    ? [{ name: row.name, purpose: row.purpose, duration: row.duration, provider: row.provider,
+      source: "cmp_loaded_inventory" as const, ref: `${ref}.loadedInventory.records.${index}` }] : []) ?? [];
+  const visible = evidence.visibleInventory?.records.flatMap((row, index) => {
+    const value = (column: typeof row.fields[number]["column"]) => row.fields.find(field => field.column === column)?.value.trim() ?? "";
+    const name = value("cookieName");
+    if (!evidence.declarations.some(item => item.name === name && item.source === "cmp_visible_inventory")) return [];
+    return [{ name, purpose: value("purpose"), duration: value("duration"), provider: value("provider") || null,
+      source: "cmp_visible_inventory" as const, ref: `${ref}.visibleInventory.records.${index}` }];
+  }) ?? [];
+  const plain = evidence.declarations.flatMap((row, index) =>
+    row.source === "cmp_loaded_inventory" && evidence.loadedInventory || row.source === "cmp_visible_inventory" && evidence.visibleInventory
+      ? [] : [{ ...row, provider: null, ref: `${ref}.declarations.${index}` }]);
+  return [...loaded, ...visible, ...plain];
+}
+
+function itemDeclarationMatch(
+  bundle: CanonicalEvidenceBundle,
+  name: string,
+  patterns: string[],
+  declarations: ReturnType<typeof retainedDeclarationItems>,
+  document: DeclarationDocument,
+  snapshots: ReturnType<typeof boundCookieSnapshot>,
+): CookieComparisonItem["declarationMatch"] {
+  if (!patterns.length || !snapshots?.length) return undefined;
+  const matchingSnapshots = snapshots.filter(snapshot => snapshot.captureCoverage?.documentUrl === document.url);
+  const observed = matchingSnapshots.flatMap(snapshot => snapshot.cookies.flatMap((cookie, index) =>
+    cookie.name === name ? [{ cookie, snapshot, index }] : []));
+  const pageUrl = sanitizeEvidenceRequestUrl(document.url, { query: "omit" });
+  if (!observed.length || !pageUrl) return { status: "scope_unverified" };
+  const normalizeDomain = (domain: string | undefined) => domain?.replace(/^\./, "").toLowerCase() ?? "";
+  const events = (bundle.cookieEvents ?? []).filter(cookie => cookie.cookieName === name &&
+    cookie.consentStateAtTime === "pre_consent" && cookie.url === document.url);
+  const identities = new Set([
+    ...observed.map(({ cookie }) => JSON.stringify([normalizeDomain(cookie.domain), cookie.path ?? "/", cookie.partitionKey ?? ""])),
+    ...events.filter(cookie => cookie.cookieDomain).map(cookie => JSON.stringify([normalizeDomain(cookie.cookieDomain!), cookie.cookiePath ?? "/", cookie.partitionKey ?? ""])),
+  ]);
+  if (identities.size > 1) return { status: "ambiguous_cookie" };
+  const candidates = declarations.filter(row => patterns.includes(row.name));
+  if (patterns.length > 1 || candidates.length > 1) return { status: "ambiguous_declaration" };
+  const declaration = candidates[0];
+  if (!declaration) return { status: "declaration_details_unavailable" };
+
+  const { cookie, snapshot, index } = observed[0]!;
+  const observedDomain = normalizeDomain(cookie.domain);
+  if (!/^[a-z0-9.-]{1,255}$/.test(observedDomain)) return { status: "scope_unverified" };
+  const owners = events.flatMap(event => event.cookieClassification?.provider ? [event.cookieClassification.provider] : []);
+  if (new Set(owners.map(owner => owner.entity)).size > 1) return { status: "ambiguous_cookie" };
+  let providerBasis: "exact_domain" | "retained_vendor" | "canonical_vendor" | undefined;
+  if (declaration.provider) {
+    const provider = declaration.provider.trim();
+    const owner = owners[0];
+    if (provider.toLowerCase() === observedDomain) providerBasis = "exact_domain";
+    else if (owner?.vendor.toLowerCase() === provider.toLowerCase()) providerBasis = "retained_vendor";
+    else if (owner && resolveCanonicalVendorLabel(provider)?.entity === owner.entity) providerBasis = "canonical_vendor";
+    else return { status: "provider_unresolved" };
+  }
+  return { status: "matched", basis: declaration.name === name ? "exact_name" : "wildcard_pattern",
+    ...(providerBasis ? { providerBasis } : {}), observedDomain, pageUrl,
+    observationRef: `CanonicalEvidenceBundle.json#cookieSnapshots.${bundle.cookieSnapshots.indexOf(snapshot)}.cookies.${index}`,
+    visitRelation: snapshot.captureCoverage?.documentToken === document.token ? "same_document" : "separate_visits",
+    declaration };
+}
 
 /** A document-settling limitation does not erase an already retained cookie
  * snapshot. It permits a partial name comparison only, never complete coverage,
@@ -421,7 +492,7 @@ function privacyLinkAccessDetail(links: NonNullable<CanonicalEvidenceBundle["cmp
 
 function applyInventoryFacts(bundle: CanonicalEvidenceBundle, evidence: InventoryFacts,
   { controlsUsable, declarationsUsable, privacyUsable, usable }: { controlsUsable: boolean; declarationsUsable: boolean; privacyUsable: boolean; usable: boolean },
-  rows: CmpAuditAssessment["rows"], set: AuditSet, observations: ReturnType<typeof retainedChoiceCaptures>) {
+  rows: CmpAuditAssessment["rows"], set: AuditSet, observations: ReturnType<typeof retainedChoiceCaptures>, document: DeclarationDocument) {
   const accept = bundle.postAcceptEvidence;
   const accepted = accept?.parentScanId === bundle.scanId && accept.normalizedUrl === bundle.url && accept.productionProjectable && accept.acceptanceRegistration.status === "confirmed";
   const acceptCapture = observations.find(observation => observation.action === "accept");
@@ -469,7 +540,10 @@ function applyInventoryFacts(bundle: CanonicalEvidenceBundle, evidence: Inventor
       : labelled.map(name => ({ name, source: "labelled_control" as const }));
     if (services.length) rows.find(row => row.id === "services")!.inventory = { services };
   }
-  const visibleServices = declarationsUsable && evidence.visibleInventory ? projectVisibleCmpInventory(evidence.visibleInventory).services : [];
+  const visibleInventory = declarationsUsable && evidence.visibleInventory ? projectVisibleCmpInventory(evidence.visibleInventory) : undefined;
+  const visibleServices = visibleInventory?.serviceDisclosures.length
+    ? visibleInventory.serviceDisclosures.map(({ name, sourceRef }) => ({ name, sourceRef, source: "cmp_visible_inventory" as const }))
+    : visibleInventory?.services ?? [];
   if (visibleServices.length) {
     const row = rows.find(row => row.id === "services")!;
     const services = [...(row.inventory?.services ?? [])];
@@ -541,6 +615,15 @@ function applyInventoryFacts(bundle: CanonicalEvidenceBundle, evidence: Inventor
     const comparable = comparablePatterns.length > 0;
     const snapshots = bundle.cookieSnapshots?.filter(snapshot => snapshot.consentStateAtTime === "pre_consent");
     const independentlyBoundSnapshots=boundCookieSnapshot(bundle);
+    const declarationItems = retainedDeclarationItems(evidence, document.ref);
+    const compareName = (name: string) => {
+      const patterns = comparablePatterns.filter(row => matchesCookieDeclaration(row.name, name)).map(row => row.name);
+      return { name, patterns, matchedPattern: patterns[0] ?? null };
+    };
+    const beforeChoiceDetail = (name: string, patterns: string[]) => {
+      const declarationMatch = itemDeclarationMatch(bundle, name, patterns, declarationItems, document, independentlyBoundSnapshots);
+      return declarationMatch ? { declarationMatch } : {};
+    };
     const annotatedSnapshot=snapshots?.some(snapshot=>snapshot.captureCoverage!==undefined)??false;
     const cookieCaptureUsable=bundle.runtimeCoverage?.coverageStatus==="usable" && (!annotatedSnapshot ||
       Boolean(independentlyBoundSnapshots?.length) && bundle.scanLaneRuns?.some(lane=>lane.laneId==="runtime_evidence" && lane.accessOutcome==="representative_page" && !lane.challengeDetected));
@@ -552,7 +635,10 @@ function applyInventoryFacts(bundle: CanonicalEvidenceBundle, evidence: Inventor
       set("declared_not_found","partially_assessed",`${matched.length} of ${patterns.length} retained declaration patterns matched the saved pre-consent cookie snapshot. Page loading did not settle; a complete comparison was not assessed.`,["CmpPreferencesEvidencePacket.json","CanonicalEvidenceBundle.json"]);
       if (names.length) {
         set("found_not_declared","partially_assessed",independentlyBoundSnapshots?.length ? "Captured cookie names were compared with retained CMP name patterns. A complete missing-declaration assessment was not established by this bounded snapshot comparison." : "Captured cookie names were compared with the retained declaration sample. Page loading did not settle; this does not establish missing declarations.",["CmpPreferencesEvidencePacket.json","CanonicalEvidenceBundle.json"]);
-        rows.find(row=>row.id==="found_not_declared")!.inventory={cookies:names.slice(0,100).map(name=>({name,matchedPattern:comparablePatterns.find(row=>matchesCookieDeclaration(row.name,name))?.name??null,observedIn:["before_choice" as const]}))};
+        rows.find(row=>row.id==="found_not_declared")!.inventory={cookies:names.slice(0,100).map(name => {
+          const { matchedPattern, patterns } = compareName(name);
+          return { name, matchedPattern, ...beforeChoiceDetail(name, patterns), observedIn: ["before_choice"] };
+        })};
       }
     }
     if (comparable && ((independentlyBoundSnapshots?.length ?? 0)>0 || snapshots?.length && cookieCaptureUsable)) {
@@ -566,10 +652,10 @@ function applyInventoryFacts(bundle: CanonicalEvidenceBundle, evidence: Inventor
     // Reuse the existing comparison work for table evidence; do not run a
     // second matcher just to decorate the report.
     const cookieMatches = [...captured].map(name => {
-      const matchedPattern = comparablePatterns.find(row => matchesCookieDeclaration(row.name, name))?.name ?? null;
-      const template = matchedPattern === null ? comparablePatterns.find(row => possibleCmpCookieTemplate(row.name, name))?.name : undefined;
+      const comparison = compareName(name);
+      const template = comparison.matchedPattern === null ? comparablePatterns.find(row => possibleCmpCookieTemplate(row.name, name))?.name : undefined;
       const expiry = acceptedCookies.some(cookie => cookie.name === name) ? observedExpiry(name) : undefined;
-      return { name, matchedPattern, ...(template ? { possibleTemplateMatch: { pattern: template, basis: "ga4_placeholder.v1" as const } } : {}), ...(expiry ? { observedExpiry: expiry } : {}) };
+      return { ...comparison, ...(template ? { possibleTemplateMatch: { pattern: template, basis: "ga4_placeholder.v1" as const } } : {}), ...(expiry ? { observedExpiry: expiry } : {}) };
     });
     const missing = cookieMatches.filter(row => row.matchedPattern === null).map(row => row.name);
     if (comparable && (captured.size > 0 || unnamedCookieRefs.length > 0) && cookieCaptureUsable) {
@@ -581,7 +667,8 @@ function applyInventoryFacts(bundle: CanonicalEvidenceBundle, evidence: Inventor
       const baselineNames = new Set((bundle.cookieEvents ?? []).map(cookie => cookie.cookieName));
       const acceptedNames = new Set(acceptedCookies.map(item => item.name));
       const row = rows.find(row => row.id === "found_not_declared")!;
-      row.inventory = { cookies: cookieMatches.slice(0, 100).map(item => ({ ...item,
+      row.inventory = { cookies: cookieMatches.slice(0, 100).map(({ patterns, ...item }) => ({ ...item,
+        ...(baselineNames.has(item.name) ? beforeChoiceDetail(item.name, patterns) : {}),
         observedIn: [...(baselineNames.has(item.name) ? ["before_choice" as const] : []), ...(acceptedNames.has(item.name) ? ["after_accept" as const] : [])] })) };
       row.cookieComparison = { declarationPatternCount: new Set(comparablePatterns.map(row => row.name)).size,
         observedCookieNameCount: captured.size, unmatchedNameCount: missing.length, ...(possible ? { possibleTemplateNameCount: possible } : {}), ...(omittedAfterAcceptCookieCount ? { omittedAfterAcceptCookieCount } : {}), unmatchedNames: boundedCookieNames(missing),
@@ -680,9 +767,11 @@ function deriveVerifiedCmpAuditAssessment(bundle: CanonicalEvidenceBundle, geome
   const basicDeclarationsUsable=!basic.captureProgress || basic.captureProgress.declarationsAtMs!==undefined;
   const basicPrivacyUsable=!basic.captureProgress || basic.captureProgress.privacyLinksAtMs!==undefined;
   applyInventoryFacts(bundle, { ...basic, controlInventoryComplete: false, declarationInventoryComplete: false },
-    {controlsUsable:basicControlsUsable,declarationsUsable:basicDeclarationsUsable,privacyUsable:basicPrivacyUsable,usable:false}, candidates,set,observations);
+    {controlsUsable:basicControlsUsable,declarationsUsable:basicDeclarationsUsable,privacyUsable:basicPrivacyUsable,usable:false}, candidates,set,observations,
+    { url: basic.documentUrl, token: basic.documentToken, ref: "CanonicalEvidenceBundle.json#cmpBasicEvidence" });
   if(basicDeclarationsUsable && basic.configuredCategories?.length && candidates.find(row=>row.id==="categories")?.status!=="observed") {
-    set("categories","partially_assessed",`${basic.configuredCategories.length} categories named in the CMP configuration. Selectable category controls were not verified.`);
+    const count = basic.configuredCategories.length;
+    set("categories", "partially_assessed", `${count} ${count === 1 ? "category" : "categories"} named in the CMP configuration. Selectable category controls were not verified.`);
     candidates.find(row=>row.id==="categories")!.inventory={categories:basic.configuredCategories.map(name=>({name,checked:null}))};
   }
   const basicExpiries = applyClientFacts(bundle, set, candidates, observations, configuredCookieNames(basic.provider, basic.configuredConsentCookies));

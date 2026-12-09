@@ -50,6 +50,28 @@ const observedCookieExpirySchema = z.object({ visit: z.enum(["Accept", "Reject",
         }).strict().refine(row => row.expiresAtEpochSeconds >= row.capturedAtEpochSeconds && Math.abs(row.remainingSeconds - (row.expiresAtEpochSeconds - row.capturedAtEpochSeconds)) <= 0.000001,
           "Remaining time must match the retained capture and expiry timestamps.");
 
+// Item evidence supplements the historical name-overlap counters.
+const cmpCookieDeclarationMatchSchema = z.discriminatedUnion("status", [
+  z.object({
+    status: z.literal("matched"),
+    basis: z.enum(["exact_name", "wildcard_pattern"]),
+    providerBasis: z.enum(["exact_domain", "retained_vendor", "canonical_vendor"]).optional(),
+    observedDomain: z.string().min(1).max(255),
+    pageUrl: z.string().url().max(1800),
+    observationRef: z.string().max(240),
+    visitRelation: z.enum(["same_document", "separate_visits"]),
+    declaration: z.object({
+      name: z.string().min(1).max(160), provider: z.string().min(1).max(240).nullable(),
+      purpose: z.string().max(240), duration: z.string().max(240),
+      source: z.enum(["cmp_visible_inventory", "cmp_api_inventory", "cmp_loaded_inventory"]),
+      ref: z.string().max(240),
+    }).strict(),
+  }).strict(),
+  z.object({
+    status: z.enum(["ambiguous_cookie", "ambiguous_declaration", "provider_unresolved", "scope_unverified", "declaration_details_unavailable"]),
+  }).strict(),
+]);
+
 export const publicCmpAuditSchema = z.object({
   version: z.enum(["cmp_audit_report.v1", "cmp_audit_report.v2", "cmp_audit_report.v3"]), scanId: z.string(), scope: z.literal("starting_page"),
   assessmentSourceHash: z.string().nullable(),
@@ -88,6 +110,7 @@ export const publicCmpAuditSchema = z.object({
         serviceDisclosures: z.array(z.object({ version: z.literal("cmp_named_partner_disclosure.v1"), excerpt: z.string().min(1).max(600), names: z.array(z.string().min(1).max(80)).min(1).max(20) }).strict()).max(1).optional(),
         declarations: z.array(z.object({ name: z.string().min(1).max(160), purpose: z.string().max(240), duration: z.string().max(240), source: z.enum(["cmp_visible_inventory", "cmp_api_inventory", "cmp_loaded_inventory"]), inferredPurpose: z.object({ category: z.string().min(1).max(80), basis: z.literal("canonical_cookie_registry.v1") }).strict().optional(), observedExpiry: observedCookieExpirySchema.optional() }).strict().refine(row => !row.observedExpiry || (row.observedExpiry.name === row.name && row.observedExpiry.visit === "Accept"), "Observed expiry requires an exact cookie-name and capture match")).max(100).optional(),
         cookies: z.array(z.object({ name: z.string().min(1).max(160), matchedPattern: z.string().min(1).max(160).nullable(), observedIn: z.array(z.enum(["before_choice", "after_accept"])).min(1).max(2),
+          declarationMatch: cmpCookieDeclarationMatchSchema.optional(),
           possibleTemplateMatch: z.object({ pattern: z.string().min(1).max(160), basis: z.literal("ga4_placeholder.v1") }).strict().optional(), observedExpiry: observedCookieExpirySchema.optional(),
         }).strict().refine(row => (!row.possibleTemplateMatch || row.matchedPattern === null) && (!row.observedExpiry || (row.observedExpiry.name === row.name && row.observedExpiry.visit === "Accept" && row.observedIn.includes("after_accept"))), "Cookie details require consistent match and capture provenance")).max(100).optional(),
       }).strict().optional(),

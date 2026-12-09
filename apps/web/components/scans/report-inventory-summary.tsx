@@ -35,7 +35,7 @@ export function ReportRuntimeSummary({ cards }: { cards: ExecutiveRuntimeCard[] 
         return <div key={card.id} className={`flex min-w-0 flex-col px-4 py-3 ${index ? "md:border-l md:border-zinc-200" : ""}`}>
           <h3 className="text-sm font-medium text-slate-500">{card.label}</h3>
           <div className="mt-2 flex min-h-9 flex-wrap items-baseline gap-x-3 gap-y-1">
-            {card.count !== null ? <p title={card.lowerBound ? "At least this many distinct items are verified in retained evidence" : undefined} className="text-3xl font-semibold tracking-tight text-slate-950 tabular-nums">{card.lowerBound ? "≥" : ""}{card.count.toLocaleString()}</p> : null}
+            {card.count !== null ? <p title={card.lowerBound ? "Incomplete capture" : undefined} className="text-3xl font-semibold tracking-tight text-slate-950 tabular-nums">{card.count.toLocaleString()}</p> : null}
             <p className={`flex items-center gap-2 ${card.count === null ? "text-lg font-semibold text-slate-800" : "text-xs text-slate-600"}`}><span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${dot}`} />{state}</p>
           </div>
           <p className="mt-2 text-xs leading-5 text-slate-600">{card.description}</p>
@@ -88,7 +88,7 @@ export function ReportInventorySummary({ metrics, updating = false, siteIntegrit
       <div className="overflow-x-auto border-t border-zinc-100 bg-white px-4 py-3">
         <p className="mb-4 max-w-3xl text-xs leading-5 text-zinc-500">{overview ? "Each resource is counted once. Services group requests, cookies/storage and frames." : "Retained inventory counts and classifications."}</p>
         <div className="grid grid-cols-1 gap-4 divide-y divide-zinc-200 md:min-w-[508px] md:grid-cols-3 md:gap-0 md:divide-x md:divide-y-0">{technical.map((metric, index) => <div key={metric.label} className={`min-w-0 py-0 ${index ? "pt-4 md:pt-0 md:pl-4" : ""} ${index < technical.length - 1 ? "md:pr-4" : ""}`}>
-          <p className="mb-2 text-xs font-semibold text-zinc-700">{metric.label}<span className="ml-2 font-normal text-zinc-500 tabular-nums">{metric.lowerBound && metric.value != null ? "≥" : ""}{metric.value?.toLocaleString() ?? "Unavailable"}</span></p>
+          <p className="mb-2 text-xs font-semibold text-zinc-700">{metric.label}<span className="ml-2 font-normal text-zinc-500 tabular-nums" title={metric.lowerBound ? "Incomplete capture" : undefined}>{metric.value?.toLocaleString() ?? "Unavailable"}</span></p>
           <ClassificationCounts counts={metric.counts} />
         </div>)}</div>
       </div>
@@ -108,7 +108,7 @@ export function ReportInventorySummary({ metrics, updating = false, siteIntegrit
         : <InventoryCount value={formsSummary?.totalObserved ?? formCount} updating={updating} label="Form count" />} /></div>}
       {(hiddenLinks?.count ?? 0) > 0 ? <details className="group/hidden-links min-w-0">
         <summary className={inventoryTileDisclosure}>
-          <InventoryTileHeading label="Hidden links" value={<>{hiddenLinks?.count != null && hiddenLinks.lowerBound ? "≥" : ""}<ScanLiveValue value={hiddenLinks?.count} active={updating} /></>} chevron={<DisclosureChevron className="group-open/hidden-links:rotate-180" />} />
+          <InventoryTileHeading label="Hidden links" value={<ScanLiveValue value={hiddenLinks?.count} active={updating} />} chevron={<DisclosureChevron className="group-open/hidden-links:rotate-180" />} />
         </summary>
         <div className="space-y-2 border-t border-slate-100 px-3 py-3 text-xs leading-5 text-slate-600 sm:px-4">
           {hiddenLinks?.count == null ? <p>Hidden-link evidence is unavailable.</p> : hiddenLinks.count === 0 ? <p>No hidden outbound links observed.</p> : <>
@@ -133,7 +133,7 @@ export function ReportInventorySummary({ metrics, updating = false, siteIntegrit
         {technical.map(tile => <div key={tile.label} className="min-w-0 px-3 py-2 sm:px-4">
           <InventoryTileHeading
             label={tile.label}
-            value={<>{tile.lowerBound && tile.value != null ? "≥" : ""}<InventoryCount value={tile.value} updating={updating} label={`${tile.label} count`} /></>}
+            value={<InventoryCount value={tile.value} updating={updating} label={`${tile.label} count`} />}
             detail={<InventoryQuickSignals counts={tile.counts} />}
           />
         </div>)}
