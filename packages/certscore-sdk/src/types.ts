@@ -468,6 +468,7 @@ export type IndividualSelectionAssessment = {
 });
 
 export interface SiteAssessment {
+  individualSelection?: IndividualSelectionAssessment;
   scope: "full_site";
   gdprEprivacyScore: number | null;
   ccpaCpraScore: number | null;
@@ -475,6 +476,7 @@ export interface SiteAssessment {
   pagesScanned?: number;
   scoredPages: number | null;
   limitedPages: number | null;
+  rejectCoverage?: Omit<SiteRejectCoverage, "pages">;
   /** Retained GDPR/ePrivacy and California scores keyed by crawl page ID. */
   pageScores?: Record<string, { eu: number | null; ca: number | null }>;
   choiceCoverage?: {
@@ -483,9 +485,7 @@ export interface SiteAssessment {
     gpcDelivered: number;
     visibleGpcAcknowledgments: number;
   };
-  rejectCoverage?: Omit<SiteRejectCoverage, "pages">;
   crossPageReject?: CrossPageRejectAssessment;
-  individualSelection?: IndividualSelectionAssessment;
   withdrawalAfterAccept?: WithdrawalAssessment;
   laterRejectReturns?: LaterRejectReturnPage[];
   laterWithdrawalReturns?: LaterRejectReturnPage[];
@@ -513,6 +513,7 @@ export interface ScanResource extends ScanCreationMetadata {
   resultDisposition?: ScanResultDisposition;
   noGo?: ScanNoGoResult;
   scanFrom?: ScanFrom;
+  scanExecution?: { mode: "local"; egressVerification: "unverified" | "verified_starting_page" };
   createdAt?: string | null;
   startedAt?: string | null;
   completedAt?: string | null;

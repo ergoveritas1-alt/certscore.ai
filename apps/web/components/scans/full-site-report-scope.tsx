@@ -24,6 +24,10 @@ export function useCrawlReportPage() {
   return useContext(Scope)?.selected;
 }
 
+export function useCrawlReportScanId() {
+  return useContext(Scope)?.scanId;
+}
+
 export function useIsStartingCrawlPage() {
   const scope = useContext(Scope);
   return Boolean(scope?.selected && scope.pages.some(page => page.id === scope.selected && page.source === "homepage"));

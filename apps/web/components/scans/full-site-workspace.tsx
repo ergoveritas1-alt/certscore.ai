@@ -1,4 +1,5 @@
 "use client";
+import { LOCAL_SCAN_ORIGIN } from "../../lib/scans/report-scan-execution";
 import type { FullSiteJourneyInventory } from "./full-site-journey-inventory";
 import { formatReportSeconds } from "../../lib/scans/report-time";
 import { mergeHomepagePriorityFindings } from "../../lib/scans/report-priority-merge";
@@ -97,7 +98,7 @@ const button =
 const FullSiteRegionContext = createContext<string | undefined>(undefined);
 export function FullSiteRegion({ children }: { children: ReactNode }) {
   const region = useContext(FullSiteRegionContext);
-  return region === "Local" ? <span className="rounded-md border border-zinc-300 bg-white px-2 py-1">Scanned locally</span> : children;
+  return region ? <span className="rounded-md border border-zinc-300 bg-white px-2 py-1">{region}</span> : children;
 }
 
 const FullSiteReviewFocusContext = createContext<ReactNode>(null);
@@ -144,6 +145,7 @@ export function FullSiteWorkspace({
   homepageUrl,
   initialStartedAt,
   initialNotice,
+  localScanOrigin,
   initialPending = false,
   preConsentPreview,
   identity,
@@ -176,6 +178,7 @@ export function FullSiteWorkspace({
   siteMetadata?: SiteMetadataProjection | null;
   initialStartedAt?: string;
   initialNotice?: FullSiteScanNoticeData | null;
+  localScanOrigin?: string;
   initialPending?: boolean;
   preConsentPreview?: ApiV2PreConsentRuntimePreview | null;
   identity?: ReactNode;
@@ -559,14 +562,20 @@ export function FullSiteWorkspace({
     pagesCsvHref={`/api/scans/${encodeURIComponent(scanId)}/full-site/coverage.csv`}
   />;
   const reportStatus = running ? progressLabel : !state ? "Loading report…" : retainedAssessment ? "Starting page completed · Crawl limited" : crawlLimited ? "Crawl limited" : state?.status === "cancelled" ? "Cancelled" : state?.status === "stopped" ? "Unsuccessful" : state?.status === "completed" ? "Completed" : state?.status.replaceAll("_", " ") ?? "Loading";
-  const formCount = data?.collectionSurfaces?.rows.length ?? preview?.forms.count;
-  const formsLimited = data ? Boolean(data.collectionSurfaces.limitedPages || data.collectionSurfaces.pagesWithoutInventory) : preview?.forms.limited ?? true;
+  const collectionSurfaces = data?.collectionSurfaces ?? partialSupporting?.collectionSurfaces;
+  const crawlFormCount = collectionSurfaces?.rows.length ??
+    (preview ? preview.forms.count + (overview?.score?.additionalAcceptForms ?? 0) : undefined);
+  const formCount = crawlFormCount == null ? undefined : crawlFormCount + afterAcceptForms.length;
+  const formsLimited = collectionSurfaces
+    ? Boolean(collectionSurfaces.limitedPages || collectionSurfaces.pagesWithoutInventory)
+    : preview?.forms.limited ?? true;
+  const siteAfterAcceptLimited = afterAcceptFormsLimited || collectionSurfaces?.afterAcceptLimited || overview?.score?.additionalAcceptFormsLimited;
   const preliminary = initialPending && valuesUpdating && !overview?.score && !scannedPages && preliminarySiteInventoryMetrics(preConsentPreview);
   const inventorySummary = <FullSiteChoiceSummary focus={reviewFocus} inventory={inventoryOverview} preliminary={preliminary || undefined} coverage={overview?.score?.choiceCoverage}
     rejectJourneys={rejectJourneys} withdrawal={overview?.score?.withdrawalAfterAccept} laterRejectReturns={overview?.score?.laterRejectReturns}
     laterWithdrawalReturns={overview?.score?.laterWithdrawalReturns}
-    activity={overview?.score?.choiceActivity} forms={formCount == null ? undefined : formCount + afterAcceptForms.length + (overview?.score?.additionalAcceptForms ?? 0)}
-    formsLimited={formsLimited || afterAcceptFormsLimited || overview?.score?.additionalAcceptFormsLimited || Boolean(overview?.score?.choiceCoverage && overview.score.additionalAcceptForms == null)}
+    activity={overview?.score?.choiceActivity} rejectCoverage={overview?.score?.rejectCoverage} openPage={openPage} forms={formCount}
+    formsLimited={formsLimited || siteAfterAcceptLimited || Boolean(overview?.score?.choiceCoverage && overview.score.additionalAcceptForms == null)}
     optOut={homepageOptOut && { ...homepageOptOut, evidence: undefined, caption: homepageOptOut.count == null ? undefined : "Starting page" }} />;
   const homePriorities = homepageFindings.map(finding => ({ ...finding, pages: homepageUrl ? [{ id: scanId, url: homepageUrl, homepage: true }] : [] }));
   const cachedPriorities = overview?.score?.priorityReview;
@@ -579,7 +588,7 @@ export function FullSiteWorkspace({
   const comparableScoredPages = reviewScore && reviewScore.scoredPages > 1 &&
     reviewScore.value != null && reviewScore.californiaSiteScore?.score != null ? reviewScore.scoredPages : undefined;
   return (
-    <FullSiteRegionContext.Provider value={state?.region ?? initialNotice?.region}>
+    <FullSiteRegionContext.Provider value={localScanOrigin ?? ((state?.region ?? initialNotice?.region) === "Local" ? LOCAL_SCAN_ORIGIN : undefined)}>
     <FullSiteScanDurationContext.Provider value={scanDuration}>
     <FullSiteTimingContext.Provider value={timing}>
     <ServicesSnapshotContext.Provider value={{ overview: inventoryOverview, navigate: () => { requestDetails("site-resource-inventory"); setInventoryView("services"); setFilters(initialFilters); setOffset(0); (document.getElementById("site-resource-table") ?? document.getElementById("site-resource-inventory"))?.scrollIntoView({ behavior: "smooth", block: "start" }); } }}>
@@ -807,8 +816,13 @@ export function FullSiteWorkspace({
             </div>
             </div>
           </section>}
-          {tab === "resources" && (data || partialSupporting) ? <CollectionSurfacesTable afterAcceptLimited={afterAcceptFormsLimited} rows={[...(data?.collectionSurfaces?.rows ?? partialSupporting?.collectionSurfaces.rows ?? []), ...afterAcceptForms]} loading={!data && !partialSupporting} scanning={valuesUpdating} pagesWithoutInventory={data?.collectionSurfaces?.pagesWithoutInventory ?? partialSupporting?.collectionSurfaces.pagesWithoutInventory} limitedPages={data?.collectionSurfaces?.limitedPages ?? partialSupporting?.collectionSurfaces.limitedPages} /> : null}
-          {tab === "resources" && (data || partialSupporting) ? formDestinationEvidence : null}
+          {tab === "resources" && (collectionSurfaces || formCount) ? <CollectionSurfacesTable
+            rows={[...(collectionSurfaces?.rows ?? []), ...afterAcceptForms]}
+            loading={!collectionSurfaces} scanning={valuesUpdating}
+            pagesWithoutInventory={collectionSurfaces?.pagesWithoutInventory} limitedPages={collectionSurfaces?.limitedPages}
+            afterAcceptLimited={siteAfterAcceptLimited} showWhenEmpty={collectionSurfaces?.afterAcceptLimited}
+          /> : null}
+          {tab === "resources" && collectionSurfaces ? formDestinationEvidence : null}
           {tab === "resources" ? <SitewideEvidenceContext.Provider value={overview?.score?.evidencePages ? { pages: overview.score.evidencePages, limitedPages: overview.score.limitedPages } : null}><SiteIntegritySiteContext.Provider value={overview?.score?.siteIntegrity ?? null}>{evidenceDirectory}</SiteIntegritySiteContext.Provider></SitewideEvidenceContext.Provider> : null}
           {detailPage ? (
             <section

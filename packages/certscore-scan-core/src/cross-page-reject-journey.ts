@@ -11,6 +11,10 @@ import {
   ERGOVERITAS_NESTED_REJECT_PATH,
   ergoVeritasKlaroAuditRejectTarget,
   ergoVeritasKlaroRejectTarget,
+  ergoVeritasProductionRejectTarget,
+  isErgoVeritasHomepageRejectPair,
+  readErgoVeritasProductionGrant,
+  type ErgoVeritasProductionGrant,
   ergoVeritasCrossPageRejectRootFor,
   isKlaroLoopbackRejectPair,
   isKlaroLoopbackHomepage,
@@ -868,7 +872,7 @@ function decisionCookie(request: Request, klaroFixture: boolean, nativeKlaroConf
 
 function pilotRequestGuard(page: Page, origin: string, allowedDocument: () => string, publicFixtureRoot: string | undefined,
   fixtureResourceOrigin: string | undefined, nativeKlaro: boolean, collectorOrigin?: string, captureIframeAnalytics?: boolean,
-  crossOriginFrameOrigin?: string, nestedIframe?: boolean, liveFixtureProof?: string) {
+  crossOriginFrameOrigin?: string, nestedIframe?: boolean, liveFixtureProof?: string, productionFixture = false) {
   const auditFixture = publicFixtureRoot === ERGOVERITAS_KLARO_AUDIT_ROOT;
   const publicAssets = auditFixture
     ? ["journey.js", "analytics.json", "klaro-0.7.21.js", "dirty-fixture-v2.js", "dirty-replay.json"]
@@ -935,7 +939,7 @@ function pilotRequestGuard(page: Page, origin: string, allowedDocument: () => st
         }
       } else if (!publicFixtureRoot || request.method() === "GET" && !request.redirectedFrom() &&
           (publicAssets.some(file => request.url() === publicFixtureRoot + file) ||
-           publicFixtureRoot === ERGOVERITAS_KLARO_CANARY_ROOT && localLiveKlaroEnabled() &&
+           publicFixtureRoot === ERGOVERITAS_KLARO_CANARY_ROOT && (productionFixture || localLiveKlaroEnabled()) &&
            (allowedDocument() === publicFixtureRoot + "dirty.html" &&
               LIVE_KLARO_DIRTY_ASSETS.some(file => request.url() === publicFixtureRoot + file) ||
             [publicFixtureRoot + "dirty.html", publicFixtureRoot + "clean.html"].includes(allowedDocument()) &&
@@ -958,7 +962,11 @@ function pilotRequestGuard(page: Page, origin: string, allowedDocument: () => st
   };
 }
 
-export async function runCrossPageRejectPilot(raw: unknown, callerSignal?: AbortSignal): Promise<CrossPageRejectEvidence> {
+export async function runCrossPageRejectPilot(
+  raw: unknown,
+  callerSignal?: AbortSignal,
+  production?: { grant: ErgoVeritasProductionGrant; parentScanId: string },
+): Promise<CrossPageRejectEvidence> {
   const { scanId, auditedUrl, rejectUrl, fixtureResourceOrigin, captureCrossOriginAnalytics, captureIframeAnalytics,
     captureWorkerAnalytics, fixtureCrossOriginFrameOrigin, captureNestedIframeAnalytics, routePolicy, localScopeScanId } = crossPageRejectPilotSchema.parse(raw);
   const sameOriginRoute = routePolicy !== undefined;
@@ -966,7 +974,13 @@ export async function runCrossPageRejectPilot(raw: unknown, callerSignal?: Abort
   const collectorOrigin = captureCrossOriginAnalytics || captureIframeAnalytics || captureWorkerAnalytics || fixtureCrossOriginFrameOrigin
     ? fixtureResourceOrigin : undefined;
   const liveAuditFixture = localLiveKlaroAuditRejectEnabled() && ergoVeritasKlaroAuditRejectTarget(auditedUrl) === rejectUrl;
-  const nativeKlaro = sameOriginRoute || liveAuditFixture || isLocalErgoVeritasHomepageReject(auditedUrl, rejectUrl, scanId);
+  const productionPair = production && process.env.AWS_LAMBDA_RUNTIME_API && process.env.AWS_REGION &&
+    ergoVeritasProductionRejectTarget(auditedUrl) === rejectUrl &&
+    readErgoVeritasProductionGrant(production.grant, production.parentScanId, process.env.AWS_REGION);
+  if (production && !productionPair) throw new Error("unverified_production_cross_page_reject_grant");
+  const nativeKlaro = sameOriginRoute || liveAuditFixture ||
+    Boolean(productionPair && isErgoVeritasHomepageRejectPair(auditedUrl, rejectUrl)) ||
+    isLocalErgoVeritasHomepageReject(auditedUrl, rejectUrl, scanId);
   const localLiveFixture = localLiveKlaroEnabled() && ergoVeritasKlaroRejectTarget(auditedUrl) === rejectUrl;
   const auditedTarget = new URL(auditedUrl);
   const loopbackKlaro = isKlaroLoopbackRejectPair(auditedUrl, rejectUrl);
@@ -982,11 +996,11 @@ export async function runCrossPageRejectPilot(raw: unknown, callerSignal?: Abort
     liveFixtureProof = proof;
   }
   const publicFixtureRoot = liveAuditFixture ? ERGOVERITAS_KLARO_AUDIT_ROOT :
-    localLiveFixture ? ERGOVERITAS_KLARO_CANARY_ROOT : ergoVeritasCrossPageRejectRootFor(auditedUrl);
+    localLiveFixture || (productionPair && !nativeKlaro) ? ERGOVERITAS_KLARO_CANARY_ROOT : ergoVeritasCrossPageRejectRootFor(auditedUrl);
   const klaroFixture = publicFixtureRoot === ERGOVERITAS_KLARO_CANARY_ROOT || loopbackKlaro;
   const localStorageKlaro = !publicCanary && loopbackKlaro &&
     process.env.CERTSCORE_FULL_SITE_KLARO_LOCAL_STORAGE === "1";
-  if (publicCanary && !nativeKlaro && (!publicFixtureRoot || (!localLiveFixture && process.env.CERTSCORE_ERGOVERITAS_CROSS_PAGE_REJECT_CANARY !== "1"))) {
+  if (publicCanary && !nativeKlaro && (!publicFixtureRoot || (!productionPair && !localLiveFixture && process.env.CERTSCORE_ERGOVERITAS_CROSS_PAGE_REJECT_CANARY !== "1"))) {
     throw new Error("ergoveritas_cross_page_reject_canary_disabled");
   }
   const start = performance.now();
@@ -1052,7 +1066,7 @@ export async function runCrossPageRejectPilot(raw: unknown, callerSignal?: Abort
             }
             return route.fallback();
           } : pilotRequestGuard(page, origin, () => allowedDocument, publicFixtureRoot, fixtureResourceOrigin,
-            nativeKlaro, collectorOrigin, captureIframeAnalytics, fixtureCrossOriginFrameOrigin, captureNestedIframeAnalytics, liveFixtureProof));
+            nativeKlaro, collectorOrigin, captureIframeAnalytics, fixtureCrossOriginFrameOrigin, captureNestedIframeAnalytics, liveFixtureProof, Boolean(productionPair)));
           if (liveFixtureProof) await page.addInitScript(() => {
             Object.defineProperty(window, "__certscoreErgoNestedCanary", { value: true });
           });

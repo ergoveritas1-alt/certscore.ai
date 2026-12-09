@@ -530,12 +530,6 @@ export async function runHomepageIndividualSelection(scanId: string, url: string
   return runLocalKlaroIndividualSelection(url, signal);
 }
 
-export async function runHomepageIndividualSelection(scanId: string, url: string, signal: AbortSignal) {
-  if (!isLocalKlaroFixtureHomepage(url) || scanId !== process.env.CERTSCORE_LOCAL_INDIVIDUAL_SELECTION_SCAN_ID ||
-      signal.aborted || !await claimLocalIndividualSelection(scanId)) return;
-  return runLocalKlaroIndividualSelection(url, signal);
-}
-
 export async function runPageWithPrivacy(grant: Grant, outDir: string, signal: AbortSignal, local: boolean, captureDeadline = Infinity) {
   if (inventoryHash(inventoryConfiguration(grant.region, grant.configuration.profile, grant.configuration.waitMode)) !== grant.configurationHash)
     throw new Error("Observation configuration differs from homepage baseline");

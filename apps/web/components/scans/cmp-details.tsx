@@ -1,6 +1,8 @@
+import { cmpCategoryEvidenceTables } from "../../lib/scans/cmp-category-evidence-copy";
+import { cmpServiceComparisonCells, cmpServiceComparisonNotes, cmpServiceSourceLabel } from "../../lib/scans/cmp-service-comparison-copy";
 import { formatReportSeconds, formatRetainedReportTiming } from "../../lib/scans/report-time";
 import { cmpCorrectionSteps } from "../../lib/scans/cmp-correction-steps";
-import { cmpCookieDeclarationLines, cmpCookieRemainingAfterAccept, cmpDeclarationSourceLabel, cmpServiceSourceLabel, formatCookieRemainingDays } from "../../lib/scans/cmp-cookie-declaration-copy";
+import { cmpCookieDeclarationLines, cmpCookieRemainingAfterAccept, cmpDeclarationSourceLabel, formatCookieRemainingDays } from "../../lib/scans/cmp-cookie-declaration-copy";
 import React, { type ReactNode } from "react";
 import { CMP_AUDIT_CRITERIA, cmpDetailsExperience, cmpDetailsRecap, type CmpAuditProjection, type CmpAuditRow, type CmpAuditStatus } from "../../lib/scans/cmp-audit-projection";
 import { EvidenceStatusBadge, type EvidenceBadgeTone } from "./evidence-status-badge";
@@ -74,7 +76,7 @@ export function CmpDetails({ audit, vendor, compact = false, children, evidenceR
         criterion: { id, label, status, detail, sourceIds, supportingEvidence, limitation: row.limitation } }}>
       {id === "implementation" && source?.status === "Limited" && audit?.version === "cmp_audit_report.v3" && supportingEvidence?.inventory?.choiceActivity?.some(activity => activity.action === "reject") ?
         <span id="evidence-row-post_reject_tracking_reduction" data-shared-evidence-target="cmp-criterion-implementation" className="hidden" /> : null}
-      {supportingEvidence ? <CmpSupportingEvidence evidence={supportingEvidence} /> : null}
+      {supportingEvidence ? <CmpSupportingEvidence evidence={supportingEvidence} detail={detail} /> : null}
       {id === "services" && status === "Observed" && !supportingEvidence?.inventory?.services?.length ?
         <p className="text-xs text-zinc-500">Service names were not saved in this report.</p> : null}
       {!sharedEvidence[id] && (id === "implementation" && rejectActionAvailable ?
@@ -139,7 +141,7 @@ export function CmpDetails({ audit, vendor, compact = false, children, evidenceR
   </details>;
 }
 
-function CmpSupportingEvidence({ evidence }: { evidence: NonNullable<CmpAuditRow["supportingEvidence"]> }) {
+function CmpSupportingEvidence({ evidence, detail }: { evidence: NonNullable<CmpAuditRow["supportingEvidence"]>; detail?: string }) {
   const comparison = evidence.prominence, cookies = evidence.cookieComparison, inventory = evidence.inventory;
   const declarations = inventory?.declarations ?? [];
   const hasInferredPurpose = declarations.some(cookie => cookie.inferredPurpose);
@@ -173,9 +175,17 @@ function CmpSupportingEvidence({ evidence }: { evidence: NonNullable<CmpAuditRow
     {inventory?.privacyChoices?.length ? <CmpInventoryTable label={`Privacy choices · ${inventory.privacyChoices.length}`} columns={["Choice", "Availability", "Captured setting"]}
       copyRows={inventory.privacyChoices.map(choice=>[choice.label,choice.enabled ? "Enabled" : "Inactive",choice.checked===null ? "Not captured" : choice.checked ? "Selected" : "Not selected"])}
       rows={inventory.privacyChoices.map(choice=>[choice.label,choice.enabled ? "Enabled" : "Inactive",choice.checked===null ? "Not captured" : choice.checked ? "Selected" : "Not selected"])} /> : null}
-    {inventory?.categories?.length ? <CmpInventoryTable label={`Category choices · ${inventory.categories.length}`} columns={["Category", "Captured setting"]}
-      copyRows={inventory.categories.map(category => [category.name, category.checked === null ? "Not captured" : category.checked ? "On" : "Off"])}
-      rows={inventory.categories.map(category => [category.name, category.checked === null ? "Not captured" : category.checked ? "On" : "Off"])} /> : null}
+    {cmpCategoryEvidenceTables({ supportingEvidence: evidence, detail }).map((table, index) => <React.Fragment key={index}>
+      {"context" in table && table.context ? <p>{table.context}</p> : null}
+      <CmpInventoryTable label={`${table.title} · ${table.rows.length}`} columns={table.columns}
+        copyRows={table.rows} rows={table.rows} />
+    </React.Fragment>)}
+    {evidence.serviceComparison ? <>
+      <CmpInventoryTable label="Observed requests and CMP entries" columns={["Observed service or provider", "Request evidence", "CMP comparison"]}
+        copyRows={evidence.serviceComparison.rows.map(cmpServiceComparisonCells)}
+        rows={evidence.serviceComparison.rows.map(cmpServiceComparisonCells)} />
+      {cmpServiceComparisonNotes(evidence.serviceComparison).map(note => <p key={note}>{note}</p>)}
+    </> : null}
     {inventory?.services?.length ? <>
       <CmpInventoryTable label={`CMP services · ${inventory.services.length}`} columns={["Service", "Identified from"]}
         copyRows={inventory.services.map(service => [service.name, cmpServiceSourceLabel[service.source]])}

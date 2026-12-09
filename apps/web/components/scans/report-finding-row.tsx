@@ -129,7 +129,7 @@ export function EvidenceTools({
   );
 }
 
-export function FindingRow({ finding, dense = false, priority = false, showFullSummary = false, pages, observations, idPrefix = "", reviewFocus = "gdpr_eprivacy" }: { reviewFocus?: ReportReviewFocus; finding: ShadowFinding; dense?: boolean; priority?: boolean; showFullSummary?: boolean; pages?: Array<{id: string; url: string; homepage: boolean}>; observations?: SitePriorityFinding["observations"]; idPrefix?: string }) {
+export function FindingRow({ finding, dense = false, priority = false, showFullSummary = false, pages, observations, affectedPageReportHref, idPrefix = "", reviewFocus = "gdpr_eprivacy" }: { reviewFocus?: ReportReviewFocus; finding: ShadowFinding; dense?: boolean; priority?: boolean; showFullSummary?: boolean; pages?: Array<{id: string; url: string; homepage: boolean}>; observations?: SitePriorityFinding["observations"]; affectedPageReportHref?: (page: SitePriorityFinding["pages"][number]) => string; idPrefix?: string }) {
   const detailsRef = useRef<HTMLDetailsElement>(null);
   const combinedOptOut = finding.id === "california_privacy_choice_not_observed" && Boolean(finding.evidenceJson.combinedGpcAssessment);
   const context = priority ? regulatoryReviewContext(finding.id, reviewFocus, combinedOptOut) : null;
@@ -180,7 +180,7 @@ export function FindingRow({ finding, dense = false, priority = false, showFullS
           </details> : null}
           {pages?.length ? <details className="group/finding-disclosure">
             <FindingDisclosureSummary>Affected pages</FindingDisclosureSummary>
-            <ul className="max-h-36 space-y-1 overflow-auto pb-4 pt-1 text-sm">{pages.map(page => <li key={page.id}><a className="break-all text-sky-700 underline" href={page.url} target="_blank" rel="noreferrer">{page.url}</a>{page.homepage ? " · Starting page" : ""}</li>)}</ul>
+            <ul className="max-h-36 space-y-1 overflow-auto pb-4 pt-1 text-sm">{pages.map(page => <li key={page.id}><a className="break-all text-sky-700 underline" href={affectedPageReportHref?.(page) ?? page.url} target={affectedPageReportHref ? undefined : "_blank"} rel="noreferrer">{page.url}</a>{page.homepage ? " · Starting page" : ""}</li>)}</ul>
           </details> : null}
         </div> : null}
         {observations?.length ? <div className="mb-4 space-y-3">{observations.map(observation => <section key={JSON.stringify([observation.id, observation.pages.map(page => page.id).sort(), observation.summary])} className="border-l-2 border-sky-300 pl-3">

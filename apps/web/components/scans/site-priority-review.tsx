@@ -13,6 +13,8 @@ import type { AssessmentHighlightsPresentation } from "../../lib/scans/assessmen
 import { REVIEW_FOCUS_LABELS } from "../../lib/scans/report-review-focus";
 import type { ReportReviewFocus } from "@certscore/api-contracts";
 import type { SitePriorityFinding } from "../../lib/scans/full-site-priority-review";
+import { GDPR_POST_REJECT_FINDING_ID } from "../../lib/scans/post-reject-finding-copy";
+import { useCrawlReportScanId } from "./full-site-report-scope";
 import { useScopedCrawlFindings } from "./full-site-report-scope";
 
 type ReviewProps = { carousel?: boolean; reportIdentity?: AssessmentReportIdentity; californiaAssessment?: CaliforniaPrivacyReview | null; findings: SitePriorityFinding[]; pending: boolean; sitewideAvailable: boolean; scannedPages?: number | null; reviewFocus?: ReportReviewFocus };
@@ -28,6 +30,7 @@ function PrioritySection({ californiaAssessment, findings, pending, sitewideAvai
   const coverage = californiaAssessment && "reviewCoverage" in californiaAssessment ? californiaAssessment.reviewCoverage : undefined;
   const californiaPresentation = californiaAssessmentPresentation(coverage);
   const incompleteCalifornia = reviewFocus === "ccpa_cpra" && californiaPresentation.incomplete;
+  const crawlScanId = useCrawlReportScanId();
   const visibleFindings = scannedPages === 1 ? 2 : 3;
   const scrollFindings = !carousel && findings.length > visibleFindings;
   const [selectedId, setSelectedId] = useState<string>();
@@ -100,7 +103,9 @@ function PrioritySection({ californiaAssessment, findings, pending, sitewideAvai
     {!findings.length ? <p className="mt-4 text-sm text-zinc-600">{pending || !sitewideAvailable ? "Priority issues will appear when assessed evidence is available." : <AssessmentHighlightsText text={highlights.text} links={highlights.links} expanded={highlights.expanded} />}</p> : <div className="group/scroll">
       <div ref={listRef} role="region" aria-label="Priority issues" tabIndex={scrollFindings ? 0 : undefined} style={scrollFindings ? { maxHeight: listHeight } : undefined} className={`mt-2 ${scrollFindings ? "max-h-96 overflow-y-auto overscroll-y-auto" : ""} border-t border-zinc-950 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-500`}>
         {findings.map((item, index) => {
-          const row = <FindingRow key={carousel && index === activeIndex ? "selected" : "inactive"} priority showFullSummary={carousel} reviewFocus={reviewFocus} idPrefix="sitewide-" finding={{...item, title: contextualFindingTitle(item, item.title), summary: contextualFindingSummary(item, item.summary), rank: index + 1, focus: "", vendors: []}} pages={scannedPages === 1 ? undefined : item.pages} observations={item.observations} />;
+          const row = <FindingRow key={carousel && index === activeIndex ? "selected" : "inactive"} priority showFullSummary={carousel} reviewFocus={reviewFocus} idPrefix="sitewide-" finding={{...item, title: contextualFindingTitle(item, item.title), summary: contextualFindingSummary(item, item.summary), rank: index + 1, focus: "", vendors: []}} pages={scannedPages === 1 ? undefined : item.pages} affectedPageReportHref={crawlScanId && item.id === GDPR_POST_REJECT_FINDING_ID
+            ? page => `/app/scans/${encodeURIComponent(crawlScanId)}?reviewFocus=${reviewFocus}&reportPage=${encodeURIComponent(page.id)}#report-top-issues`
+            : undefined} observations={item.observations} />;
           return carousel
             ? <div key={item.id} data-site-finding-slide={item.id} hidden={index !== activeIndex}>{row}</div>
             : <React.Fragment key={item.id}>{row}</React.Fragment>;

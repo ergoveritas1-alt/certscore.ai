@@ -183,8 +183,8 @@ export function ConsentTrackingSummary({ tiles: initialTiles, requestDetails, cr
               { count: rejectPair?.count ?? null, lowerBound: rejectPair?.lowerBound, label: "Cross-page" },
             ]).map(path => <span key={path.label} className="min-w-0 first:pr-2 last:pl-2">
               <span className="block whitespace-nowrap text-xl font-semibold leading-6 tracking-tight text-slate-950 tabular-nums"
-                title={path.description ?? (path.count === null ? "No verified count" : path.lowerBound ? "Incomplete capture" : format(path.count))}>
-                {path.status ? <span className="text-xs">{path.status}</span> : path.count === null ? "NA" : path.count >= 1000 ? compact.format(path.count) : format(path.count)}
+                title={("description" in path ? path.description : undefined) ?? (path.count === null ? "No verified count" : path.lowerBound ? "Incomplete capture" : format(path.count))}>
+                {"status" in path && path.status ? <span className="text-xs">{path.status}</span> : path.count === null ? "NA" : path.count >= 1000 ? compact.format(path.count) : format(path.count)}
               </span>
               <span className="block text-[10px] leading-3 text-slate-600">{path.label}</span>
             </span>)}

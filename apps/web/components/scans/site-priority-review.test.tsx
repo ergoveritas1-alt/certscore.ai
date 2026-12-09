@@ -6,6 +6,7 @@ import { sitePriorityFindingSchema } from "../../lib/scans/full-site-priority-re
 import { REGULATORY_PREVIEW_FINDINGS } from "../../app/dev-fixtures/regulatory-review/preview-data";
 import { SitePriorityReview } from "./site-priority-review";
 import { CrawlReportScope } from "./full-site-report-scope";
+import { GDPR_POST_REJECT_FINDING_ID } from "../../lib/scans/post-reject-finding-copy";
 import { FullSiteExecutiveSummary } from "./full-site-executive-summary";
 
 test("crawl page overview and findings accept only evidence scoped to the selected page", () => {
@@ -84,6 +85,24 @@ test("single-page reviews offer scrolling only when there are more than two find
   assert.equal((scrolling.match(/data-finding-header/g) ?? []).length, 3);
   assert.doesNotMatch(render(1, 2), /Scroll for more findings/);
   assert.doesNotMatch(render(2, 3), /Scroll for more findings/);
+});
+
+test("grouped GDPR Reject findings link to the affected pages in the saved crawl", () => {
+  const pages = ["article", "compliance"].map(id => ({ id, url: `https://example.test/${id}`, homepage: false }));
+  const finding = sitePriorityFindingSchema.parse({
+    id: GDPR_POST_REJECT_FINDING_ID, title: "Non-essential activity after Reject",
+    summary: "Non-essential activity was observed after Reject on two pages.", status: "Partial concern", rank: 1,
+    pages, evidence: [], evidenceJson: {}, correctionSteps: [],
+  });
+  const render = (reviewFocus: "gdpr_eprivacy" | "ccpa_cpra") => renderToStaticMarkup(
+    <CrawlReportScope scanId="retained-crawl" pages={[]}>
+      <SitePriorityReview findings={[finding]} pending={false} sitewideAvailable scannedPages={4} reviewFocus={reviewFocus} />
+    </CrawlReportScope>
+  );
+  const html = render("gdpr_eprivacy");
+  assert.match(html, /2 affected pages/);
+  for (const page of pages) assert.ok(html.includes(`href="/app/scans/retained-crawl?reviewFocus=gdpr_eprivacy&amp;reportPage=${page.id}#report-top-issues"`));
+  assert.doesNotMatch(render("ccpa_cpra"), /Non-essential activity after Reject/);
 });
 
 test("site and page carousels expose inline navigation and start with one collapsed finding", () => {

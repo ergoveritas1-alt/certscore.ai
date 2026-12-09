@@ -136,10 +136,12 @@ export function captureKlaroConfiguration(page: Page | Frame, allowScopedCookie 
 
 export async function captureKlaroBaseline(control: Locator, action: "accept" | "reject"): Promise<KlaroBaseline | undefined> {
   const [local, configuration] = await Promise.all([
-    captureRenderedKlaroStorage(control.page()).catch(() => undefined),
+    action === "accept" ? captureRenderedKlaroStorage(control.page()).catch(() => undefined) : undefined,
     captureKlaroConfiguration(control.page(), true).catch(() => undefined),
   ]);
   if (!local && !configuration) {
+    // Reject requires the nonce-bound native save. A changed storage value
+    // alone can be a rewrite of an already-saved denial.
     return action === "reject"
       ? control.evaluate(armKlaroLocalRejectSave, randomUUID(), { timeout: 60 }).catch(() => undefined)
       : undefined;

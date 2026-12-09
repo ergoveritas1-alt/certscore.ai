@@ -16,6 +16,7 @@ import { decodeBoundedPolicyText } from "./policy-text-decoding";
 import { postAcceptEvidencePacketSchema } from "@certscore/contracts";
 import { projectPostAcceptForms, projectVerifiedPostAcceptForms } from "../../lib/scans/post-accept-form-projection";
 import type { CollectionSurfaceTableRow } from "../../lib/scans/collection-surface-table-row";
+import { boundMaterializedPrivacyNoticeEvidence, historicalPrivacyNoticeReportEvidence } from "./privacy-notice-report-evidence";
 import { buildHistoricalPrivacyNoticeReview, type HistoricalNoticeDocument } from "./historical-privacy-notice-review";
 import { checkOutdatedTransferDisclosure, OUTDATED_TRANSFER_DISCLOSURE_POLICY } from "../../lib/scans/outdated-transfer-disclosure-policy";
 import { POLICY_SUPPLEMENT_DISPOSITION, TRANSFER_FRAMEWORK_REASON, type TransferFrameworkAssessment } from "../../../../packages/certscore-contracts/src/audit-policy-provenance";
@@ -867,6 +868,7 @@ type RetainedPolicyTextArtifactEvidence = {
   artifactId: string;
   fileName: string;
   text?: string;
+  sourceText?: string;
   sha256?: string;
   sizeBytes?: number;
   uri?: string;
@@ -1954,7 +1956,7 @@ const readVerifiedPolicyText = createVerifiedPolicyTextCache();
 
 export async function readLocalV2DagPolicyTextArtifactFromS3(
   pointer: LocalV2DagLambdaArtifactPointer,
-): Promise<{ text: string; sha256: string; sizeBytes: number }> {
+) {
   if (pointer.sizeBytes === null || pointer.sizeBytes <= 0 || pointer.sizeBytes > 1_000_000 || !pointer.sha256) {
     throw new Error("Policy text artifact metadata is missing or outside the retained size bound.");
   }
@@ -1970,12 +1972,13 @@ export async function readLocalV2DagPolicyTextArtifactFromS3(
       body: await streamToBuffer(response.Body),
       expectedSha256: pointer.sha256,
       expectedSizeBytes: pointer.sizeBytes,
-  });
-  return {
-    text: decodeBoundedPolicyText(body),
-    sha256,
-    sizeBytes: body.byteLength,
-  };
+    });
+    return {
+      text: decodeBoundedPolicyText(body),
+      sourceText: decodeBoundedPolicyText(body, { preserveWhitespace: true }),
+      sha256,
+      sizeBytes: body.byteLength,
+    };
   });
 }
 
@@ -2012,7 +2015,7 @@ async function loadVerifiedPolicyTextArtifacts(input: {
     const reference = policySurfaceTextArtifactReference(surface);
     return reference ? [[reference.artifactId, reference] as const] : [];
   })).values()].slice(0, 16);
-  const retainedByPointer = new Map<string, Promise<{ text: string; sha256: string; sizeBytes: number }>>();
+  const retainedByPointer = new Map<string, ReturnType<typeof readLocalV2DagPolicyTextArtifactFromS3>>();
   const entries = await Promise.all(references.map(async (reference) => {
     const pointer = getLocalV2DagAuxiliaryArtifact(input.manifest, reference.fileName);
     if (!pointer) {
@@ -2035,6 +2038,7 @@ async function loadVerifiedPolicyTextArtifacts(input: {
         artifactId: reference.artifactId,
         fileName: reference.fileName,
         text: retained.text,
+        sourceText: retained.sourceText,
         sha256: retained.sha256,
         sizeBytes: retained.sizeBytes,
         uri: pointer.uri,
@@ -2214,8 +2218,58 @@ export async function loadLocalHistoricalPrivacyNoticeReplay(input: LocalHistori
     scanId, generatedAt: bundle.completedAt, sourceBundle, verifiedReplayOnly: true,
     artifactsById: await loadVerifiedLocalPolicyTextArtifacts({ bundle, localOutDir: archiveDir, manifest, archiveReplay: true }),
   };
-  const discovered = bundle.policySurfaceObservations;
   const finalUrl = getLocalV2FinalDocumentUrl(bundle) ?? bundle.normalizedUrl;
+  const postAcceptMetadata = getRecord(getRecord(manifest, "artifactMetadata"), "postAcceptPacketUri");
+  const packetUri = getString(getRecord(manifest, "pointers")?.postAcceptPacketUri);
+  const packetSha256 = getString(postAcceptMetadata?.sha256);
+  const packetSize = postAcceptMetadata?.sizeBytes;
+  const packetSuffix = "lanes/accept_observation/PostAcceptEvidencePacket.json";
+  let afterAcceptPacketPath: string | null = null;
+  let afterAcceptRegistration: string | null = null;
+  let postAccept: ReturnType<typeof projectVerifiedPostAcceptForms> | null = null;
+  if (packetUri && packetSha256 && typeof packetSize === "number") {
+    // Result exports use a short basename. Lambda parity retains the lane path.
+    const location = path.join(archiveDir, path.basename(manifestPath) === "manifest.json" ? "accept.json" : packetSuffix);
+    try {
+      const verified = await readVerified(location, { uri: packetUri, sha256: packetSha256, sizeBytes: packetSize }, packetSuffix);
+      const retained = postAcceptEvidencePacketSchema.safeParse(verified);
+      if (retained.success && retained.data.parentScanId === scanId &&
+          (retained.data.scanId === scanId || retained.data.scanId === `${scanId}:accept_observation`) &&
+          [finalUrl, bundle.normalizedUrl].includes(retained.data.normalizedUrl)) {
+        afterAcceptPacketPath = location;
+        afterAcceptRegistration = retained.data.acceptanceRegistration.status;
+        postAccept = projectVerifiedPostAcceptForms(projectPostAcceptEvidenceForReport({
+          packet: verifyPostAcceptPacketFormImages(retained.data), packetSha256,
+        }), scanId);
+      }
+    } catch {
+      // The notice and independently verified baseline inventory remain usable.
+    }
+  }
+  const review = buildRetainedPrivacyNoticeReview({
+    scanId, bundle, finalUrl, context, postAccept, afterAcceptPacketPath, afterAcceptRegistration, customerProfile: input.customerProfile,
+  });
+  const replay = {
+    ...review, version: "certscore.historical-privacy-notice-review.v1",
+    sourceBundle: { ...sourceBundle, path: path.resolve(bundlePath) },
+    sourceManifest: { ...manifestPointer, path: path.resolve(manifestPath) },
+  };
+  return { bundle, policyTextEvidenceContext: context, review: replay };
+}
+
+/** Apply the existing notice checks to verified retained documents from either reader. */
+export function buildRetainedPrivacyNoticeReview(input: {
+  scanId: string;
+  bundle: CanonicalEvidenceBundle;
+  finalUrl: string;
+  context: PolicyTextEvidenceContext;
+  postAccept: ReturnType<typeof projectVerifiedPostAcceptForms> | null;
+  afterAcceptPacketPath?: string | null;
+  afterAcceptRegistration: string | null;
+  customerProfile?: "sits";
+}) {
+  const { scanId, bundle, finalUrl, context, postAccept, afterAcceptPacketPath = null, afterAcceptRegistration } = input;
+  const discovered = bundle.policySurfaceObservations;
   const rootDomain = registrableDomain(new URL(finalUrl).hostname);
   const governing = { surfaces: [] as LocalV2PolicySurface[], unresolvedSupplementIds: [] as string[] };
   const policyModules = (bundle.modulesRun ?? []).filter(row => /policySurfaceScanner/i.test(row.moduleName));
@@ -2260,7 +2314,7 @@ export async function loadLocalHistoricalPrivacyNoticeReplay(input: LocalHistori
     if (surface !== primary && surface.selectionReasonCodes?.includes("material_gdpr_notice_supplement") && !applicable)
       coverageIssues.push(`material_supplement_applicability_unverified:${surface.observationId}`);
     const artifact = retained?.sha256 && retained.uri && retained.sizeBytes ? {
-      id: retained.artifactId, path: retained.localPath ?? path.join(archiveDir, retained.fileName), sha256: retained.sha256,
+      id: retained.artifactId, ...(retained.localPath ? { path: retained.localPath } : {}), sha256: retained.sha256,
       uri: retained.uri, sizeBytes: retained.sizeBytes,
     } : null;
     return { surface, applicable, artifact, limitations, artifactVerificationStatus: retained?.verificationStatus ?? "missing_reference",
@@ -2269,33 +2323,6 @@ export async function loadLocalHistoricalPrivacyNoticeReplay(input: LocalHistori
   });
 
   const passive = deriveCollectionSurfaceAssessment({ bundle, canonicalDocumentUrl: finalUrl, scanId, assessedAt: bundle.completedAt });
-  const postAcceptMetadata = getRecord(getRecord(manifest, "artifactMetadata"), "postAcceptPacketUri");
-  const packetUri = getString(getRecord(manifest, "pointers")?.postAcceptPacketUri);
-  const packetSha256 = getString(postAcceptMetadata?.sha256);
-  const packetSize = postAcceptMetadata?.sizeBytes;
-  const packetSuffix = "lanes/accept_observation/PostAcceptEvidencePacket.json";
-  let afterAcceptPacketPath: string | null = null;
-  let afterAcceptRegistration: string | null = null;
-  let postAccept: ReturnType<typeof projectVerifiedPostAcceptForms> | null = null;
-  if (packetUri && packetSha256 && typeof packetSize === "number") {
-    // Result exports use a short basename. Lambda parity retains the lane path.
-    const location = path.join(archiveDir, path.basename(manifestPath) === "manifest.json" ? "accept.json" : packetSuffix);
-    try {
-      const verified = await readVerified(location, { uri: packetUri, sha256: packetSha256, sizeBytes: packetSize }, packetSuffix);
-      const retained = postAcceptEvidencePacketSchema.safeParse(verified);
-      if (retained.success && retained.data.parentScanId === scanId &&
-          (retained.data.scanId === scanId || retained.data.scanId === `${scanId}:accept_observation`) &&
-          [finalUrl, bundle.normalizedUrl].includes(retained.data.normalizedUrl)) {
-        afterAcceptPacketPath = location;
-        afterAcceptRegistration = retained.data.acceptanceRegistration.status;
-        postAccept = projectVerifiedPostAcceptForms(projectPostAcceptEvidenceForReport({
-          packet: verifyPostAcceptPacketFormImages(retained.data), packetSha256,
-        }), scanId);
-      }
-    } catch {
-      // The notice and independently verified baseline inventory remain usable.
-    }
-  }
   const forms = {
     rows: [...passive.forms.map((form): CollectionSurfaceTableRow => ({
       id: form.formRef, form, capturedAt: "", snapshot: { status: "unavailable" },
@@ -2313,9 +2340,11 @@ export async function loadLocalHistoricalPrivacyNoticeReplay(input: LocalHistori
     .filter(event => event.documentUrl === finalUrl && isStartingPageVisit(event.scenario))
     .map(event => [event.eventId, event]));
   const services = (bundle.normalizedVendorObservations ?? []).map(vendor => {
-    const uses = [...new Set([
-      ...(vendor.matchedEvidenceIds ?? []), ...(vendor.matchSources ?? []).flatMap(row => row.sourceEventId ? [row.sourceEventId] : []),
-    ])].flatMap(eventId => {
+    // A cookie carried by a request can identify the cookie's owner without
+    // identifying the service contacted by that request.
+    const endpointEventIds = (vendor.matchSources ?? []).flatMap(source =>
+      source.sourceEventId && ["network_request", "script_url", "iframe_url", "endpoint_pattern"].includes(source.source) ? [source.sourceEventId] : []);
+    const uses = [...new Set(endpointEventIds)].flatMap(eventId => {
       const event = events.get(eventId);
       return event ? [{ evidenceRef: `networkEvent:${eventId}`, pageUrl: finalUrl, phase: event.scenario ?? null }] : [];
     });
@@ -2329,14 +2358,17 @@ export async function loadLocalHistoricalPrivacyNoticeReplay(input: LocalHistori
   });
   const complaintCoverage = summary.article13CoverageAssessments.some(row =>
     row.topic === "supervisory_authority" && row.coverageStatus === "sufficient");
+  const governingUrls = primary
+    ? uniqueStrings([primary.finalUrl, primary.normalizedUrl, primary.url, canonicalPolicySurfaceUrl(primary, finalUrl)]) : [];
+  const governingTransferExcerpts = summary.article13DisclosureSignals.flatMap(signal =>
+    signal.disclosureType === "international_transfers" && signal.status === "observed" && signal.evidenceText &&
+    signal.selectedPolicySectionUrl && governingUrls.includes(signal.selectedPolicySectionUrl) ? [signal.evidenceText] : []);
   const review = buildHistoricalPrivacyNoticeReview({
-    scanId, documents, forms, services, coverageIssues, customerProfile: input.customerProfile,
+    scanId, documents, governingDocumentId: primary?.observationId, governingTransferExcerpts, forms, services, coverageIssues, customerProfile: input.customerProfile,
     completeTopicIds: complaintCoverage ? ["DSE-017"] : [],
   });
-  const replay = {
-    version: "certscore.historical-privacy-notice-review.v1",
-    scanId, startingPageUrl: finalUrl, capturedAt: bundle.completedAt, sourceBundle: { ...sourceBundle, path: path.resolve(bundlePath) },
-    sourceManifest: { ...manifestPointer, path: path.resolve(manifestPath) },
+  return {
+    scanId, startingPageUrl: finalUrl, capturedAt: bundle.completedAt,
     governingDocumentId: primary?.observationId ?? null, coverageIssues,
     unresolvedSupplementCandidates: discovered.filter(surface => governing.unresolvedSupplementIds.includes(surface.observationId))
       .map(surface => ({ id: surface.observationId, url: surface.normalizedUrl ?? surface.url,
@@ -2357,7 +2389,37 @@ export async function loadLocalHistoricalPrivacyNoticeReplay(input: LocalHistori
       evidenceRefs: row.form.evidenceRefs.map(ref => ref.refId),
     })) }, ...review,
   };
-  return { bundle, policyTextEvidenceContext: context, review: replay };
+}
+
+function projectMaterializedPrivacyNotice(input: {
+  bundle: CanonicalEvidenceBundle;
+  finalUrl: string;
+  context: PolicyTextEvidenceContext;
+  manifest: Record<string, unknown>;
+  postAcceptReportProjection: Parameters<typeof projectVerifiedPostAcceptForms>[0];
+}) {
+  const { bundle, finalUrl, context, manifest, postAcceptReportProjection } = input;
+  const bundleUri = context.sourceBundle.uri;
+  if (context.sourceBundle.verificationStatus !== "verified" || !bundleUri) return undefined;
+  const prefix = bundleUri.slice(0, bundleUri.lastIndexOf("/") + 1);
+  const entries = Array.isArray(manifest.auxiliaryArtifacts) ? manifest.auxiliaryArtifacts : [];
+  const artifactsById = new Map<string, RetainedPolicyTextArtifactEvidence>();
+  for (const [id, artifact] of context.artifactsById ?? []) {
+    if (artifact.uri === `${prefix}auxiliary/${artifact.fileName}` &&
+        entries.filter(entry => isRecord(entry) && entry.fileName === artifact.fileName).length === 1) {
+      artifactsById.set(id, { ...artifact, text: artifact.sourceText });
+    }
+  }
+  const packet = bundle.postAcceptEvidence;
+  const accept = packet?.parentScanId === bundle.scanId &&
+    [bundle.scanId, `${bundle.scanId}:accept_observation`].includes(packet.scanId) &&
+    [finalUrl, bundle.normalizedUrl].includes(packet.normalizedUrl) ? packet : null;
+  const evidence = historicalPrivacyNoticeReportEvidence(buildRetainedPrivacyNoticeReview({
+    scanId: bundle.scanId, bundle, finalUrl, context: { ...context, artifactsById, verifiedReplayOnly: true },
+    postAccept: accept ? projectVerifiedPostAcceptForms(postAcceptReportProjection, bundle.scanId) : null,
+    afterAcceptRegistration: accept?.acceptanceRegistration.status ?? null,
+  }));
+  return boundMaterializedPrivacyNoticeEvidence(evidence);
 }
 
 export async function resolveLocalV2DagVisualEvidencePointer(
@@ -6031,6 +6093,7 @@ export function buildMaterializedLocalV2Detail(
     /** Already checksum-verified by the retained local artifact reader. */
     retainedScreenshotManifest?: Record<string, unknown> | null;
     policyTextEvidenceContext?: PolicyTextEvidenceContext;
+    verifiedNoticeManifest?: Record<string, unknown>;
     scanArtifactUri?: string | null;
     gdprNoticeOmissionReview?: unknown;
     /** Local retained-evidence evaluation only; no production caller enables it. */
@@ -6827,6 +6890,13 @@ export function buildMaterializedLocalV2Detail(
         ...acceptReceipt, contractVersion: POST_ACCEPT_REPORT_PROJECTION_VERSION,
         acceptanceExercised: false, postAcceptActivity: [],
       }) : null;
+  const noticeContext = options.policyTextEvidenceContext;
+  const noticeManifest = options.verifiedNoticeManifest;
+  const noticeCapture = !consentControlAssessment.scan.noGo && !localV2NoGo && canonicalDocumentUrl &&
+    noticeContext?.scanId === scanRecord.scan.id && noticeManifest && bundle.scanId === scanRecord.scan.id
+    ? projectMaterializedPrivacyNotice({ bundle, finalUrl: canonicalDocumentUrl, context: noticeContext, manifest: noticeManifest,
+        postAcceptReportProjection })
+    : undefined;
   const { acceptPathDiagnostic, ...postAcceptRuntimeProjection } = buildPostAcceptRuntimeProjection(
     postAcceptReportProjection,
     bundle.postAcceptLaneOutcome,
@@ -6919,9 +6989,6 @@ export function buildMaterializedLocalV2Detail(
       options.policyTextEvidenceContext?.sourceBundle.verificationStatus === "verified"
       ? fullSiteCrossPageRejectForScan(bundle.fullSiteCrossPageReject, scanRecord.scan.id, crawlDisplayUrl(canonicalDocumentUrl))
       : undefined,
-    individualSelection: !localV2NoGo && bundle.scanId === scanRecord.scan.id && bundle.resourceInventoryContext &&
-      bundle.individualSelection?.url === canonicalDocumentUrl &&
-      options.policyTextEvidenceContext?.sourceBundle.verificationStatus === "verified" ? bundle.individualSelection : undefined,
     ...postAcceptRuntimeProjection,
     ...buildGpcResponseRuntimeProjection(bundle),
     saleSharingOptOutLaneOutcome: bundle.scanId === scanRecord.scan.id &&
@@ -7340,6 +7407,7 @@ export function buildMaterializedLocalV2Detail(
       : [],
     primaryPolicyEnrichment: scanRecord.primaryPolicyEnrichment ?? policyEnrichmentRows.find((row) => row.pageType === "privacy_policy") ?? policyEnrichmentRows[0] ?? null,
     runtimeArtifacts,
+    retainedPrivacyNotice: noticeCapture,
     ...(runtimeArtifacts.accessibilityAudit ? {
       accessibilityRuleExamples: accessibilityExamples(runtimeArtifacts.accessibilityAudit.observation),
       accessibilityRuleCounts: accessibilityExamples(runtimeArtifacts.accessibilityAudit.observation).map(example => ({
@@ -7575,6 +7643,15 @@ async function materializeLocalV2DagScanDetailUncached(
             bundleSha256:input.scanArtifactSha256,manifestSha256:input.manifestArtifactSha256,
           }),
           consentControlGeometryEvidence,
+          ...(!shouldReadLocalOutDir && verifiedArtifactChainAvailable && remoteManifest &&
+            remoteManifest.scanId === scanRecord.scan.id &&
+            getRecord(remoteManifest, "pointers")?.manifestUri === input.manifestArtifactUri &&
+            getRecord(remoteManifest, "pointers")?.scanArtifactUri === input.scanArtifactUri &&
+            input.scanArtifactUri?.endsWith(`/${scanRecord.scan.id}/CanonicalEvidenceBundle.json`) &&
+            input.manifestArtifactUri?.endsWith(`/${scanRecord.scan.id}/LocalV2DagLambdaManifest.json`) &&
+            input.scanArtifactUri.slice(0, input.scanArtifactUri.lastIndexOf("/")) ===
+              input.manifestArtifactUri.slice(0, input.manifestArtifactUri.lastIndexOf("/"))
+            ? { verifiedNoticeManifest: remoteManifest } : {}),
           gdprTransparencyEvidenceProfile: input.gdprTransparencyEvidenceProfile,
           retainedScreenshotManifest: shouldReadLocalOutDir && verifiedArtifactChainAvailable ? remoteManifest : null,
           localOutDir: shouldReadLocalOutDir ? input.outDir : null,
