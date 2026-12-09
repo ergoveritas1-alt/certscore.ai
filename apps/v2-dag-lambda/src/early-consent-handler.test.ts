@@ -24,8 +24,9 @@ import { CONSENT_CLICK_CHECKPOINT_FILES, verifyConsentClickCheckpoint } from "./
 const sha = (data: string | Buffer) => createHash("sha256").update(data).digest("hex");
 const url = "https://93.184.215.14/";
 const actions = ["accept", "reject"] as const;
+const osanoScript = "https://cmp.osano.com/offline/cmp-fixture/osano.js";
 
-test("Action workers use the real prepared dispatch, release store and retained receipt path", { timeout: 95_000 }, async t => {
+test("Action workers use the real prepared dispatch, release store and retained receipt path", { timeout: 155_000 }, async t => {
   for (const [name, value] of Object.entries({
     [POST_ACCEPT_WORKER_FEATURE_FLAG]: "1",
     [POST_REFUSAL_REJECT_WORKER_FEATURE_FLAG]: "1",
@@ -43,7 +44,7 @@ test("Action workers use the real prepared dispatch, release store and retained 
     t.after(() => { if (prior === undefined) delete process.env[name]; else process.env[name] = prior; });
   }
   t.mock.method(dns, "lookup", async (hostname: string) => {
-    assert.equal(hostname, "track.hubspot.com", "Only the intercepted tracker needs a DNS answer");
+    assert.ok(["track.hubspot.com", "cmp.osano.com"].includes(hostname), "Only intercepted fixture URLs need DNS");
     return [{address: "93.184.215.14", family: 4}];
   });
   const workspaceRoot = await mkdtemp(path.join(tmpdir(), "certscore-early-handler-"));
@@ -55,12 +56,13 @@ test("Action workers use the real prepared dispatch, release store and retained 
     { mode: "registered_flag_off", region: "us-west-1" },
     { mode: "registered_flag_on", region: "us-west-1" },
     ...LOCAL_V2_DAG_LAMBDA_AWS_REGIONS.flatMap(region => [
-      { mode: "blocked", region }, { mode: "delayed_borlabs_redirect", region },
+      { mode: "blocked", region }, { mode: "delayed_borlabs_redirect", region }, { mode: "delayed_osano", region },
     ] as const),
   ] as const;
   for (const {mode, region} of cases) await t.test(`${region} ${mode}`, async sub => {
     const delayedRedirect = mode === "delayed_borlabs_redirect";
-    const registered = mode === "registered_flag_off" || mode === "registered_flag_on" || delayedRedirect;
+    const osano = mode === "delayed_osano";
+    const registered = mode === "registered_flag_off" || mode === "registered_flag_on" || delayedRedirect || osano;
     const expectedEarly = mode !== "flag_off" && mode !== "registered_flag_off";
     if (!expectedEarly) delete process.env.CERTSCORE_EARLY_CONSENT_NAVIGATION_ENABLED;
     else process.env.CERTSCORE_EARLY_CONSENT_NAVIGATION_ENABLED = "1";
@@ -90,8 +92,9 @@ test("Action workers use the real prepared dispatch, release store and retained 
         { ...config, resolver: { kind: "canonical_cmp_registry", recipeSetId: "canonical-consent-control-reject-v23" } },
     });
     const parentDispatchSha256 = postRefusalParentDispatchSha256(payload);
-    const rejectLabel = registered ? "Accept essential cookies" : "Reject all";
-    const borlabsState = registered ? `
+    const rejectLabel = osano ? "Reject Non-Essential" : registered ? "Accept essential cookies" : "Reject all";
+    const rejectSelector = osano ? "button.osano-cm-denyAll" : "#reject";
+    const borlabsState = registered && !osano ? `
       let grants = { essential: false, analytics: false };
       window.borlabsCookieConfig = { settings: { dialogShowDialog: true }, services: {
         essential: { id: "essential", serviceGroupId: "essential" }, analytics: { id: "analytics", serviceGroupId: "statistics" },
@@ -107,7 +110,31 @@ test("Action workers use the real prepared dispatch, release store and retained 
         }
       });
       document.querySelector("section").hidden = false;` : "";
-    const fixtureHtml = `<!doctype html>
+    const osanoState = `
+      let state = {ESSENTIAL:"ACCEPT",STORAGE:"DENY",ANALYTICS:"DENY",MARKETING:"DENY",PERSONALIZATION:"DENY",OPT_OUT:"DENY"};
+      const listeners = [];
+      window.Osano = {cm:{getConsent:()=>({...state}),addEventListener:(name,fn)=>{if(name==="osano-cm-consent-saved")listeners.push(fn);}}};
+      const banner = document.querySelector("section");
+      banner.addEventListener("click", event => {
+        if (!event.isTrusted) return;
+        const accepting = event.target.id === "accept";
+        const saved = {...state,OPT_OUT:accepting?"DENY":"ACCEPT"};
+        if (accepting) for(const key of ["ANALYTICS","MARKETING","PERSONALIZATION"]) saved[key]="ACCEPT";
+        const receipt = JSON.stringify({consent:{...saved,iab:{v2:{p:{c:{},li:{}},v:{c:{},li:{}}}},extUsrData:""},consentTimestamp:Date.now()});
+        localStorage.setItem("osano_consentmanager",receipt);
+        document.cookie = "osano_consentmanager="+receipt+";Path=/;Secure";
+        // The exposed API does not see the Reject write, as in a duplicate store.
+        if (accepting) {state=saved;listeners.forEach(fn=>fn(state));}
+        banner.hidden = true;
+        fetch("/clicked/"+event.target.id);
+      });
+      banner.hidden = false;`;
+    const fixtureHtml = osano ? `<!doctype html>
+      <section hidden class="osano-cm-window" role="dialog" aria-label="Cookie consent">
+        <p>Choose whether to allow optional cookies.</p>
+        <button id="accept" class="osano-cm-accept-all">Accept all</button>
+        <button id="reject" class="osano-cm-denyAll">${rejectLabel}</button>
+      </section><script async src="${osanoScript}"></script>` : `<!doctype html>
       <section ${delayedRedirect ? "hidden" : ""} ${registered ? 'id="BorlabsCookieBox" class="brlbs-cmpnt-dialog brlbs-cmpnt-dialog-box-entrance"' : 'class="cookie-banner"'}
         role="dialog" aria-label="Cookie consent"><p>Choose whether to allow optional cookies.</p>
         <button id="accept" class="brlbs-btn-accept-all">Accept all</button>
@@ -141,6 +168,11 @@ test("Action workers use the real prepared dispatch, release store and retained 
           if (request === target) {
             visits.push(performance.now());
             return route.fulfill({ contentType: "text/html", body: fixtureHtml });
+          }
+          if (osano && request === osanoScript) {
+            // A normal six-second proof-first worker cannot wait for this banner.
+            await delay(6_750);
+            return route.fulfill({contentType: "text/javascript", body: osanoState});
           }
           if (delayedRedirect && request === new URL("/borlabs-cookie.js", url).href) {
             // A worker that navigates at release cannot see the banner while proof is fresh.
@@ -218,9 +250,9 @@ test("Action workers use the real prepared dispatch, release store and retained 
       assert.deepEqual(clicks, []);
       assert.equal([...objects.keys()].some(key => key.endsWith("ClickCheckpoint.json")), false);
     } else {
-      if (delayedRedirect) {
+      if (delayedRedirect || osano) {
         await delay(Math.max(0, Math.max(...visits) + 5_750 - performance.now()));
-        assert.deepEqual(clicks, [], "No input while the redirected page waits for proof");
+        assert.deepEqual(clicks, [], "No input while the page waits for proof");
       }
       const releaseStartedAt = performance.now();
       const issuedAtMs = Date.now();
@@ -229,8 +261,8 @@ test("Action workers use the real prepared dispatch, release store and retained 
         requestedTargetSha256: sha(url), documentSha256: sha(target) };
       const accept: AcceptFirstLayerProof = { ...scope, ...hashes, version: "certscore.accept-first-layer-proof.v1",
         selectorSha256: sha("#accept"), labelSha256: sha("Accept all"), exactSelector: "#accept" };
-      const reject: RejectFirstLayerProof = { ...scope, exactSelector: "#reject", outcome: "qualified",
-        binding: { ...hashes, documentTokenSha256: sha("loader"), selectorSha256: sha("#reject"),
+      const reject: RejectFirstLayerProof = { ...scope, exactSelector: rejectSelector, outcome: "qualified",
+        binding: { ...hashes, documentTokenSha256: sha("loader"), selectorSha256: sha(rejectSelector),
           labelSha256: sha(rejectLabel), selectorEvidence: "verified_geometry", labelMatch: "exact" } };
       let releasedAccept = accept;
       let releasedReject = reject;
@@ -288,6 +320,13 @@ test("Action workers use the real prepared dispatch, release store and retained 
         assert.ok(retained);
         const packet = postRefusalEvidencePacketSchema.parse(JSON.parse(retained.bytes.toString()));
         assert.equal(packet.refusalRegistration.status, "confirmed");
+        if (osano) {
+          assert.match(packet.resolver.recipeId ?? "", /^canonical-cmp:Osano:reject:/);
+          assert.equal(packet.decisionEvidence?.osanoReceiptEvidence?.policyVersion, "osano_host_only_json_receipt.v1");
+          assert.equal(packet.decisionEvidence?.decision, "denied");
+          assert.equal(packet.actionControlProof?.accessibleLabel, "Reject Non-Essential");
+          assert.ok(packet.interactionDiagnostics?.resolver.snapshots.every(snapshot => snapshot.source !== "canonical_geometry"));
+        }
         if (delayedRedirect) {
           assert.equal(packet.timing.observationExitReason, "non_essential_request_observed");
           const acceptPacket = [...objects].find(([key]) => key.endsWith("/PostAcceptEvidencePacket.json"))?.[1];

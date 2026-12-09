@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto';
 import type {BrowserContext,Page,Frame,Locator} from 'playwright';
-import {decodeOsanoReceipt,osanoReceiptEvidenceSchema,osanoReceiptDecision,OSANO_RECEIPT_PROTOCOL_SHA256,type ConsentConfirmationReason} from '@certscore/contracts';
+import {decodeOsanoReceipt,osanoReceiptEvidenceSchema,osanoReceiptDecision,OSANO_RECEIPT_PROTOCOL_SHA256,OSANO_HOST_ONLY_RECEIPT_PROTOCOL_SHA256,type ConsentConfirmationReason} from '@certscore/contracts';
 import {captureExactCookieWrite} from './exact-cookie-write-capture.js';
 import {receiptCaptureToken,retainReceiptCookies,retainReceiptWrites} from './consent-receipt-capture.js';
 import type {ActionStateWrite,SemanticState} from './consent-action-semantic-state.js';
@@ -55,9 +55,15 @@ export function verifyOsanoReceipt(input:{baseline:OsanoReceiptBaseline;facts:Fa
   if(write.value!==c.value||exact.valueHash!==sha(c.value)||f.localValue!==c.value)return fail('receipt_readback_mismatch');
   const decoded=decodeOsanoReceipt(c.value,c.domain.replace(/^\./,''));
   if(!decoded)return fail('receipt_format_unsupported');
+  // The reviewed writer emits plaintext JSON only when it omits Domain.
+  if(decoded.encoding==='json'&&(c.domain!==new URL(b.documentUrl).hostname ||
+    /;\s*domain(?:\s*=|\s*(?:;|$))/i.test(write.cookieAssignment!)))return fail('receipt_identity_changed');
   // Both the receipt's own save clock and our observed setter must be fresh.
   if(decoded.consentTimestamp<input.actionAt||decoded.consentTimestamp>write.observedAtEpochMs)return fail('no_fresh_decision');
-  const proof=osanoReceiptEvidenceSchema.safeParse({policyVersion:'osano_complete_cookie_receipt.v1',protocolSourceSha256:OSANO_RECEIPT_PROTOCOL_SHA256,
+  const protocol=decoded.encoding==='json'
+    ? {policyVersion:'osano_host_only_json_receipt.v1',protocolSourceSha256:OSANO_HOST_ONLY_RECEIPT_PROTOCOL_SHA256}
+    : {policyVersion:'osano_complete_cookie_receipt.v1',protocolSourceSha256:OSANO_RECEIPT_PROTOCOL_SHA256};
+  const proof=osanoReceiptEvidenceSchema.safeParse({...protocol,
     writeBinding:'exact_document_cookie_assignment',scope:'non_tcf_optional_categories',documentSha256:sha(b.documentUrl),configurationSha256:b.configurationSha256,
     cookieIdentitySha256:id,stateSha256:sha(c.value),baselineCapturedAtEpochMs:b.capturedAtEpochMs,baselineWriteSequence:b.lastSequence,writeSequence:write.sequence,
     writtenAtEpochMs:Math.round(write.observedAtEpochMs),consentTimestamp:decoded.consentTimestamp,readAtEpochMs:input.readAt,categories:decoded.categories});
@@ -70,6 +76,7 @@ export async function readVerifiedOsanoReceipt(context:BrowserContext,scope:Page
   const token=receiptCaptureToken(scope),url=scope.url();
   const [facts,cookies]=await Promise.all([scope.evaluate(readFacts).catch(()=>undefined),context.cookies(url).catch(()=>undefined)]);
   if(!facts||!cookies||scope.url()!==url||url!==baseline.documentUrl)return;
-  retainReceiptWrites(token,facts.writes);retainReceiptCookies(token,cookies,'osano_consentmanager');
+  retainReceiptCookies(token,cookies,'osano_consentmanager',true);
+  retainReceiptWrites(token,facts.writes.filter(write=>write.name==='osano_consentmanager'));
   return verifyOsanoReceipt({baseline,facts,cookies,actionAt,readAt:Date.now(),onDiagnostic});
 }

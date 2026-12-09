@@ -144,7 +144,7 @@ test("high-exposure CMP Reject recipes require stable controls and retained stat
     ["TrustArc", ".trustarc-declineall-btn", "notice_gdpr_prefs"],
     ["Sourcepoint", ".sp_choice_type_REJECT_ALL", "_sp_user_consent"],
     ["Didomi", "#didomi-notice-disagree-button", "didomi_token"],
-    ["Osano", ".osano-cm-deny-all", "osano_consentmanager"],
+    ["Osano", ".osano-cm-deny-all, .osano-cm-denyAll", "osano_consentmanager"],
     ["Consentmanager", "a.cmpboxbtnno", "__cmpconsent"],
     ["HubSpot Consent Banner", "#hs-eu-decline-button", "__hs_cookie_cat_pref"],
     ["Ketch", "#ketch-banner-button-secondary", "ketch_consent"],

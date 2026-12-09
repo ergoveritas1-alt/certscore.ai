@@ -1084,7 +1084,7 @@ export const KNOWN_CMP_REGISTRY: KnownCmpDefinition[] = [
       kind: "cmp_api_consent_state_changed",
       provider: "osano",
     },
-    rejectControlSelectors: [".osano-cm-deny-all"],
+    rejectControlSelectors: [".osano-cm-deny-all", ".osano-cm-denyAll"],
     recipeVersion: "v3",
     role: "consent management platform",
     standards: ["gpc"],

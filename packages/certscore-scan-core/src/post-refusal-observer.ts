@@ -1330,16 +1330,20 @@ export async function runPostRefusalObserver(
     const initialActionSearchTimeoutMs = actionSearchTimeoutMs - adaptiveExtensionMs;
     const passiveProof = firstLayerProof;
     const drupalNoThanks = passiveProof?.binding.drupalNoThanks;
-    const exactOneTrust = passiveProof?.exactSelector === "#onetrust-reject-all-handler" && authorizedExactTargetUrl &&
+    // The older Osano banner uses a camel-case Reject class. A verified exact
+    // control can use the named main-frame resolver without scanning other CMPs.
+    const exactRecipeProvider = passiveProof?.exactSelector === "#onetrust-reject-all-handler" ? "OneTrust"
+      : passiveProof?.exactSelector === "button.osano-cm-denyAll" && !passiveProof.binding.labelSource ? "Osano" : undefined;
+    const exactMainFrameRecipe = exactRecipeProvider && passiveProof && authorizedExactTargetUrl &&
       passiveProof.binding.documentSha256 === hashValue(normalizeTargetUrl(authorizedExactTargetUrl)) &&
       rejectFirstLayerProofMatches(passiveProof, input.parentScanId ?? input.scanId, input.url,
         passiveProof.binding.parentDispatchSha256, resolverStartedAtMs)
-      ? actionRecipes.find(recipe => recipe.cmpId === "OneTrust" && isRegisteredLoadingConsentRecipe(recipe, "reject"))
+      ? actionRecipes.find(recipe => recipe.cmpId === exactRecipeProvider && isRegisteredLoadingConsentRecipe(recipe, "reject"))
       : undefined;
-    const controlProofDeadlineAtMs = passiveProof && (drupalNoThanks || exactOneTrust)
+    const controlProofDeadlineAtMs = passiveProof && (drupalNoThanks || exactMainFrameRecipe)
       ? Math.min(passiveProof.expiresAtMs, resultBudgetDeadlineAtMs ?? Infinity) : resultBudgetDeadlineAtMs;
     const initialSearchDeadline = Math.min(resolverStartedAtMs + initialActionSearchTimeoutMs,
-      exactOneTrust ? controlProofDeadlineAtMs ?? Infinity : Infinity);
+      exactMainFrameRecipe ? controlProofDeadlineAtMs ?? Infinity : Infinity);
     const drupalScope = DRUPAL_NO_THANKS_REJECT_CONTROL;
     const drupalRecipe = drupalNoThanks && authorizedExactTargetUrl &&
       passiveProof.binding.documentSha256 === hashValue(normalizeTargetUrl(authorizedExactTargetUrl)) &&
@@ -1367,16 +1371,16 @@ export async function runPostRefusalObserver(
     };
     const focusedResolution = initialActionSearchTimeoutMs > 0 && exactCookieInformation
       ? await probeExactCookieInformation(250, effectiveSignal, true) : undefined;
-    const resolveExactOneTrust = async (recipe: PostRefusalActionRecipe): Promise<DeterministicRecipeResolution> => {
+    const resolveExactMainFrame = async (recipe: PostRefusalActionRecipe, selector: string): Promise<DeterministicRecipeResolution> => {
       const remaining = initialSearchDeadline - Date.now();
       if (remaining <= 0) return {status:"not_found"};
       const deadlineSignal = AbortSignal.any([effectiveSignal, AbortSignal.timeout(remaining)]);
       return readWithinActionBoundary(() => waitForDeterministicRecipe(page!, [recipe],
         remaining, deadlineSignal, recordResolverSnapshot, actionDiscovery,
-        true, undefined, false, "#onetrust-reject-all-handler"), {status:"not_found"}, initialSearchDeadline, deadlineSignal);
+        true, undefined, false, selector), {status:"not_found"}, initialSearchDeadline, deadlineSignal);
     };
-    const readiness = exactOneTrust && initialActionSearchTimeoutMs > 0
-      ? {documentReady:true,resolution:await resolveExactOneTrust(exactOneTrust)}
+    const readiness = exactMainFrameRecipe && passiveProof && initialActionSearchTimeoutMs > 0
+      ? {documentReady:true,resolution:await resolveExactMainFrame(exactMainFrameRecipe, passiveProof.exactSelector)}
       : drupalNoThanks
       ? {documentReady:true, resolution:drupalRecipe ? await waitForDeterministicRecipe(page,
           [{...drupalRecipe, controlSelector:drupalScope.bannerSelector}],
@@ -1419,7 +1423,7 @@ export async function runPostRefusalObserver(
         ));
     if (
       resolution.status === "not_found" &&
-      adaptiveExtensionMs > 0 && !drupalNoThanks && !exactOneTrust &&
+      adaptiveExtensionMs > 0 && !drupalNoThanks && !exactMainFrameRecipe &&
       await hasCredibleLateConsentSignal({
         context,
         diagnosticGeometry: resolution.diagnosticGeometry,
@@ -1561,7 +1565,7 @@ export async function runPostRefusalObserver(
     // One shared trial/recovery allowance also covers an opacity transition
     // discovered by final proof. Do not restart it after the search expires.
     const actionReadinessDeadline = Math.min(Date.now() + (input.allowCanonicalRejectDiscovery ? 3_000 : 2_500),
-      (drupalNoThanks || exactOneTrust) ? controlProofDeadlineAtMs ?? Infinity : Infinity);
+      (drupalNoThanks || exactMainFrameRecipe) ? controlProofDeadlineAtMs ?? Infinity : Infinity);
     try {
       // The bounded exact probe already tested the same scoped control's
       // actionability. The dispatch still rebinds the actual element, checks
@@ -1594,12 +1598,12 @@ export async function runPostRefusalObserver(
         effectiveSignal,
         undefined,
         undefined,
-        Boolean(exactOneTrust),
+        Boolean(exactMainFrameRecipe),
         undefined,
         false,
-        exactOneTrust ? "#onetrust-reject-all-handler" : undefined,
+        exactMainFrameRecipe ? passiveProof?.exactSelector : undefined,
       ) : { status: "not_found" };
-      if (reResolution.status === "not_found" && !drupalNoThanks && !exactOneTrust && input.allowCanonicalRejectDiscovery && actionabilityRecoveryRemaining() > 0) {
+      if (reResolution.status === "not_found" && !drupalNoThanks && !exactMainFrameRecipe && input.allowCanonicalRejectDiscovery && actionabilityRecoveryRemaining() > 0) {
         reResolution = await waitForCanonicalRejectControlRecipe(
           page,
           Math.min(500, actionabilityRecoveryRemaining()),
