@@ -87,8 +87,11 @@ export function localKlaroScanEnabled(env: LocalKlaroEnvironment) {
 export function localKlaroFixtureOrigin(env: LocalKlaroEnvironment) {
   const value = env.CERTSCORE_FULL_SITE_KLARO_FIXTURE_ORIGIN;
   if (!localKlaroScanEnabled(env) || env.CERTSCORE_FULL_SITE_KLARO_LIVE_FIXTURES === "1" ||
-    !value || !/^http:\/\/127\.0\.0\.1:\d+$/.test(value) || !URL.canParse(value) || new URL(value).origin !== value) return;
-  return value;
+      !value || !URL.canParse(value) || new URL(value).origin !== value) return;
+  const httpFixture = /^http:\/\/127\.0\.0\.1:\d+$/.test(value);
+  const trustedHttpsFixture = env.CERTSCORE_LOCAL_KLARO_TRUSTED_HTTPS === "1" &&
+    isKlaroLoopbackHomepage(value + "/") && value.startsWith("https://");
+  if (httpFixture || trustedHttpsFixture) return value;
 }
 
 export function isLocalKlaroFixtureHomepage(url: string, env: LocalKlaroEnvironment) {
