@@ -168,7 +168,7 @@ test("retained AE partial scheduling retains only complete fresh proof and never
   }
 });
 
-test("settled Osano Accept uses one bounded refresh and retains only the same verified control", async () => {
+test("settled Osano controls use one bounded refresh and retain only verified matching controls", async () => {
   const scenarios = [
     {state: "interactive", mode: "complete", outcome: "retained"},
     {state: "complete", mode: "complete", outcome: "retained"},
@@ -179,6 +179,11 @@ test("settled Osano Accept uses one bounded refresh and retains only the same ve
     {state: "complete", mode: "frame_churn", outcome: "document_changed"},
     {state: "complete", mode: "different_label", outcome: "invalid_capture"},
     {state: "complete", mode: "unverified_cmp", outcome: "ineligible"},
+    {state: "interactive", mode: "pair_loaded", outcome: "retained"},
+    {state: "interactive", mode: "pair_still_interactive", outcome: "invalid_capture"},
+    {state: "interactive", mode: "pair_short_budget", outcome: "retained"},
+    {state: "interactive", mode: "pair_changed_reject", outcome: "invalid_capture"},
+    {state: "interactive", mode: "pair_changed_loader", outcome: "document_changed"},
   ] as const;
   for (const {state, mode, outcome} of scenarios) {
     const f = setup();
@@ -206,16 +211,29 @@ test("settled Osano Accept uses one bounded refresh and retains only the same ve
     inspection.candidates = [{candidateId: "candidate_0", role: "decision", unresolvedIntents: []}];
     Object.assign(inspection.captureCoverage!, {frameCount, capturedFrameCount: frameCount,
       documentReadyState: state, documentAndFramesStable: state === "interactive"});
-    f.dependencies.moduleDeadlineAtMs = f.now() + (mode === "budget" ? 649 : 900);
+    const paired = mode.startsWith("pair_");
+    const extendedWait = paired && mode !== "pair_short_budget";
+    if (paired) {
+      const rejectSelector = "button.osano-cm-denyAll";
+      observation.controls.push({label: "Reject Non-Essential", actionType: "reject_all", selectorHint: rejectSelector,
+        tagName: "button", visible: true});
+      geometry.candidates.push({...geometry.candidates[0]!, candidateId: "candidate_1", actionType: "reject_all",
+        label: "Reject Non-Essential", selectorHint: rejectSelector, exactNativeAcceptSelectorVerified: undefined,
+        exactNativeRejectSelectorVerified: true});
+      inspection.retainedCandidateCount++;
+      inspection.candidates.push({candidateId: "candidate_1", role: "decision", unresolvedIntents: []});
+    }
+    f.dependencies.moduleDeadlineAtMs = f.now() + (mode === "budget" ? 649 : extendedWait ? 4_000 : 900);
     const waits: number[] = [];
     const refresh = createFinalConsentGeometryRefresh({...f.dependencies,
       async waitForDocumentComplete(timeoutMs) {
         waits.push(timeoutMs);
-        f.setNow(f.now() + timeoutMs);
+        f.setNow(f.now() + (extendedWait && mode !== "pair_still_interactive" ? 1_800 : timeoutMs));
+        if (mode === "pair_changed_loader") f.state.documentIdentity.token = "different-loader";
       },
       async capture({timeoutMs}) {
         f.counts.capture++;
-        assert.equal(timeoutMs, state === "interactive" ? 400 : 650);
+        assert.equal(timeoutMs, extendedWait ? 1_100 : state === "interactive" ? 400 : 650);
         f.setNow(f.now() + (mode === "late" ? timeoutMs : 100));
         const fresh = structuredClone(geometry);
         fresh.capturedAt = new Date(f.now()).toISOString();
@@ -226,6 +244,11 @@ test("settled Osano Accept uses one bounded refresh and retains only the same ve
         if (mode === "navigation") f.state.documentIdentity.token = "different-loader";
         if (mode === "frame_churn") f.state.frameRevision++;
         if (mode === "different_label") fresh.candidates[0]!.label = "Allow all";
+        if (mode === "pair_changed_reject") fresh.candidates[1]!.label = "Reject All";
+        if (mode === "pair_still_interactive") {
+          fresh.controlInspection!.structuralCoverage = "limited";
+          fresh.controlInspection!.captureCoverage!.documentReadyState = "interactive";
+        }
         return fresh;
       },
     });
@@ -234,8 +257,8 @@ test("settled Osano Accept uses one bounded refresh and retains only the same ve
     const attempted = mode !== "budget" && mode !== "unverified_cmp";
     assert.equal(result.outcome, outcome, mode);
     assert.equal(result.attempted, attempted, mode);
-    assert.deepEqual(waits, attempted && state === "interactive" ? [250] : []);
-    assert.equal(f.counts.capture, attempted ? 1 : 0);
+    assert.deepEqual(waits, attempted && state === "interactive" ? [extendedWait ? 2_500 : 250] : []);
+    assert.equal(f.counts.capture, attempted && mode !== "pair_changed_loader" ? 1 : 0);
     assert.equal(f.counts.commit, outcome === "retained" ? 1 : 0);
     assert.equal((await refresh(f.input)).outcome, "already_considered");
     assert.deepEqual(f.input, before);
