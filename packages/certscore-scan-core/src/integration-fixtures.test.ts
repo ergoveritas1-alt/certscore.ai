@@ -537,8 +537,12 @@ test("pre-consent runtime scanner retains first-layer accept and reject controls
       true,
       "scanner should classify the first-layer reject control",
     );
-    assert.equal(timingLabels.includes("consent geometry page access"), true);
-    assert.equal(timingLabels.includes("consent geometry DOM capture"), true);
+    const geometry = JSON.parse(await readFile(path.join(
+      tempRoot, "consent-simple-accept-reject", "ConsentControlGeometryEvidence.json",
+    ), "utf8")) as ConsentControlGeometryArtifact;
+    assert.equal(geometry.summary.firstLayerAccept, true);
+    assert.equal(geometry.summary.firstLayerReject, true);
+    assert.equal(geometry.pageUrl, observation?.documentUrl);
     assert.equal(
       timingLabels.includes("late consent control screenshot skipped"),
       true,
