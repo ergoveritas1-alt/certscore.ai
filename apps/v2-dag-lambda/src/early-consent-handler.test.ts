@@ -218,8 +218,11 @@ test("Action workers use the real prepared dispatch, release store and retained 
     } };
     const invocations: string[] = [];
     const rejectNotices: Parameters<NonNullable<WorkerOptions["onRejectPacketReady"]>>[0][] = [];
+    // The delayed Osano page takes 6.75 seconds before it can accept input.
+    // Leave room for the full Reject observation and packet upload in this harness.
     const preparations = dedicatedConsentLanes({
-      payload, signalFor: () => AbortSignal.timeout(16_000), deadlineAtMs: Date.now() + 15_000, s3Client, s3GetClient,
+      payload, signalFor: () => AbortSignal.timeout(osano ? 22_000 : 16_000),
+      deadlineAtMs: Date.now() + (osano ? 22_000 : 15_000), s3Client, s3GetClient,
       lambdaClient: { async send(command, options) {
         const dispatch = JSON.parse(Buffer.from(command.input.Payload!).toString("utf8"));
         invocations.push(dispatch.workerLane);
@@ -319,7 +322,7 @@ test("Action workers use the real prepared dispatch, release store and retained 
         const retained = objects.get(key);
         assert.ok(retained);
         const packet = postRefusalEvidencePacketSchema.parse(JSON.parse(retained.bytes.toString()));
-        assert.equal(packet.refusalRegistration.status, "confirmed");
+        assert.equal(packet.refusalRegistration.status, "confirmed", JSON.stringify(packet.confirmationDiagnostics));
         if (osano) {
           assert.match(packet.resolver.recipeId ?? "", /^canonical-cmp:Osano:reject:/);
           assert.equal(packet.decisionEvidence?.osanoReceiptEvidence?.policyVersion, "osano_host_only_json_receipt.v1");
