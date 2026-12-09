@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { buildConsentActionControlProof } from "../../../packages/certscore-scan-core/src/cmp-action-control-proof.js";
 import test from "node:test";
 import { chromium, type Locator } from "playwright";
 import { deriveAcceptFirstLayerProof, scopedConsentActionWindowMs, type AcceptFirstLayerProof } from "@certscore/scan-core/accept-first-layer-gate";
@@ -45,8 +46,12 @@ for (const example of [
   const rerender = example.url === "https://bt.com/" || smartling;
   const oneTrust = example.selector.startsWith("#onetrust-");
   const fictionZone = example.url === "https://fictionzone.net/";
-  const scenario = changedLabel ? "blocks a changed label after a transient element-read failure"
-    : `retains its exact ${example.action} click ${rerender ? "after a transient element-read failure" : "after the old deadline"}`;
+  const retiredDeadline = !rerender;
+  const retiredLabelException = smartling && !changedLabel;
+  const scenario = retiredDeadline ? `blocks ${example.action} after the standard deadline`
+    : changedLabel ? "blocks a changed label after a transient element-read failure"
+    : retiredLabelException ? "blocks the retired label exception after an element-read failure"
+    : `retains its exact ${example.action} click after a transient element-read failure`;
   test(`${example.url} ${scenario}`, { timeout: 30_000 }, async t => {
     const browser = await chromium.launch({ args: ["--disable-background-networking", "--host-resolver-rules=MAP * ~NOTFOUND"] });
     t.after(() => browser.close());
@@ -120,7 +125,7 @@ for (const example of [
           binding: { ...source, documentTokenSha256: hash("loader"), selectorEvidence: "verified_geometry", labelMatch: "exact" },
         }, Infinity) };
     if (example.url === "https://casadellibro.com/" || fictionZone) {
-      assert.equal(binding.proof.expiresAtMs - binding.proof.issuedAtMs, 10_000);
+      assert.equal(binding.proof.expiresAtMs - binding.proof.issuedAtMs, 6_000);
       assert.equal(scopedConsentActionWindowMs(example.action, example.selector, { ...source, labelSha256: hash("Changed label") }), undefined);
       assert.equal(scopedConsentActionWindowMs(example.action, example.selector, { ...source, documentSha256: hash(example.documentUrl + "changed") }), undefined);
       assert.equal(scopedConsentActionWindowMs(example.action, example.selector, { ...source, geometrySha256: undefined }), undefined);
@@ -156,8 +161,8 @@ for (const example of [
       : await runPostRefusalObserver({ ...input, firstLayerProof: binding.proof,
           recipe: rejectRecipes[0]!, recipeCandidates: rejectRecipes, allowCanonicalRejectDiscovery: true,
           onRejectGateFinalRecheck: recheck, onExactRejectClickCompleted: complete });
-    if (changedLabel) {
-      assert.ok(interrupted);
+    if (retiredDeadline || changedLabel || retiredLabelException) {
+      if (rerender) assert.ok(interrupted);
       assert.equal(packet.interactionDiagnostics?.click.outcome, "not_attempted", JSON.stringify(packet.limitations));
       assert.equal(verifiedClickAtMs, undefined);
       assert.deepEqual(hits, []);
@@ -165,15 +170,14 @@ for (const example of [
     }
     assert.equal(packet.interactionDiagnostics?.click.outcome, "completed", JSON.stringify(packet.limitations));
     assert.ok(verifiedClickAtMs !== undefined);
-    if (rerender) assert.ok(interrupted && verifiedClickAtMs < timing.expiresAtMs);
-    else assert.ok(verifiedClickAtMs > timing.expiresAtMs);
+    assert.ok(interrupted && verifiedClickAtMs < timing.expiresAtMs);
     assert.ok(binding.proof.expiresAtMs - verifiedClickAtMs >= 200);
     assert.deepEqual(hits, [example.documentUrl + "clicked"]);
     t.diagnostic(`exact receipt at ${verifiedClickAtMs - issuedAtMs} ms; ${binding.proof.expiresAtMs - verifiedClickAtMs} ms reserve`);
   });
 }
 
-test("Pusher passive capture binds the same scoped control across generated button classes", async t => {
+test("Passive geometry records the current selector after a generated class changes", async t => {
   const { exactNativeConsentButtonSelector } = await import("../../../packages/certscore-scan-core/src/exact-native-consent-button-selector.js");
   const { capturePassiveConsentControlGeometry } = await import("../../../packages/certscore-scan-core/src/consent-control-geometry.js");
   const { readRapidFirstLayerConsentUiObservation, reconcileConsentUiObservationWithCompletedGeometry } = await import("../../../packages/certscore-scan-core/src/scanners/pre-consent-runtime-scanner.js");
@@ -205,7 +209,8 @@ test("Pusher passive capture binds the same scoped control across generated butt
   await page.locator("button").evaluate(button => { button.className = "changedStyle"; });
   const geometry = await capturePassiveConsentControlGeometry(page, { timeoutMs: 1500, documentIdentity });
   const candidate = geometry.candidates.find(control => control.actionType === "accept_all");
-  assert.equal(candidate?.selectorHint, accept.selectorHint);
+  assert.notEqual(candidate?.selectorHint, accept.selectorHint);
+  assert.equal(candidate?.selectorHint, "button.changedStyle");
   assert.equal(candidate?.exactNativeAcceptSelectorVerified, true);
   const documentUrl = page.url();
   const reconciled = reconcileConsentUiObservationWithCompletedGeometry({
@@ -225,11 +230,18 @@ test("Pusher passive capture binds the same scoped control across generated butt
     geometry: { bytes, sha256: hash(bytes), sizeBytes: bytes.length }, requireExactSelector: true,
     nowMs: Date.now(), deadlineAtMs: Infinity,
   });
-  assert.equal(proof?.exactSelector, accept.selectorHint);
+  assert.notEqual(proof?.exactSelector, accept.selectorHint);
   const button = page.locator("button").first();
   await button.evaluate(element => element.parentElement!.append(element.cloneNode(true)));
-  assert.equal(await button.evaluate(exactNativeConsentButtonSelector), undefined);
+  assert.notEqual(await button.evaluate(exactNativeConsentButtonSelector), "button.changedStyle");
   await page.locator("button").last().evaluate(element => element.remove());
   await button.evaluate(element => element.setAttribute("formaction", "https://example.invalid/submit"));
-  assert.equal(await button.evaluate(exactNativeConsentButtonSelector), undefined);
+  const selector = "button.changedStyle";
+  const action = await buildConsentActionControlProof({
+    page, control: button, observedAtMs: 1, action: "accept",
+    recipeId: "canonical-control:accept:fixture", selectorHint: selector,
+    expectedNativeSelector: selector, authorizedTargetSha256: hash(documentUrl),
+    exactElement: (await button.elementHandle()) ?? undefined, workerDiscovered: true,
+  });
+  assert.notEqual(action.status, "verified");
 });

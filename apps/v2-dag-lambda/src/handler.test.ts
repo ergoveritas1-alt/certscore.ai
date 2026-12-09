@@ -1134,10 +1134,11 @@ test("reject worker retains a neutral unsupported packet for the coordinator wit
       orchestrationMode: "worker",
       parentDispatchSha256: "c".repeat(64),
       targetEnvironment: "production",
-      targetUrl: "https://ergoveritas.com/.well-known/certscore-canary/post-refusal/reject-honored.html",
+      targetUrl: "https://example.com/",
       workerLane: "reject_observation",
       postRefusalObservation: {
         enabled: true,
+        rolloutMode: "all_eligible",
         dispatchDelayMs: 0,
         observationWindowMs: 8_000,
         confirmationTimeoutMs: 1_500,
@@ -1148,8 +1149,10 @@ test("reject worker retains a neutral unsupported packet for the coordinator wit
           confirmation: { kind: "tcf_purposes_denied", purposeIds: [1] },
         },
         interactionAuthorization: {
-          kind: "owned_canary",
-          authorizationId: "ergoveritas_owned_post_refusal_canary.v1",
+          kind: "scan_target",
+          authorizationId: "sharded_scan_exact_target.v1",
+          normalizedUrl: "https://example.com/",
+          scanId: "scan-local-1",
         },
       },
     }));
@@ -1184,10 +1187,11 @@ test("Accept worker retains a neutral unsupported packet and never enables produ
       orchestrationMode: "worker",
       parentDispatchSha256: "e".repeat(64),
       targetEnvironment: "production",
-      targetUrl: "https://ergoveritas.com/.well-known/certscore-canary/post-accept/accept-honored.html",
+      targetUrl: "https://example.com/",
       workerLane: "accept_observation",
       postAcceptObservation: {
         enabled: true,
+        rolloutMode: "all_eligible",
         dispatchDelayMs: 0,
         observationWindowMs: 8_000,
         confirmationTimeoutMs: 1_500,
@@ -1202,8 +1206,10 @@ test("Accept worker retains a neutral unsupported packet and never enables produ
           },
         },
         interactionAuthorization: {
-          kind: "owned_canary",
-          authorizationId: "ergoveritas_owned_post_refusal_canary.v1",
+          kind: "scan_target",
+          authorizationId: "sharded_scan_exact_target.v1",
+          normalizedUrl: "https://example.com/",
+          scanId: "scan-local-1",
         },
       },
     }));
@@ -6232,26 +6238,12 @@ test("sale/sharing worker retains a terminal packet through cleanup within its e
 });
 
 
-for(const routeCase of ["valid","downgrade","bad_ancestry","wrong_parent","wrong_hash"] as const)for(const enabled of [true,false])test(`sale/sharing exact-route coordinator binding: ${routeCase}, enabled=${enabled}`,async()=>{
-  const oldFlag=process.env.CERTSCORE_SALE_SHARING_OPT_OUT_ENABLED,oldBucket=process.env.CERTSCORE_V2_DAG_LAMBDA_ARTIFACT_BUCKET;
-  process.env.CERTSCORE_SALE_SHARING_OPT_OUT_ENABLED=enabled?"1":"0";process.env.CERTSCORE_V2_DAG_LAMBDA_ARTIFACT_BUCKET="test-bucket";
-  let root:string|undefined;
-  try{
-    const scanId=`route-${routeCase}-${enabled}`,started=Date.now();
-    const result=await runCoordinatorFixture({scanId,optOut:"complete",routeCase,action:"none",dispatchDelayMs:1000,consentBundle:coordinatorConsentBundle(scanId,{inspectionCompleted:true,acceptControlObserved:false})});root=result.artifactRoot;
-    assert.ok(Date.now()-started<1500);assert.equal(result.workerCalls.includes("sale_sharing_opt_out"),enabled);
-    assert.equal(Boolean(result.bundle.saleSharingOptOut),enabled&&routeCase==="valid");
-    assert.equal(result.bundle.saleSharingOptOutLaneOutcome?.status,!enabled?undefined:routeCase==="valid"?"joined":"limited");
-    if(enabled&&routeCase==="valid"){
-      assert.equal(result.bundle.saleSharingOptOut?.evidence.targetUrl,"https://readcube.com/");
-      assert.equal(result.bundle.saleSharingOptOut?.evidence.exactRouteProof?.hops.length,2);
-      assert.equal(result.bundle.saleSharingOptOut?.evidence.actionTargetUrl,"https://about.readcube.com/");
-    }
-  }finally{
-    if(oldFlag===undefined)delete process.env.CERTSCORE_SALE_SHARING_OPT_OUT_ENABLED;else process.env.CERTSCORE_SALE_SHARING_OPT_OUT_ENABLED=oldFlag;
-    if(oldBucket===undefined)delete process.env.CERTSCORE_V2_DAG_LAMBDA_ARTIFACT_BUCKET;else process.env.CERTSCORE_V2_DAG_LAMBDA_ARTIFACT_BUCKET=oldBucket;
-    if(root)await rm(root,{recursive:true,force:true});
-  }
+test("retired sale/sharing exact-route coordinator dispatch fails closed even for a valid prior grant", async () => {
+  const scanId = "retired-exact-route";
+  await assert.rejects(runCoordinatorFixture({
+    scanId, optOut: "complete", routeCase: "valid", action: "none", dispatchDelayMs: 1_000,
+    consentBundle: coordinatorConsentBundle(scanId, {inspectionCompleted: true, acceptControlObserved: false}),
+  }), /sale_sharing_route_not_supported_for_new_scan/);
 });
 
 test("sale/sharing exact-route retention preserves hashed bytes and rejects a mismatched parent before writes",async()=>{
@@ -6416,11 +6408,10 @@ test('conditional opt-out preserves both actions, shares one verified source rea
 });
 
 
-test('Red Hat conditional integration preserves Accept/Reject dispatch and verifies its separate source-bound packet',async()=>{
+test('Retired Red Hat opt-out grants cannot dispatch or change independent Accept and Reject',async()=>{
  const keys=['CERTSCORE_REDHAT_OPT_OUT_RELOAD_ENABLED','CERTSCORE_SALE_SHARING_OPT_OUT_ENABLED',POST_ACCEPT_WORKER_FEATURE_FLAG,POST_REFUSAL_REJECT_WORKER_FEATURE_FLAG,'CERTSCORE_V2_DAG_LAMBDA_ARTIFACT_BUCKET'];
  const previous=keys.map(k=>process.env[k]);keys.forEach(k=>{process.env[k]=k.endsWith('ARTIFACT_BUCKET')?'test-bucket':'1';});
  try{for(const mode of ['disabled','no-grant','approved','stalled'] as const){
-  const enabled=mode==='approved';
   process.env.CERTSCORE_REDHAT_OPT_OUT_RELOAD_ENABLED=mode==='disabled'?'0':'1';
   const scanId=`redhat-coordinator-${mode}`,consent=conditionalConsentFixture(scanId);consent.consentUiObservations[0]!.documentUrl='https://www.redhat.com/en';
   const baseline=gpcRuntimeFixture({enabled:false,url:'https://redhat.com/'}),gpc=gpcRuntimeFixture({enabled:true,url:'https://redhat.com/'});baseline.scanId=gpc.scanId=scanId;baseline.domSnapshots=[{...runtimeSnapshotFixture(),url:baseline.url}];
@@ -6429,47 +6420,35 @@ test('Red Hat conditional integration preserves Accept/Reject dispatch and verif
   if(mode==='stalled')gate.ledger.read=()=>new Promise(()=>{});
   const result=await runCoordinatorFixture({scanId,gpcPair:{baseline,gpc},redHatOptOut:true,redHatGate:mode==='no-grant'?null:gate,conditionalOptOut:true,optOut:'complete',bothActions:true,action:'completed',dispatchDelayMs:0,consentBundle:consent,onRead:key=>reads.push(key)});
   try{
-   assert.equal(result.workerCalls.filter(l=>l==='sale_sharing_opt_out').length,enabled?1:0);
+   assert.equal(result.workerCalls.filter(l=>l==='sale_sharing_opt_out').length,0);
    assert.deepEqual(result.actionCalls.sort(),['accept_observation','reject_observation']);
    for(const p of result.workerPayloads.filter(p=>['accept_observation','reject_observation'].includes(p.workerLane)))assert.equal(p.parentDispatchSha256,postRefusalParentDispatchSha256(result.payload));
    assert.equal(reads.filter(k=>k.endsWith('/consent_proof/CanonicalEvidenceBundle.json')).length,1);
    const manifest=JSON.parse(await readFile(path.join(result.artifactRoot,'LocalV2DagLambdaManifest.json'),'utf8'));
-   if(enabled){
-    const worker=result.workerPayloads.find(p=>p.workerLane==='sale_sharing_opt_out')!;
-    assert.equal(worker.saleSharingOptOut.policyVersion,'bounded_sale_sharing_opt_out.v4-redhat-reload');
-    assert.notEqual(worker.parentDispatchSha256,postRefusalParentDispatchSha256(result.payload));
-    assert.equal(worker.saleSharingOptOut.redHatAuthorization.sourceSha256,manifest.conditionalOptOutDecision.sourceSha256);
-    assert.deepEqual(gate.claims.get(`v2-dag-lambda/local/redhat-opt-out-canary/${scanId}/coordinator.json`),{grant:gate.grant,parentDispatchSha256:worker.parentDispatchSha256,source:worker.saleSharingOptOut.redHatAuthorization});
-    assert.deepEqual(manifest.executedSaleSharingOptOut,worker.saleSharingOptOut);
-    assert.equal(result.bundle.saleSharingOptOut.evidence.contractVersion,'certscore.sale-sharing-opt-out-evidence.v4');
-    assert.equal(result.bundle.saleSharingOptOut.evidence.registration,'unconfirmed');
-   }else{
-    assert.equal(result.bundle.saleSharingOptOut,undefined);
-    assert.equal(result.bundle.saleSharingOptOutLaneOutcome,undefined);
-    assert.equal(manifest.executedSaleSharingOptOut,undefined);
-    assert.equal(manifest.conditionalOptOutDecision.status,'skipped');
-    if(mode!=='disabled')assert.equal(manifest.conditionalOptOutDecision.reason,'authorization_not_granted');
-    assert.equal(gate.claims.size,0);
-   }
+   assert.equal(result.bundle.saleSharingOptOut,undefined);
+   assert.equal(result.bundle.saleSharingOptOutLaneOutcome,undefined);
+   assert.equal(manifest.executedSaleSharingOptOut,undefined);
+   assert.equal(manifest.conditionalOptOutDecision.status,'skipped');
+   assert.equal(manifest.conditionalOptOutDecision.reason,'unsupported_or_unverified_control');
+   assert.equal(gate.claims.size,0);
    assert.equal(result.uploads.filter(p=>p.endsWith('/LocalV2DagLambdaManifest.json')).length,1);
   }finally{await rm(result.artifactRoot,{recursive:true,force:true});}
  }}finally{keys.forEach((k,i)=>{if(previous[i]===undefined)delete process.env[k];else process.env[k]=previous[i];});}
 });
 
 
-test('Red Hat worker gate and retained packet reject inactive or mismatched source and parent',async()=>{
+test('Retired Red Hat worker is blocked while historical packets still enforce source and parent binding',async()=>{
  const packet=structuredClone(redHatPacketFixture),root=await mkdtemp(path.join(os.tmpdir(),'redhat-retention-'));
  const keys=['CERTSCORE_REDHAT_OPT_OUT_RELOAD_ENABLED','CERTSCORE_V2_DAG_LAMBDA_ARTIFACT_BUCKET'],prior=keys.map(k=>process.env[k]);let uploads=0;
  const payload=parseLocalV2DagLambdaDispatchPayload(validPayload({scanId:packet.scanId,callbackCorrelationId:packet.scanId,targetUrl:packet.targetUrl,hostname:'redhat.com',awsRegion:'us-west-1',functionName:'certscore-redhat-fixture:42',privacyCaptureProfile:CONDITIONAL_OPT_OUT_CAPTURE_PROFILE,orchestrationMode:'worker',workerLane:'sale_sharing_opt_out',parentDispatchSha256:packet.parentDispatchSha256,
   saleSharingOptOut:{policyVersion:packet.policyVersion,enabled:true,scanId:packet.scanId,exactTargetUrl:packet.targetUrl,redHatAuthorization:packet.redHatChoice.source}}));
  try{
   delete process.env.CERTSCORE_REDHAT_OPT_OUT_RELOAD_ENABLED;
-  await assert.rejects(authorizeSaleSharingCanaryStage(payload,'worker'),/redhat_opt_out_reload_inactive/);
+  await assert.rejects(authorizeSaleSharingCanaryStage(payload,'worker'),/sale_sharing_route_not_supported_for_new_scan/);
   process.env.CERTSCORE_REDHAT_OPT_OUT_RELOAD_ENABLED='1';process.env.CERTSCORE_V2_DAG_LAMBDA_ARTIFACT_BUCKET='test-bucket';
   const gate=redHatCanaryFixture(packet.scanId);
-  await assert.rejects(authorizeSaleSharingCanaryStage(payload,'worker',{redHat:gate}),/prior_claim_missing/);
   await gate.ledger.create(`v2-dag-lambda/local/redhat-opt-out-canary/${packet.scanId}/coordinator.json`,{grant:gate.grant,parentDispatchSha256:packet.parentDispatchSha256,source:packet.redHatChoice.source});
-  await authorizeSaleSharingCanaryStage(payload,'worker',{redHat:gate});
+  await assert.rejects(authorizeSaleSharingCanaryStage(payload,'worker',{redHat:gate}),/sale_sharing_route_not_supported_for_new_scan/);
   const s3Client={async send(){uploads++;return {};}};
   await retainSaleSharingOptOutPacket(payload,packet,{artifactRoot:root,s3Client});
   for(const changed of [{...packet,parentDispatchSha256:'f'.repeat(64)},{...packet,redHatChoice:{...packet.redHatChoice,source:{...packet.redHatChoice.source,sourceSha256:'f'.repeat(64)}}}]){
@@ -6480,7 +6459,7 @@ test('Red Hat worker gate and retained packet reject inactive or mismatched sour
 });
 
 
-test('ordinary Red Hat scans flow from verified consent through production claims without operator slots',async()=>{
+test('ordinary Red Hat scans retain independent consent without site-specific opt-out claims',async()=>{
  const keys=['CERTSCORE_REVIEWED_OPT_OUT_ROLLOUT_ENABLED','CERTSCORE_REDHAT_OPT_OUT_RELOAD_ENABLED','CERTSCORE_SALE_SHARING_OPT_OUT_ENABLED',POST_ACCEPT_WORKER_FEATURE_FLAG,POST_REFUSAL_REJECT_WORKER_FEATURE_FLAG,'CERTSCORE_V2_DAG_LAMBDA_ARTIFACT_BUCKET'];
  const old=keys.map(k=>process.env[k]);for(const k of keys)process.env[k]=k.endsWith('ARTIFACT_BUCKET')?'test-bucket':'1';
  try {
@@ -6490,12 +6469,9 @@ test('ordinary Red Hat scans flow from verified consent through production claim
   const productionGate={ledger:gate.ledger,runtime:gate.runtime};
   const result=await runCoordinatorFixture({scanId,gpcPair:{baseline,gpc},redHatOptOut:true,redHatGate:null,productionGate,conditionalOptOut:true,optOut:'complete',bothActions:true,action:'completed',dispatchDelayMs:0,consentBundle:consent});
   try {
-   assert.equal(result.workerCalls.filter(l=>l==='sale_sharing_opt_out').length,1);assert.deepEqual(result.actionCalls.sort(),['accept_observation','reject_observation']);
-   const worker=result.workerPayloads.find(p=>p.workerLane==='sale_sharing_opt_out')!;
-   assert.ok(gate.claims.has(`v2-dag-lambda/local/reviewed-opt-out-rollout/${scanId}/coordinator.json`));
-   await authorizeSaleSharingCanaryStage(worker as never,'worker',productionGate);
-   await assert.rejects(authorizeSaleSharingCanaryStage(worker as never,'worker',productionGate),/already_claimed/);
-   assert.equal(result.bundle.saleSharingOptOut.evidence.registration,'unconfirmed');
+   assert.equal(result.workerCalls.filter(l=>l==='sale_sharing_opt_out').length,0);assert.deepEqual(result.actionCalls.sort(),['accept_observation','reject_observation']);
+   assert.equal(gate.claims.size,0);
+   assert.equal(result.bundle.saleSharingOptOut,undefined);
    assert.equal(result.uploads.filter(p=>p.endsWith('/LocalV2DagLambdaManifest.json')).length,1);
   } finally {await rm(result.artifactRoot,{recursive:true,force:true});}
  } finally {keys.forEach((k,i)=>{if(old[i]===undefined)delete process.env[k];else process.env[k]=old[i];});}

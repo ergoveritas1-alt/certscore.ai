@@ -37,9 +37,9 @@ test("Red Hat worker rejects a flag-only attempt before starting the scanner", a
     orchestrationMode: "worker", workerLane: "sale_sharing_opt_out", parentDispatchSha256: input.parentDispatchSha256,
     privacyCaptureProfile: CONDITIONAL_OPT_OUT_CAPTURE_PROFILE, saleSharingOptOut: input.dispatch,
   } as LocalV2DagLambdaDispatchPayload;
-  await assert.rejects(runSaleSharingOptOutArtifactChain(payload, {artifactRoot: "/unused"}), /not_authorized/);
+  await assert.rejects(runSaleSharingOptOutArtifactChain(payload, {artifactRoot: "/unused"}), /sale_sharing_route_not_supported_for_new_scan/);
   process.env.CERTSCORE_REDHAT_OPT_OUT_CANARY = "{";
-  await assert.rejects(runSaleSharingOptOutArtifactChain(payload, {artifactRoot: "/unused"}), /not_authorized/);
+  await assert.rejects(runSaleSharingOptOutArtifactChain(payload, {artifactRoot: "/unused"}), /sale_sharing_route_not_supported_for_new_scan/);
 });
 
 test("Red Hat grants bind one target and scan to a live immutable build before touching storage", async t => {
