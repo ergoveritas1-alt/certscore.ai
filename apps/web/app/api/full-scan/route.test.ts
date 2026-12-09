@@ -43,15 +43,17 @@ test("full scan queue errors keep queue and domain failures separate", () => {
 test("workspace scan quota uses one unit per normal scan entry point", () => {
   const createFullScanSource = readFileSync("apps/web/server/scans/create-full-scan.ts", "utf8");
   const dashboardUsageSource = readFileSync("apps/web/server/dashboard/get-dashboard-scan-usage.ts", "utf8");
+  const monthlyUsageSource = readFileSync("apps/web/server/scans/monthly-scan-usage.ts", "utf8");
   const createDomainSource = readFileSync("apps/web/server/domains/create-domain.ts", "utf8");
   const rescanSource = readFileSync("apps/web/server/scans/rescan-domain.ts", "utf8");
   const scheduledSource = readFileSync("apps/web/server/scheduling/run-scheduled-monitoring.ts", "utf8");
 
-  assert.match(createFullScanSource, /currentUsage >= monthlyLimit/);
-  assert.match(createFullScanSource, /currentUsage \+ 1/);
-  assert.match(dashboardUsageSource, /count\(\*\) filter/);
-  assert.doesNotMatch(createFullScanSource, /currentUsage \+ pagesRequested/);
-  assert.doesNotMatch(dashboardUsageSource, /sum\(greatest\(pages_requested, 1\)\)/);
+  assert.match(createFullScanSource, /reserveWorkspaceMonthlyScan\(input\.organizationId, planLimits\.manualRescanLimitPerMonth\)/);
+  assert.match(dashboardUsageSource, /readWorkspaceMonthlyScanUsage\(input\.organizationId\)/);
+  assert.match(monthlyUsageSource, /used >= limit/);
+  assert.match(monthlyUsageSource, /used \+ 1/);
+  assert.match(monthlyUsageSource, /count\(\*\)::int from scans/);
+  assert.doesNotMatch(monthlyUsageSource, /pagesRequested|pages_requested/);
   assert.doesNotMatch(createDomainSource, /maxDomains/);
   assert.doesNotMatch(createDomainSource, /website limit/i);
   assert.doesNotMatch(`${createDomainSource}\n${rescanSource}\n${scheduledSource}`, /enforceMonthlyUsageLimit: false/);

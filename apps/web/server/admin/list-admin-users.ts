@@ -1,19 +1,22 @@
 "use server";
 
-import type { PlanCode, PlanStatus } from "@website-signal-risk-scanner/shared";
+import { getPlanDefinition, type PlanCode, type PlanStatus } from "@website-signal-risk-scanner/shared";
 import { mcpTelemetryActorId } from "@certscore/mcp-auth";
 import type { AdminUsersSortDirection, AdminUsersSortKey } from "./admin-users-sort";
 import {
   loadAdminMcpActivationByUserIds,
+  loadAdminEntitlementPageUsage,
   loadAdminMcpActivationFunnel,
   loadAdminMcpToolUsageByActorIds,
   loadAdminUserOverviewData,
+  loadAdminUserPageCounts,
   loadAdminUsersPageData,
   loadAdminUsersData,
   type AdminMcpActivationRow,
   type AdminUserOverviewMetricsRow,
   type AdminMcpToolUsageRow,
   type AdminUserOverviewRow,
+  type AdminUsersPageRow,
   type AdminDomainSummaryRow as DomainRow,
   type AdminMembershipRow as MembershipRow,
   type AdminOrganizationScanSummaryRow as ScanRow,
@@ -22,7 +25,12 @@ import {
 } from "./repository";
 import { requirePlatformAdminContext } from "./platform-admin";
 import { latestActivityAt } from "../../lib/admin/latest-activity-at";
+import { getMonthlyScanUsageWindow } from "../../lib/scans/monthly-scan-usage-window";
+import { PROMOTION_PAGE_ALLOWANCE } from "../../lib/promotions/black-friday";
+import { BROWSER_MONTHLY_LIMIT } from "../marketplace-browser/config";
+import { readWorkspaceMonthlyUsageInWindows } from "../scans/monthly-scan-usage";
 import { getMcpOAuthIssuer } from "../oauth/mcp-oauth-config";
+import { adminWorkspaceUsageBounds, getAdminWorkspaceUsageWindow } from "./admin-workspace-usage-window";
 
 export type AdminUserListItem = {
   activeMcpConnectorCount: number;
@@ -197,12 +205,25 @@ export async function listAdminUsersPage(
   sortKey: AdminUsersSortKey = "user",
   direction: AdminUsersSortDirection = "desc"
 ): Promise<{
-  items: AdminUserListItem[];
+  items: (AdminUserListItem & {
+    allowanceSource: AdminUsersPageRow["allowance_source"];
+    pageAllowance: number | null;
+    pageAllowanceOverride: number | null;
+    pagesUsed: number | null;
+    pagesRemaining: number | null;
+    userPagesSinceReset: number | null;
+    userPagesAllTime: number;
+    scanUsageResetDate: string | null;
+    scanUsageResetDay: number;
+    hasCustomResetSchedule: boolean;
+    promotionEndsAtNextBoundary: boolean;
+  })[];
   totalCount: number;
 }> {
   await requirePlatformAdminContext();
-  const page = await loadAdminUsersPageData(limit, offset, sortKey, direction);
-  const items = await mapAdminUserOverviewRows(page.users);
+  const now = new Date();
+  const page = await loadAdminUsersPageData(limit, offset, sortKey, direction, now);
+  const items = await mapAdminUserOverviewRows(page.users, now);
   return {
     items,
     totalCount: page.totalCount
@@ -256,16 +277,41 @@ function configuredMcpJwtSecret() {
   return process.env.CERTSCORE_OAUTH_JWT_SECRET?.trim() || process.env.JWT_SIGNING_KEY?.trim() || null;
 }
 
-async function mapAdminUserOverviewRows(rows: AdminUserOverviewRow[]) {
+async function mapAdminUserOverviewRows(rows: AdminUsersPageRow[], now: Date) {
+  const calendar = getMonthlyScanUsageWindow(null, now);
+  const workspaces = new Map(rows.flatMap((row) => row.organization_id ? [[row.organization_id, row] as const] : []));
+  const workspaceWindows = new Map<string, ReturnType<typeof getAdminWorkspaceUsageWindow>>();
+  const planWindows: (ReturnType<typeof getMonthlyScanUsageWindow> & { organizationId: string })[] = [];
+  const marketplaceIds: string[] = [];
+  const promotions: { organizationId: string; applicationId: string; periodIndex: number }[] = [];
+  for (const [organizationId, row] of workspaces) {
+    const window = getAdminWorkspaceUsageWindow(row, now);
+    workspaceWindows.set(organizationId, window);
+    if (window?.kind === "promotion") {
+      promotions.push({ organizationId, applicationId: window.applicationId, periodIndex: window.index });
+    } else if (row.allowance_source === "marketplace") {
+      marketplaceIds.push(organizationId);
+    } else if (window) {
+      planWindows.push({ organizationId, ...window });
+    }
+  }
   const activationRowsPromise = loadAdminMcpActivationByUserIds(rows.map((row) => row.id));
   const jwtSecret = configuredMcpJwtSecret();
   const actorIdByUserId = new Map(jwtSecret ? rows.map((row) => [
     row.id,
     mcpTelemetryActorId({ issuer: getMcpOAuthIssuer(), jwtSecret, subject: row.id })
   ]) : []);
-  const [activationRows, usageRows] = await Promise.all([
+  const userPeriods = rows.flatMap((row) => row.user_pages_all_time === undefined ? [{
+    userId: row.id,
+    organizationId: row.organization_id,
+    ...adminWorkspaceUsageBounds(workspaceWindows.get(row.organization_id ?? "") ?? null)
+  }] : []);
+  const [activationRows, usageRows, planUsage, entitlementUsage, userPageCounts] = await Promise.all([
     activationRowsPromise,
-    jwtSecret ? loadAdminMcpToolUsageByActorIds([...actorIdByUserId.values()]) : Promise.resolve([])
+    jwtSecret ? loadAdminMcpToolUsageByActorIds([...actorIdByUserId.values()]) : Promise.resolve([]),
+    readWorkspaceMonthlyUsageInWindows(planWindows),
+    loadAdminEntitlementPageUsage(marketplaceIds, calendar.periodStart, promotions),
+    loadAdminUserPageCounts(userPeriods)
   ]);
   const activationByUserId = new Map(activationRows.map((activation) => [activation.user_id, activation]));
   const usageByActorId = new Map(usageRows.map((usage) => [usage.actor_id, usage]));
@@ -276,7 +322,43 @@ async function mapAdminUserOverviewRows(rows: AdminUserOverviewRow[]) {
       last_tool_invocation_at: null,
       tool_invocation_count: 0
     } : null;
-    return mapAdminUserOverviewRow(row, activationByUserId.get(row.id) ?? null, usage);
+    const item = mapAdminUserOverviewRow(row, activationByUserId.get(row.id) ?? null, usage);
+    const override = row.manual_rescan_limit_override;
+    const organizationId = item.organizationId;
+    const workspaceWindow = organizationId ? workspaceWindows.get(organizationId) : undefined;
+    const window = workspaceWindow?.kind === "monthly" ? workspaceWindow : undefined;
+    const promotionPeriod = workspaceWindow?.kind === "promotion" ? workspaceWindow : undefined;
+    const promotionEndsAtNextBoundary = Boolean(promotionPeriod
+      && (promotionPeriod.index === 2 || promotionPeriod.end.getTime() === row.promotion_entitlement_end?.getTime()));
+    const userPageCount = userPageCounts.get(row.id);
+    let pageAllowance = null;
+    let pagesUsed = null;
+    if (organizationId) {
+      if (window && row.allowance_source === "plan") {
+        pageAllowance = override ?? getPlanDefinition(item.plan ?? "free").manualRescanLimitPerMonth;
+        pagesUsed = planUsage.get(organizationId) ?? 0;
+      } else if (row.allowance_source === "marketplace" || promotionPeriod) {
+        pageAllowance = promotionPeriod ? PROMOTION_PAGE_ALLOWANCE : BROWSER_MONTHLY_LIMIT;
+        pagesUsed = entitlementUsage.get(organizationId) ?? 0;
+      }
+    }
+    return {
+      ...item,
+      allowanceSource: row.allowance_source,
+      pageAllowance,
+      pageAllowanceOverride: override,
+      pagesUsed,
+      pagesRemaining: pageAllowance !== null && pagesUsed !== null ? Math.max(0, pageAllowance - pagesUsed) : null,
+      userPagesSinceReset: row.user_pages_since_reset === undefined
+        ? (pageAllowance !== null ? userPageCount?.sinceReset ?? 0 : null)
+        : (row.user_pages_since_reset === null ? null : Number(row.user_pages_since_reset)),
+      userPagesAllTime: Number(row.user_pages_all_time ?? userPageCount?.allTime ?? 0),
+      scanUsageResetDate: row.allowance_source === "marketplace" ? calendar.resetDate
+        : window?.resetDate ?? promotionPeriod?.end.toISOString() ?? null,
+      scanUsageResetDay: window?.resetDay ?? 1,
+      hasCustomResetSchedule: Boolean(window && (window.resetDate !== calendar.resetDate || window.resetDay !== 1)),
+      promotionEndsAtNextBoundary
+    };
   });
 }
 

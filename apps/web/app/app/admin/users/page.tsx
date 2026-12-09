@@ -4,13 +4,18 @@ import Link from "next/link";
 import { Card, CardContent, CardHeader, CardTitle } from "@website-signal-risk-scanner/ui";
 import { MembershipRoleForm, type MembershipRole } from "../../../../components/admin/membership-role-form";
 import { OrganizationPlanForm } from "../../../../components/admin/organization-plan-form";
+import { OrganizationPageAllowanceForm } from "../../../../components/admin/organization-page-allowance-form";
+import { OrganizationScanUsageResetForm } from "../../../../components/admin/organization-scan-usage-reset-form";
 import { PaginationControls, normalizePage, normalizePageSize } from "../../../../components/ui/pagination-controls";
 import { formatAdminCompactDateTime } from "../../../../lib/admin/date-time";
+import { formatScanUsageDate } from "../../../../lib/dashboard/scan-usage-reset";
 import { getAdminMcpActivationFunnel, listAdminUsersPage } from "../../../../server/admin/list-admin-users";
-import { normalizeAdminUsersSortDirection, normalizeAdminUsersSortKey } from "../../../../server/admin/admin-users-sort";
+import { defaultAdminUsersSortDirection, normalizeAdminUsersSortDirection, normalizeAdminUsersSortKey } from "../../../../server/admin/admin-users-sort";
 import { withServerTiming } from "../../../../server/performance/log-server-timing";
 import { updateMembershipRoleFormAction } from "../../../../server/admin/update-membership-role";
 import { updateOrganizationPlanFormAction } from "../../../../server/admin/update-organization-plan";
+import { updateOrganizationPageAllowanceFormAction } from "../../../../server/admin/update-organization-page-allowance";
+import { updateOrganizationScanUsageResetFormAction } from "../../../../server/admin/update-organization-scan-usage-reset";
 import { deleteAdminUserFormAction } from "../../../../server/admin/delete-user";
 import { assignUserWorkspaceFormAction } from "../../../../server/admin/assign-user-workspace";
 import { sendUserPasswordResetFormAction } from "../../../../server/admin/send-user-password-reset";
@@ -44,14 +49,15 @@ const SORT_LABELS = {
   lastLogin: "Last login",
   lastScan: "Last scan",
   plan: "Plan",
+  userPagesSinceReset: "User pages since reset",
+  userPagesAllTime: "User pages all time",
   user: "User"
 } as const;
 
 function sortHref(sortKey: keyof typeof SORT_LABELS, currentSort: keyof typeof SORT_LABELS, currentDirection: "asc" | "desc") {
-  const defaultDirection = sortKey === "lastActivity" || sortKey === "activity" || sortKey === "lastLogin" || sortKey === "lastScan" ? "desc" : "asc";
   const direction = sortKey === currentSort
     ? currentDirection === "asc" ? "desc" : "asc"
-    : defaultDirection;
+    : defaultAdminUsersSortDirection(sortKey);
   return `/app/admin/users?${new URLSearchParams({ dir: direction, sort: sortKey }).toString()}`;
 }
 
@@ -74,10 +80,12 @@ function formatActivityLabel(value: string | null) {
 function SortHeader({
   currentDirection,
   currentSort,
+  description,
   sortKey
 }: {
   currentDirection: "asc" | "desc";
   currentSort: keyof typeof SORT_LABELS;
+  description?: string;
   sortKey: keyof typeof SORT_LABELS;
 }) {
   const active = currentSort === sortKey;
@@ -89,21 +97,26 @@ function SortHeader({
     </>
   );
   return (
-    <PendingLink
-      aria-label={`Sort by ${SORT_LABELS[sortKey]}`}
-      aria-sort={direction === "asc" ? "ascending" : direction === "desc" ? "descending" : "none"}
-      className="inline-flex items-center gap-1 rounded px-0.5 py-0.5 hover:bg-slate-200/70 hover:text-slate-700"
-      href={sortHref(sortKey, currentSort, currentDirection)}
-      idleContent={idleContent}
-      pendingClassName="cursor-wait opacity-60"
-      pendingContent={
-        <>
-          <span>{SORT_LABELS[sortKey]}</span>
-          <span aria-hidden="true" className="animate-pulse text-sky-600">…</span>
-        </>
-      }
-      title={direction ? `${SORT_LABELS[sortKey]}: ${direction === "asc" ? "ascending" : "descending"}` : `Sort by ${SORT_LABELS[sortKey]}`}
-    />
+    <th
+      aria-sort={direction === "asc" ? "ascending" : direction === "desc" ? "descending" : undefined}
+      className="whitespace-nowrap pb-2 pr-4"
+      scope="col"
+      title={description}
+    >
+      <PendingLink
+        aria-label={`Sort by ${SORT_LABELS[sortKey]}`}
+        className="inline-flex items-center gap-1 rounded px-0.5 py-0.5 hover:bg-slate-200/70 hover:text-slate-700"
+        href={sortHref(sortKey, currentSort, currentDirection)}
+        idleContent={idleContent}
+        pendingClassName="cursor-wait opacity-60"
+        pendingContent={
+          <>
+            <span>{SORT_LABELS[sortKey]}</span>
+            <span aria-hidden="true" className="animate-pulse text-sky-600">…</span>
+          </>
+        }
+      />
+    </th>
   );
 }
 
@@ -167,15 +180,21 @@ async function AdminUsersContent({ searchParams }: AdminUsersPageProps) {
           <table className="min-w-full divide-y divide-slate-200 text-sm">
             <thead>
               <tr className="text-left text-xs font-medium uppercase tracking-wide text-slate-500">
-                <th className="whitespace-nowrap pb-2 pr-4"><SortHeader currentDirection={direction} currentSort={sortKey} sortKey="user" /></th>
-                <th className="whitespace-nowrap pb-2 pr-4"><SortHeader currentDirection={direction} currentSort={sortKey} sortKey="lastLogin" /></th>
-                <th className="whitespace-nowrap pb-2 pr-4"><SortHeader currentDirection={direction} currentSort={sortKey} sortKey="lastScan" /></th>
-                <th className="whitespace-nowrap pb-2 pr-4"><SortHeader currentDirection={direction} currentSort={sortKey} sortKey="lastActivity" /></th>
+                <SortHeader currentDirection={direction} currentSort={sortKey} sortKey="user" />
+                <SortHeader currentDirection={direction} currentSort={sortKey} sortKey="lastLogin" />
+                <SortHeader currentDirection={direction} currentSort={sortKey} sortKey="lastScan" />
+                <SortHeader currentDirection={direction} currentSort={sortKey} sortKey="lastActivity" />
                 <th className="whitespace-nowrap pb-2 pr-4">Last activity type</th>
-                <th className="whitespace-nowrap pb-2 pr-4"><SortHeader currentDirection={direction} currentSort={sortKey} sortKey="activity" /></th>
-                <th className="whitespace-nowrap pb-2 pr-4"><SortHeader currentDirection={direction} currentSort={sortKey} sortKey="access" /></th>
-                <th className="whitespace-nowrap pb-2 pr-4"><SortHeader currentDirection={direction} currentSort={sortKey} sortKey="assign" /></th>
-                <th className="whitespace-nowrap pb-2 pr-4"><SortHeader currentDirection={direction} currentSort={sortKey} sortKey="plan" /></th>
+                <SortHeader currentDirection={direction} currentSort={sortKey} sortKey="activity" />
+                <SortHeader currentDirection={direction} currentSort={sortKey} sortKey="access" />
+                <SortHeader currentDirection={direction} currentSort={sortKey} sortKey="assign" />
+                <SortHeader currentDirection={direction} currentSort={sortKey} sortKey="plan" />
+                <th className="whitespace-nowrap pb-2 pr-4" scope="col">Pages/month</th>
+                <th className="whitespace-nowrap pb-2 pr-4" scope="col">Pages used</th>
+                <th className="whitespace-nowrap pb-2 pr-4" scope="col">Pages left</th>
+                <th className="whitespace-nowrap pb-2 pr-4" scope="col">Monthly reset (UTC)</th>
+                <SortHeader currentDirection={direction} currentSort={sortKey} description="Captured pages from scans this user submitted in this workspace during the current reset period." sortKey="userPagesSinceReset" />
+                <SortHeader currentDirection={direction} currentSort={sortKey} description="Captured pages from scans this user submitted across all workspaces." sortKey="userPagesAllTime" />
                 <th className="whitespace-nowrap pb-2 pl-2">Actions</th>
               </tr>
             </thead>
@@ -318,6 +337,46 @@ async function AdminUsersContent({ searchParams }: AdminUsersPageProps) {
                       </div>
                     )}
                   </td>
+                  <td className="py-2.5 pr-4 align-top text-slate-700">
+                    {user.allowanceSource === "marketplace" ? (
+                      <>{user.pageAllowance?.toLocaleString("en-US") ?? "—"}<span className="block text-xs text-slate-500">Marketplace</span></>
+                    ) : user.allowanceSource === "promotion" ? (
+                      <>{user.pageAllowance?.toLocaleString("en-US") ?? "—"}<span className="block text-xs text-slate-500">Promotional</span></>
+                    ) : user.allowanceSource === "promotion_expired" ? (
+                      <span className="text-xs text-slate-500">Promotion expired</span>
+                    ) : user.organizationId && user.pageAllowance !== null ? (
+                      <OrganizationPageAllowanceForm
+                        action={updateOrganizationPageAllowanceFormAction.bind(null, user.organizationId)}
+                        allowance={user.pageAllowance}
+                        hasOverride={user.pageAllowanceOverride !== null}
+                        key={user.organizationId}
+                        workspaceName={user.organizationName ?? user.email}
+                      />
+                    ) : <span className="text-slate-500">—</span>}
+                  </td>
+                  <td className="whitespace-nowrap py-3 pr-4 tabular-nums text-slate-700">{user.pagesUsed?.toLocaleString("en-US") ?? "—"}</td>
+                  <td className="whitespace-nowrap py-3 pr-4 font-medium tabular-nums text-slate-900">{user.pagesRemaining?.toLocaleString("en-US") ?? "—"}</td>
+                  <td className="py-2.5 pr-4 align-top text-slate-700">
+                    {user.organizationId && user.scanUsageResetDate ? (
+                      user.allowanceSource === "plan" ? (
+                        <OrganizationScanUsageResetForm
+                          action={updateOrganizationScanUsageResetFormAction.bind(null, user.organizationId)}
+                          custom={user.hasCustomResetSchedule}
+                          key={user.organizationId}
+                          resetDate={user.scanUsageResetDate}
+                          resetDay={user.scanUsageResetDay}
+                          workspaceName={user.organizationName ?? user.email}
+                        />
+                      ) : (
+                        <span className="whitespace-nowrap">
+                          {user.promotionEndsAtNextBoundary ? "Ends " : ""}
+                          {formatScanUsageDate(user.scanUsageResetDate, "short")}
+                        </span>
+                      )
+                    ) : <span className="text-slate-500">—</span>}
+                  </td>
+                  <td className="whitespace-nowrap py-3 pr-4 tabular-nums text-slate-700">{user.userPagesSinceReset?.toLocaleString("en-US") ?? "—"}</td>
+                  <td className="whitespace-nowrap py-3 pr-4 tabular-nums text-slate-700">{user.userPagesAllTime.toLocaleString("en-US")}</td>
                   <td className="whitespace-nowrap py-2.5 pl-2 align-top">
                     <div className="flex flex-col items-start gap-3">
                       <form action={sendUserPasswordResetFormAction}>

@@ -6,7 +6,6 @@ import {
   fullSitePolicy, validateFullSiteRequest, canUseFullSite,
   FULL_SCAN_EVENT_TYPES,
   SCAN_EVENT_TYPES,
-  USAGE_METRIC_KEYS,
   getPlanDefinition,
   normalizeScanFrom,
   type PlanCode,
@@ -14,11 +13,7 @@ import {
   type ScanType
 } from "@website-signal-risk-scanner/shared";
 import { getDomainById } from "../domains/get-domain-by-id";
-import {
-  applyManualRescanLimitOverride,
-  getOrganizationManualRescanLimitOverride,
-  getPlanLimits
-} from "../plans/get-plan-limits";
+import { getPlanLimits } from "../plans/get-plan-limits";
 import { getFullScanQueueAvailability } from "../queue/full-scan-queue";
 import { getFullScanQueueMetadata } from "../queue/scan-queue-priority";
 import { getAdminScanThrottleMs, getScanThrottleCopy } from "../../lib/scan-access";
@@ -30,12 +25,10 @@ import {
   createQueuedFullScan,
   failInterruptedLocalV2DagLambdaScansForDomain,
   insertQueuedFullScanEvent,
-  loadMonthlyScanUsage,
   loadPriorScanAccelerationCandidate,
-  loadUsageCounter,
-  upsertUsageCounter,
   updateDomainLatestScan
 } from "./repository";
+import { reserveWorkspaceMonthlyScan } from "./monthly-scan-usage";
 import { buildQueuedFullScanConfig } from "./full-scan-config";
 import {
   normalizeLocalV2DagRunViaLambda,
@@ -135,18 +128,6 @@ function getManualDashboardScanThrottleMs(userEmail: string): number | undefined
     : undefined;
 }
 
-function getCurrentMonthWindow(now = new Date()) {
-  const year = now.getUTCFullYear();
-  const month = now.getUTCMonth();
-  const periodStart = new Date(Date.UTC(year, month, 1));
-  const periodEnd = new Date(Date.UTC(year, month + 1, 0));
-
-  return {
-    periodStart: periodStart.toISOString().slice(0, 10),
-    periodEnd: periodEnd.toISOString().slice(0, 10)
-  };
-}
-
 function shouldPersistLastScanFrom(input: QueueFullScanInput) {
   return Boolean(input.submittedByUserId) && (input.scanType ?? "full") !== "scheduled";
 }
@@ -210,15 +191,7 @@ export async function queueFullScanForDomain(input: QueueFullScanInput): Promise
     input = { ...input, planCode: "pro", planLimitsOverride: undefined };
     if (promotion.used >= promotion.limit) return { error: "You have reached your 1,000-page promotional allowance for this entitlement period.", scanId: null };
   }
-  const basePlanLimits = input.planLimitsOverride ?? (await getPlanLimits(input.planCode));
-  const manualRescanLimitOverride = await getOrganizationManualRescanLimitOverride(input.organizationId).catch((error) => {
-    console.error("[web] organization manual scan limit override lookup failed", {
-      error: error instanceof Error ? error.message : String(error),
-      organizationId: input.organizationId
-    });
-    return null;
-  });
-  const planLimits = promotion ? basePlanLimits : await applyManualRescanLimitOverride(basePlanLimits, manualRescanLimitOverride);
+  const planLimits = input.planLimitsOverride ?? (await getPlanLimits(input.planCode));
   const planDefinition = getPlanDefinition(planLimits.planCode);
   if (process.env.NODE_ENV !== "production" && !input.domainContext) {
     await failInterruptedLocalV2DagLambdaScansForDomain({
@@ -451,25 +424,9 @@ export async function queueFullScanForDomain(input: QueueFullScanInput): Promise
   }
 
   if (input.enforceMonthlyUsageLimit && !promotion) {
-    const monthWindow = getCurrentMonthWindow();
-    const metricKey = USAGE_METRIC_KEYS.manualFullScans;
-    let usageCounter;
-    let monthlyScanUsage = 0;
-
+    let quota;
     try {
-      [usageCounter, monthlyScanUsage] = await Promise.all([
-        loadUsageCounter({
-          metricKey,
-          organizationId: input.organizationId,
-          periodStart: monthWindow.periodStart,
-          periodEnd: monthWindow.periodEnd
-        }),
-        loadMonthlyScanUsage({
-          organizationId: input.organizationId,
-          periodStart: monthWindow.periodStart,
-          periodEnd: monthWindow.periodEnd
-        })
-      ]);
+      quota = await reserveWorkspaceMonthlyScan(input.organizationId, planLimits.manualRescanLimitPerMonth);
     } catch (error) {
       const message = error instanceof Error ? error.message : "Could not verify scan limits.";
       await logRequest({
@@ -485,45 +442,16 @@ export async function queueFullScanForDomain(input: QueueFullScanInput): Promise
       };
     }
 
-    const currentUsage = Math.max(Number(usageCounter?.value ?? 0), monthlyScanUsage);
-    const monthlyLimit = planLimits.manualRescanLimitPerMonth;
-
-    if (monthlyLimit !== null && currentUsage >= monthlyLimit) {
+    if (!quota.reserved) {
       const message =
         planLimits.planCode === "free"
           ? "You’ve already used the Trial plan scan allowance for this month."
-          : `You’ve reached the ${planDefinition.label} scan limit of ${monthlyLimit} for this billing period.`;
+          : `You’ve reached the ${planDefinition.label} scan limit of ${quota.limit} for this billing period.`;
       await logRequest({
         errorCode: "monthly_usage_limit",
         errorMessage: message,
         resolutionMode: "monthly_usage_limit",
         status: "rejected"
-      });
-
-      return {
-        error: message,
-        scanId: null
-      };
-    }
-
-    const nextUsageValue = currentUsage + 1;
-
-    try {
-      await upsertUsageCounter({
-        counterId: usageCounter?.id ?? null,
-        metricKey,
-        organizationId: input.organizationId,
-        periodStart: monthWindow.periodStart,
-        periodEnd: monthWindow.periodEnd,
-        value: nextUsageValue
-      });
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "Scan created but usage tracking failed.";
-      await logRequest({
-        errorCode: "usage_tracking_failed",
-        errorMessage: message,
-        resolutionMode: "usage_tracking_failed",
-        status: "failed"
       });
 
       return {

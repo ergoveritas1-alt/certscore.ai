@@ -349,11 +349,6 @@ export type OrganizationValidationVerdictRow = {
   verdict: "supported" | "inconclusive" | "not_supported" | null;
 };
 
-export type UsageCounterRow = {
-  id: string;
-  value: number;
-};
-
 export type QueuedFullScanInsert = {
   domainId: string;
   initialStatus?: "queued" | "running";
@@ -692,43 +687,6 @@ export async function loadScanCoreRecord(input: {
   };
 }
 
-export async function loadUsageCounter(input: {
-  metricKey: string;
-  organizationId: string;
-  periodEnd: string;
-  periodStart: string;
-}): Promise<UsageCounterRow | null> {
-  return await queryOne<UsageCounterRow>(
-    `select id, value
-       from usage_counters
-      where organization_id = $1
-        and metric_key = $2
-        and period_start = $3
-        and period_end = $4`,
-    [input.organizationId, input.metricKey, input.periodStart, input.periodEnd],
-    { readOnly: true }
-  );
-}
-
-export async function loadMonthlyScanUsage(input: {
-  organizationId: string;
-  periodEnd: string;
-  periodStart: string;
-}): Promise<number> {
-  const row = await queryOne<{ scan_usage: number }>(
-    `select count(*)::int as scan_usage
-       from scans
-      where organization_id = $1
-        and scan_type in ('full', 'scheduled')
-        and created_at >= $2::date
-        and created_at < ($3::date + interval '1 day')`,
-    [input.organizationId, input.periodStart, input.periodEnd],
-    { readOnly: true }
-  );
-
-  return row?.scan_usage ?? 0;
-}
-
 export async function loadPriorScanAccelerationCandidate(input: {
   domainId: string;
   normalizedUrl: string;
@@ -1053,26 +1011,6 @@ export async function loadPriorScanAccelerationCandidate(input: {
     selectedDocumentSources,
     selectedHighYieldPages
   };
-}
-
-export async function upsertUsageCounter(input: {
-  counterId?: string | null;
-  metricKey: string;
-  organizationId: string;
-  periodEnd: string;
-  periodStart: string;
-  value: number;
-}) {
-  if (input.counterId) {
-    await query(`update usage_counters set value = $2 where id = $1`, [input.counterId, input.value]);
-    return;
-  }
-
-  await query(
-    `insert into usage_counters (organization_id, metric_key, period_start, period_end, value)
-     values ($1, $2, $3, $4, $5)`,
-    [input.organizationId, input.metricKey, input.periodStart, input.periodEnd, input.value]
-  );
 }
 
 async function readErgoVeritasCrawlGrant(input: QueuedFullScanInsert, region: string) {

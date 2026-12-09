@@ -7,7 +7,8 @@ import { loadScanTrafficClassification } from "./scan-traffic-classification";
 import { scanCanaryTargetSql } from "../../lib/admin/canary-scan-target";
 import { activityTrafficDefaultVisibilitySql } from "../../lib/admin/activity-provenance";
 import { ADMIN_FULL_SITE_PAGES_SCANNED_SQL } from "../../lib/admin/scan-page-count-sql";
-import { query, queryOne } from "@website-signal-risk-scanner/db";
+import { query, queryOne, withWriteTransaction } from "@website-signal-risk-scanner/db";
+import { getMonthlyScanUsageWindow, isFutureResetDate, type ScanUsageSchedule } from "../../lib/scans/monthly-scan-usage-window";
 import { scanCreatedViaSql, scanCreatorSql, scanCreationSourceSql, type ScanCreationAttribution, type ScanCreationSource } from "../../lib/admin/scan-creation-source";
 import { SCAN_FROM_VALUES, SCAN_NO_GO_SNAPSHOT_OUTCOMES, formatScanFromLabel } from "@website-signal-risk-scanner/shared";
 import type { AccessPostureClass, RecoverableFindingClass, ScanExecutionTier } from "@website-signal-risk-scanner/shared";
@@ -16,7 +17,8 @@ import { LOCAL_V2_DAG_LAMBDA_RESULT_RECEIVED_EVENT_TYPE } from "../scans/local-v
 import { LOCAL_V2_DAG_SCAN_PROCESSOR } from "../scans/local-v2-dag-scan-config";
 import { adminNoGoSql } from "./admin-no-go";
 import { reportAwareScanStatusSql } from "../scans/scan-report-publication-sql";
-import { getAdminUsersOrderBy, type AdminUsersSortDirection, type AdminUsersSortKey } from "./admin-users-sort";
+import { getAdminUsersOrderBy, isAdminUserPageCountSort, type AdminUsersSortDirection, type AdminUsersSortKey } from "./admin-users-sort";
+import { adminWorkspaceUsageBounds, getAdminWorkspaceUsageWindow, type AdminWorkspaceUsageSchedule } from "./admin-workspace-usage-window";
 import { normalizeAdminExactHostname, normalizeAdminExactScanId, parseAdminActivitySearch } from "../../lib/admin/activity-search";
 import { MAC_MINI_SCAN_BOT_API_KEY_NAMES } from "../../lib/admin/mac-mini-scan-bot";
 import {
@@ -1186,6 +1188,12 @@ export type AdminUserOverviewRow = AdminUserRow & {
   total_scans: number;
 };
 
+export type AdminUsersPageRow = AdminUserOverviewRow & AdminWorkspaceUsageSchedule & {
+  manual_rescan_limit_override: number | null;
+  user_pages_since_reset?: string | null;
+  user_pages_all_time?: string;
+};
+
 export type AdminUserOverviewMetricsRow = {
   free_plan_users: number;
   individual_plan_users: number;
@@ -2047,17 +2055,83 @@ export async function loadAdminUsersData(): Promise<{
   };
 }
 
+const ADMIN_WORKSPACE_PROMOTION_JOIN_SQL = `left join promotion_applications promotion
+  on promotion.organization_id = organizations.id and organizations.plan = 'free'`;
+
+function adminWorkspaceScheduleColumnsSql(nowParameter: "$1" | "$3") {
+  return `organizations.scan_usage_reset_anchor::text as scan_usage_reset_anchor,
+          organizations.scan_usage_transition_start::text as scan_usage_transition_start,
+          promotion.activated_at as promotion_activated_at,
+          promotion.id as promotion_application_id,
+          promotion.entitlement_end as promotion_entitlement_end,
+          case
+            when organizations.marketplace_browser then 'marketplace'
+            when promotion.activated_at is null then 'plan'
+            when promotion_active(organizations.id, ${nowParameter}::timestamptz) then 'promotion'
+            else 'promotion_expired'
+          end as allowance_source`;
+}
+
+async function loadAdminWorkspaceRankingPeriods(now: Date) {
+  const { rows } = await query<AdminWorkspaceUsageSchedule & { organization_id: string }>(
+    `select organizations.id as organization_id, ${adminWorkspaceScheduleColumnsSql("$1")}
+       from organizations ${ADMIN_WORKSPACE_PROMOTION_JOIN_SQL}
+      where exists (select 1 from organization_members where organization_id = organizations.id)`,
+    [now], { readOnly: true }
+  );
+  return rows.flatMap((row) => {
+    const window = getAdminWorkspaceUsageWindow(row, now);
+    return window ? [{ organizationId: row.organization_id, ...adminWorkspaceUsageBounds(window) }] : [];
+  });
+}
+
+function adminUserPageCountsSql(selectionSql: string) {
+  return `with captured_pages as materialized (
+     select selected.user_id,
+            scans.organization_id = selected.organization_id
+              and scans.created_at >= selected.period_start
+              and scans.created_at < selected.period_end as in_current_period,
+            coalesce(${ADMIN_FULL_SITE_PAGES_SCANNED_SQL}, scans.pages_scanned, 0) as pages
+       from (${selectionSql}) selected
+       join scans on scans.submitted_by_user_id = selected.user_id
+   )
+   select user_id, sum(pages) as all_time,
+          coalesce(sum(pages) filter (where in_current_period), 0) as since_reset
+     from captured_pages group by user_id`;
+}
+
 export async function loadAdminUsersPageData(
   limit: number,
   offset = 0,
   sortKey: AdminUsersSortKey = "user",
-  direction: AdminUsersSortDirection = "desc"
+  direction: AdminUsersSortDirection = "desc",
+  now = new Date()
 ): Promise<{
   totalCount: number;
-  users: AdminUserOverviewRow[];
+  users: AdminUsersPageRow[];
 }> {
   const normalizedLimit = Math.min(Math.max(limit, 1), 100);
   const normalizedOffset = Math.max(offset, 0);
+  // Count across all users only when those counts are needed to rank the SQL page.
+  const rankByPages = isAdminUserPageCountSort(sortKey);
+  const rankingPeriods = rankByPages ? await loadAdminWorkspaceRankingPeriods(now) : [];
+  const rankingCtes = rankByPages ? `,
+    workspace_periods as (
+      select * from unnest($4::uuid[], $5::timestamptz[], $6::timestamptz[]) as period(organization_id, period_start, period_end)
+    ), ranked_user_pages as (
+      ${adminUserPageCountsSql(`select selected_users.id as user_id, selected_memberships.organization_id,
+             workspace_periods.period_start, workspace_periods.period_end
+        from selected_users
+        left join selected_memberships on selected_memberships.user_id = selected_users.id
+        left join workspace_periods on workspace_periods.organization_id = selected_memberships.organization_id`)}
+    )` : "";
+  const rankingColumns = rankByPages ? `,
+    coalesce(ranked_user_pages.all_time, 0) as user_pages_all_time,
+    case when workspace_periods.organization_id is not null then coalesce(ranked_user_pages.since_reset, 0) end as user_pages_since_reset` : "";
+  const rankingJoins = rankByPages ? `
+    left join workspace_periods on workspace_periods.organization_id = selected_memberships.organization_id
+    left join ranked_user_pages on ranked_user_pages.user_id = selected_users.id` : "";
+  const params = [normalizedLimit, normalizedOffset, now];
   const [totalCountRow, users] = await Promise.all([
     queryOne<{ total_count: number }>(
       `select count(*)::int as total_count
@@ -2065,7 +2139,7 @@ export async function loadAdminUsersPageData(
       [],
       { readOnly: true }
     ),
-    query<AdminUserOverviewRow>(
+    query<AdminUsersPageRow>(
       `with selected_users as (
        select id, email, full_name, auth_provider, created_at, updated_at
            from users
@@ -2134,7 +2208,7 @@ export async function loadAdminUsersPageData(
            join selected_users on selected_users.id = events.user_id
           where events.occurred_at >= timezone('utc', now()) - interval '90 days'
           order by events.user_id, events.occurred_at desc, events.event_id desc
-       )
+       )${rankingCtes}
        select selected_users.id,
               selected_users.email,
               selected_users.full_name,
@@ -2155,6 +2229,8 @@ export async function loadAdminUsersPageData(
               organizations.slug as organization_slug,
               organizations.plan,
               organizations.plan_status,
+              organizations.manual_rescan_limit_override,
+              ${adminWorkspaceScheduleColumnsSql("$3")},
               coalesce(user_activity.domain_count, 0)::int as domain_count,
               coalesce(user_activity.total_scans, 0)::int as total_scans,
               coalesce(user_activity.completed_scans, 0)::int as completed_scans,
@@ -2163,19 +2239,21 @@ export async function loadAdminUsersPageData(
               coalesce(associated_activity.total_scans, 0)::int as associated_scan_count,
               associated_activity.last_scan_at as last_associated_scan_at,
               request_activity.last_scan_requested_at,
-              coalesce(request_activity.scan_request_count, 0)::int as scan_request_count
+              coalesce(request_activity.scan_request_count, 0)::int as scan_request_count${rankingColumns}
          from selected_users
          left join login_activity on login_activity.email = selected_users.email
          left join connector_activity on connector_activity.owner_user_id = selected_users.id::text
          left join selected_memberships on selected_memberships.user_id = selected_users.id
          left join organizations on organizations.id = selected_memberships.organization_id
+         ${ADMIN_WORKSPACE_PROMOTION_JOIN_SQL}
          left join user_activity on user_activity.user_id = selected_users.id
          left join associated_activity on associated_activity.user_id = selected_users.id
          left join request_activity on request_activity.user_id = selected_users.id::text
-         left join latest_product_activity on latest_product_activity.user_id = selected_users.id
+         left join latest_product_activity on latest_product_activity.user_id = selected_users.id${rankingJoins}
         order by ${getAdminUsersOrderBy(sortKey, direction)}
         limit $1 offset $2`,
-      [normalizedLimit, normalizedOffset],
+      rankByPages ? [...params, rankingPeriods.map((period) => period.organizationId),
+        rankingPeriods.map((period) => period.periodStart), rankingPeriods.map((period) => period.periodEnd)] : params,
       { readOnly: true }
     ).then((result) => result.rows)
   ]);
@@ -2184,6 +2262,40 @@ export async function loadAdminUsersPageData(
     totalCount: totalCountRow?.total_count ?? 0,
     users
   };
+}
+
+export async function loadAdminEntitlementPageUsage(
+  marketplaceIds: readonly string[],
+  marketplacePeriodStart: string,
+  promotions: readonly { organizationId: string; applicationId: string; periodIndex: number }[]
+) {
+  if (marketplaceIds.length === 0 && promotions.length === 0) return new Map<string, number>();
+  const { rows } = await query<{ organization_id: string; used: number }>(
+    `select organization_id, used from marketplace_browser_usage where organization_id = any($1::uuid[]) and month = $2::date
+     union all
+     select selected.organization_id, usage.pages as used
+       from unnest($3::uuid[], $4::uuid[], $5::int[]) as selected(organization_id, application_id, period_index)
+       join promotion_usage usage using (application_id, period_index)`,
+    [marketplaceIds, marketplacePeriodStart, promotions.map((period) => period.organizationId),
+      promotions.map((period) => period.applicationId), promotions.map((period) => period.periodIndex)],
+    { readOnly: true }
+  );
+  return new Map(rows.map((row) => [row.organization_id, row.used]));
+}
+
+export async function loadAdminUserPageCounts(
+  users: readonly { userId: string; organizationId: string | null; periodStart: string | null; periodEnd: string | null }[]
+) {
+  if (users.length === 0) return new Map<string, { allTime: number; sinceReset: number }>();
+  const { rows } = await query<{ user_id: string; all_time: string; since_reset: string }>(
+    adminUserPageCountsSql(`select *
+         from unnest($1::uuid[], $2::uuid[], $3::timestamptz[], $4::timestamptz[])
+           as periods(user_id, organization_id, period_start, period_end)`),
+    [users.map((user) => user.userId), users.map((user) => user.organizationId),
+      users.map((user) => user.periodStart), users.map((user) => user.periodEnd)],
+    { readOnly: true }
+  );
+  return new Map(rows.map((row) => [row.user_id, { allTime: Number(row.all_time), sinceReset: Number(row.since_reset) }]));
 }
 
 export async function loadAdminMcpToolUsageByActorIds(actorIds: readonly string[]): Promise<AdminMcpToolUsageRow[]> {
@@ -2756,6 +2868,45 @@ export async function updateAdminOrganizationPlan(input: {
       where id = $1`,
     [input.organizationId, input.plan, input.planStatus]
   );
+}
+
+const EDITABLE_SCAN_ALLOWANCE_SQL = `not marketplace_browser
+  and not (plan = 'free' and exists (
+    select 1 from promotion_applications
+     where organization_id = organizations.id and activated_at is not null
+  ))`;
+
+export async function updateAdminOrganizationPageAllowance(organizationId: string, allowance: number | null) {
+  return queryOne<{ id: string }>(
+    `update organizations
+        set manual_rescan_limit_override = $2
+      where id = $1
+        and ${EDITABLE_SCAN_ALLOWANCE_SQL}
+      returning id`,
+    [organizationId, allowance]
+  );
+}
+
+export async function updateAdminOrganizationScanUsageResetDate(organizationId: string, resetDate: string | null) {
+  return withWriteTransaction(async (client) => {
+    const { rows: [schedule] } = await client.query<ScanUsageSchedule>(
+      `select scan_usage_reset_anchor::text as "resetAnchor", scan_usage_transition_start::text as "transitionStart"
+         from organizations where id = $1 and ${EDITABLE_SCAN_ALLOWANCE_SQL} for no key update`, [organizationId]
+    );
+    if (!schedule) return "unavailable";
+
+    const now = new Date();
+    if (resetDate !== null && !isFutureResetDate(resetDate, now)) return "invalid_date";
+    const current = getMonthlyScanUsageWindow(schedule, now);
+    const calendar = getMonthlyScanUsageWindow(null, now);
+    // Keep the current usage period when returning from a non-calendar schedule.
+    const useCalendar = (resetDate === null || resetDate === calendar.resetDate) && current.periodStart === calendar.periodStart;
+    await client.query(
+      `update organizations set scan_usage_reset_anchor = $2, scan_usage_transition_start = $3 where id = $1`,
+      [organizationId, useCalendar ? null : resetDate ?? calendar.resetDate, useCalendar ? null : current.periodStart]
+    );
+    return "saved";
+  });
 }
 
 export async function loadAdminScanOperationalSnapshot(
