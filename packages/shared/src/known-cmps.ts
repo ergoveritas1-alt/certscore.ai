@@ -1,5 +1,14 @@
 import { NAMED_NECESSARY_ONLY_REJECT_LABELS } from "@certscore/contracts";
 
+const OSANO_NATIVE_CONSENT_BUTTON_SELECTORS = {
+  accept: ["button.osano-cm-accept-all", "button.osano-cm-accept"],
+  reject: ["button.osano-cm-deny-all", "button.osano-cm-denyAll", "button.osano-cm-deny"],
+} as const;
+
+export function isOsanoNativeConsentButtonSelector(action: "accept" | "reject", selector: unknown): selector is string {
+  return OSANO_NATIVE_CONSENT_BUTTON_SELECTORS[action].some(candidate => candidate === selector);
+}
+
 export type KnownCmpStandard = "tcf" | "gpp" | "usp" | "gpc" | "google_consent_mode";
 
 export type KnownCmpSignalSource =
@@ -1070,7 +1079,7 @@ export const KNOWN_CMP_REGISTRY: KnownCmpDefinition[] = [
       kind: "cmp_api_consent_state_changed",
       provider: "osano",
     },
-    acceptControlSelectors: [".osano-cm-accept-all"],
+    acceptControlSelectors: OSANO_NATIVE_CONSENT_BUTTON_SELECTORS.accept.map(selector => selector.slice("button".length)),
     cookieNames: ["osano_consentmanager", "osano_consentmanager_uuid"],
     domains: ["osano.com", "cmp.osano.com", "disclosure.api.osano.com"],
     domSelectors: [".osano-cm-window", "[class*='osano-cm' i]"],
@@ -1084,7 +1093,7 @@ export const KNOWN_CMP_REGISTRY: KnownCmpDefinition[] = [
       kind: "cmp_api_consent_state_changed",
       provider: "osano",
     },
-    rejectControlSelectors: [".osano-cm-deny-all", ".osano-cm-denyAll"],
+    rejectControlSelectors: OSANO_NATIVE_CONSENT_BUTTON_SELECTORS.reject.map(selector => selector.slice("button".length)),
     recipeVersion: "v3",
     role: "consent management platform",
     standards: ["gpc"],

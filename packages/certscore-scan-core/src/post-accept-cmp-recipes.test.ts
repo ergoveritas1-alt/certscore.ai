@@ -83,7 +83,7 @@ test("high-exposure CMP Accept recipes require stable controls and retained stat
     ["TrustArc", ".trustarc-acceptall-btn", "notice_gdpr_prefs"],
     ["Sourcepoint", ".sp_choice_type_ACCEPT_ALL", "_sp_user_consent"],
     ["Didomi", "#didomi-notice-agree-button", "didomi_token"],
-    ["Osano", ".osano-cm-accept-all", "osano_consentmanager"],
+    ["Osano", ".osano-cm-accept-all, .osano-cm-accept", "osano_consentmanager"],
     ["Consentmanager", "a.cmpboxbtnyes", "__cmpconsent"],
     ["HubSpot Consent Banner", "#hs-eu-confirmation-button", "__hs_cookie_cat_pref"],
     ["Ketch", "#ketch-banner-button-tertiary", "ketch_consent"],

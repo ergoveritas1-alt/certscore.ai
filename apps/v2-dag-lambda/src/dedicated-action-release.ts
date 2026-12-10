@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { GetObjectCommand, PutObjectCommand, type GetObjectCommandOutput, type PutObjectCommandOutput } from "@aws-sdk/client-s3";
-import { ACCEPT_FIRST_LAYER_GATE_MS, acceptFirstLayerProofMatches, readAcceptFirstLayerProof, type AcceptFirstLayerProof } from "@certscore/scan-core/accept-first-layer-gate";
+import { ACCEPT_FIRST_LAYER_GATE_MS, osanoPreparedActionWindowMs, acceptFirstLayerProofMatches, readAcceptFirstLayerProof, type AcceptFirstLayerProof } from "@certscore/scan-core/accept-first-layer-gate";
 import { rejectFirstLayerProofMatches, type RejectFirstLayerProof } from "@certscore/scan-core/reject-gate-shadow-receipt";
 
 export type ActionLane = "accept" | "reject";
@@ -127,11 +127,18 @@ export function actionReleaseStore(bucket: string, lanePrefix: string, attempt: 
   };
 }
 
+export function preparedActionWindowMs(proof: ExactProof): number {
+  const osanoWindow = "binding" in proof
+    ? osanoPreparedActionWindowMs("reject", proof.exactSelector, proof.binding)
+    : osanoPreparedActionWindowMs("accept", proof.exactSelector, proof);
+  return osanoWindow ?? ACCEPT_FIRST_LAYER_GATE_MS;
+}
+
 /** Issue the dispatch proof once blank preparation is acknowledged. The
  * original qualification must still be fresh, with every binding unchanged. */
 export function proofForReadyAction<P extends ExactProof>(proof: P, deadlineAtMs: number, now = Date.now()): P {
   if (now < proof.issuedAtMs || now >= Math.min(proof.expiresAtMs, deadlineAtMs)) {
     throw new Error("action_release_expired");
   }
-  return { ...proof, issuedAtMs: now, expiresAtMs: Math.min(deadlineAtMs, now + ACCEPT_FIRST_LAYER_GATE_MS) };
+  return { ...proof, issuedAtMs: now, expiresAtMs: Math.min(deadlineAtMs, now + preparedActionWindowMs(proof)) };
 }

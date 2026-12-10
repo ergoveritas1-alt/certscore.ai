@@ -3,6 +3,7 @@ import {renameSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {hasUnresolvedConsentDecision, UNRESOLVED_CONSENT_DECISION, verifyConsentControlInspection, type ConsentCaptureDiagnostic, type ConsentUiObservation, type ScreenshotArtifact} from "@certscore/contracts";
+import {hasMatchingOsanoControlEvidence, osanoPairControls, verifiedInteractiveOsanoPair} from "./consent-geometry-inventory-coverage.js";
 import type {ConsentControlGeometryArtifact} from "./consent-control-geometry";
 import type {ConsentGeometryAccessDiagnostic, ConsentGeometryEgressDiagnostic} from "./consent-geometry-access";
 import {sameDocumentCaptureBinding, type DocumentCaptureBinding} from "./document-bound-capture";
@@ -16,11 +17,8 @@ export const FINAL_CONSENT_GEOMETRY_READ_MS = 1100;
 const CLEANUP_RESERVE_MS = 250;
 const MIN_EXACT_CONTROL_REFRESH_READ_MS = 400;
 const DOCUMENT_LOAD_WAIT_MS = 650;
-const OSANO_PAIRED_DOCUMENT_LOAD_WAIT_MS = 2_500;
-const OSANO_NATIVE_SELECTORS = {
-  accept_all: ["button.osano-cm-accept-all"],
-  reject_all: ["button.osano-cm-deny-all", "button.osano-cm-denyAll"],
-} as const;
+const OSANO_PAIRED_DOCUMENT_LOAD_WAIT_MS = 8_000;
+
 type State = DocumentCaptureBinding & {frameRevision: number; frames: readonly unknown[]};
 export type PreparedConsentGeometry = {commitIfCurrent: (current: () => boolean) => string | undefined; dispose: () => void};
 export type FinalConsentGeometryRefreshResult = {
@@ -29,8 +27,10 @@ export type FinalConsentGeometryRefreshResult = {
   outcome: "retained" | "already_considered" | "ineligible" | "budget_unavailable" | "cancelled" | "timed_out" | "invalid_capture" | "no_positive_control" | "document_changed" | "retention_failed";
   elapsedMs: number;
   eligibilityBlocker?: EligibilityBlocker;
+  captureDetail?: string;
   limitedPositiveOnly?: true;
   geometry?: ConsentControlGeometryArtifact;
+  inventory?: ConsentUiObservation;
   artifactPath?: string;
 };
 
@@ -85,32 +85,10 @@ function hasSettledExactNativeControl(o: ConsentUiObservation, g: ConsentControl
         control.label === (candidate.ariaLabel ?? candidate.label)));
 }
 
-function hasSettledOsanoControl(
-  o: ConsentUiObservation, g: ConsentControlGeometryArtifact, action: keyof typeof OSANO_NATIVE_SELECTORS,
-): boolean {
-  if (o.captureStatus !== "observed" || !o.basis.includes("settled_control_inventory_completed") ||
-      g.cmp.name !== "Osano" || !g.cmp.matchedSignals.some(signal =>
-        signal.source === "host" && signal.value === "cmp.osano.com")) return false;
-  const candidates = g.candidates.filter(candidate => candidate.actionType === action &&
-    candidate.layer === "first_layer" && candidate.decisionStatus === "confirmed_visible");
-  const controls = o.controls.filter(control => control.actionType === action && control.visible);
-  const [candidate] = candidates;
-  const [control] = controls;
-  if (!candidate || !control || candidates.length !== 1 || controls.length !== 1) return false;
-  return candidate.frameContext.frameKind === "main_frame" && candidate.frameContext.frameUrl === o.documentUrl &&
-    OSANO_NATIVE_SELECTORS[action].some(selector => selector === candidate.selectorHint) && candidate.tagName === "button" &&
-    (action === "accept_all" ? candidate.exactNativeAcceptSelectorVerified : candidate.exactNativeRejectSelectorVerified) === true &&
-    candidate.consentContextConfirmed === true &&
-    candidate.enabled && candidate.intersectsViewport && candidate.occlusion.center === true &&
-    control.selectorHint === candidate.selectorHint && control.tagName === "button" &&
-    control.label === (candidate.ariaLabel ?? candidate.label);
-}
-
-function canRefreshSettledOsanoAccept(o: ConsentUiObservation, g: ConsentControlGeometryArtifact): boolean {
+function canRefreshOsanoControls(o: ConsentUiObservation, g: ConsentControlGeometryArtifact): boolean {
   const inspection = g.controlInspection;
-  const coverage = inspection?.captureCoverage;
-  return inspection?.structuralCoverage === "limited" && !!coverage &&
-    coverage.capturedFrameCount === coverage.frameCount && hasSettledOsanoControl(o, g, "accept_all");
+  return inspection?.structuralCoverage === "limited" && inspection.captureCoverage.capturedFrameCount > 0 &&
+    (hasMatchingOsanoControlEvidence(o, g, "accept_all") || hasMatchingOsanoControlEvidence(o, g, "reject_all"));
 }
 
 /** An unavailable browser read can schedule one fresh access/geometry pair.
@@ -185,7 +163,7 @@ export function evaluateFinalConsentGeometryEligibility(input: RefreshInput): El
     c.frameCount > 1 && c.capturedFrameCount > 0 && hasUnresolvedConsentDecision(g);
   if (!["complete_empty", "complete_with_controls"].includes(o.inventoryOutcome ?? "") &&
       !readinessOnlyPartial && !semanticOnlyPartial && !multiFrameSemanticPartial &&
-      !(o.inventoryOutcome === "partial" && canRefreshSettledOsanoAccept(o, g)))
+      !(o.inventoryOutcome === "partial" && canRefreshOsanoControls(o, g)))
     return {blocker: "inventory_outcome_unsupported"};
   const capturedAt = Date.parse(g.capturedAt);
   if (!Number.isFinite(capturedAt) || capturedAt < input.scanStartedAtMs) return {blocker: "geometry_timestamp_invalid"};
@@ -222,18 +200,21 @@ export function createFinalConsentGeometryRefresh(dependencies: {
   readState: () => State;
   allowLimitedPositiveRefresh?: boolean;
   waitForDocumentComplete?: (timeoutMs: number) => Promise<unknown>;
+  waitForOsanoFramesToSettle?: (timeoutMs: number) => Promise<boolean>;
+  readFreshInventory?: (timeoutMs: number) => Promise<ConsentUiObservation>;
   capture: (options: {timeoutMs: number; screenshotArtifactRef: string; documentIdentity: NonNullable<State["documentIdentity"]>;
     verifyDrupalOverflow?: true}) => Promise<ConsentControlGeometryArtifact>;
   readFreshAccess?: (timeoutMs: number) => Promise<ConsentGeometryAccessDiagnostic>;
-  prepare: (geometry: ConsentControlGeometryArtifact, freshAccess?: ConsentGeometryAccessDiagnostic) => Promise<PreparedConsentGeometry>;
+  prepare: (geometry: ConsentControlGeometryArtifact, freshAccess?: ConsentGeometryAccessDiagnostic, inventory?: ConsentUiObservation) => Promise<PreparedConsentGeometry>;
 }) {
   let considered = false;
   const now = dependencies.now ?? Date.now;
   return async (input: {observation: ConsentUiObservation; geometry?: ConsentControlGeometryArtifact; screenshot?: ScreenshotArtifact}): Promise<FinalConsentGeometryRefreshResult> => {
     const started = now();
+    let captureDetail: string | undefined;
     let returned: FinalConsentGeometryRefreshResult | undefined;
     const result = (outcome: FinalConsentGeometryRefreshResult["outcome"], attempted = false): FinalConsentGeometryRefreshResult =>
-      (returned = {policyVersion: FINAL_CONSENT_GEOMETRY_REFRESH_POLICY, attempted, outcome, elapsedMs: Math.max(0, now() - started)});
+      (returned = {policyVersion: FINAL_CONSENT_GEOMETRY_REFRESH_POLICY, attempted, outcome, ...(outcome === "invalid_capture" && captureDetail ? {captureDetail} : {}), elapsedMs: Math.max(0, now() - started)});
     if (considered) return result("already_considered");
     considered = true;
     if (dependencies.signal?.aborted) return result("cancelled");
@@ -254,7 +235,9 @@ export function createFinalConsentGeometryRefresh(dependencies: {
     if ("blocker" in eligibility && !limitedPositiveOnly) return ineligible(eligibility.blocker);
     if (!priorGeometry) return ineligible("geometry_missing");
     const snapshot = dependencies.readState();
-    const state: State = {...snapshot, documentIdentity: snapshot.documentIdentity ? {...snapshot.documentIdentity} : undefined, frames: [...snapshot.frames]};
+    const copyState = (value: State): State => ({...value,
+      documentIdentity: value.documentIdentity ? {...value.documentIdentity} : undefined, frames: [...value.frames]});
+    const state = copyState(snapshot);
     const observedBinding = {url: o.documentUrl ?? "", documentIdentity: o.documentIdentity};
     if (!image || !image.path) return ineligible("screenshot_missing");
     if (image.consentStateAtTime !== "pre_consent" || image.retentionStatus === "withheld" ||
@@ -275,22 +258,26 @@ export function createFinalConsentGeometryRefresh(dependencies: {
         !(drupalOverflowRefresh && state.frames.length <= DRUPAL_OVERFLOW_FRAME_LIMIT)) return ineligible("live_frame_cap_exceeded");
     const remaining = dependencies.moduleDeadlineAtMs - started;
     const osanoRefresh = !drupalOverflowRefresh && !limitedPositiveOnly &&
-      canRefreshSettledOsanoAccept(o, priorGeometry);
+      canRefreshOsanoControls(o, priorGeometry);
+    const inventoryReserveMs = osanoRefresh && dependencies.readFreshInventory ? 100 : 0;
+    const minimumReadMs = MIN_EXACT_CONTROL_REFRESH_READ_MS + inventoryReserveMs;
     const shortExactRefresh = !drupalOverflowRefresh && !limitedPositiveOnly &&
-      remaining >= MIN_EXACT_CONTROL_REFRESH_READ_MS + CLEANUP_RESERVE_MS &&
+      remaining >= minimumReadMs + CLEANUP_RESERVE_MS &&
       (hasSettledExactNativeControl(o, priorGeometry) || osanoRefresh);
     if (remaining < FINAL_CONSENT_GEOMETRY_REFRESH_MS && !shortExactRefresh) return result("budget_unavailable");
-    // The exact pair can spend otherwise unused passive time on the load event.
-    // Keep the existing module deadline, geometry read cap and cleanup reserve.
-    const waitForOsanoPair = osanoRefresh && !!dependencies.waitForDocumentComplete &&
-      priorCoverage?.documentReadyState === "interactive" && priorCoverage.documentAndFramesStable &&
-      hasSettledOsanoControl(o, priorGeometry, "reject_all");
+    // Reserve a bounded readiness window for a verified pair. Frame changes are
+    // allowed during the wait and invalidate the packet once the fresh read starts.
+    const osanoFrameChurn = osanoRefresh && priorCoverage?.documentAndFramesStable === false;
+    const waitForOsanoPair = osanoRefresh &&
+      (priorCoverage?.documentReadyState === "interactive" || osanoFrameChurn) &&
+      hasMatchingOsanoControlEvidence(o, priorGeometry, "accept_all") && hasMatchingOsanoControlEvidence(o, priorGeometry, "reject_all");
     const refreshWindowMs = waitForOsanoPair
       ? OSANO_PAIRED_DOCUMENT_LOAD_WAIT_MS + FINAL_CONSENT_GEOMETRY_READ_MS + CLEANUP_RESERVE_MS
       : FINAL_CONSENT_GEOMETRY_REFRESH_MS;
     const deadline = Math.min(dependencies.moduleDeadlineAtMs, started + refreshWindowMs);
     const commitDeadline = deadline - CLEANUP_RESERVE_MS;
-    const current = () => !dependencies.signal?.aborted && now() < commitDeadline && sameState(state, dependencies.readState());
+    let captureState = state;
+    const current = () => !dependencies.signal?.aborted && now() < commitDeadline && sameState(captureState, dependencies.readState());
     let prepared: PreparedConsentGeometry | undefined;
     try {
       let readDeadline = Math.min(started + FINAL_CONSENT_GEOMETRY_READ_MS, commitDeadline);
@@ -300,24 +287,49 @@ export function createFinalConsentGeometryRefresh(dependencies: {
           candidate.frameContext.frameUrl === state.url &&
           ((candidate.actionType === "accept_all" && candidate.exactCookieScriptAcceptVerified) ||
            (candidate.actionType === "reject_all" && candidate.exactCookieScriptRejectVerified)));
-      if (dependencies.waitForDocumentComplete && priorCoverage?.documentReadyState === "interactive" &&
-          priorCoverage.documentAndFramesStable && priorCoverage.frameCount === priorCoverage.capturedFrameCount &&
-          (cookieScriptRefresh || osanoRefresh)) {
+      const waitForLoad = dependencies.waitForDocumentComplete && priorCoverage?.documentReadyState === "interactive" &&
+        (osanoRefresh || (cookieScriptRefresh && priorCoverage.documentAndFramesStable &&
+          priorCoverage.frameCount === priorCoverage.capturedFrameCount));
+      if (waitForLoad || (osanoFrameChurn && dependencies.waitForOsanoFramesToSettle)) {
         const waitDeadline = waitForOsanoPair
-          ? Math.min(started + OSANO_PAIRED_DOCUMENT_LOAD_WAIT_MS, commitDeadline - MIN_EXACT_CONTROL_REFRESH_READ_MS)
-          : Math.min(started + DOCUMENT_LOAD_WAIT_MS, readDeadline - MIN_EXACT_CONTROL_REFRESH_READ_MS);
-        if (waitDeadline > now()) await beforeDeadline(
-          dependencies.waitForDocumentComplete(Math.max(1, waitDeadline - now())),
+          ? Math.min(started + OSANO_PAIRED_DOCUMENT_LOAD_WAIT_MS, commitDeadline - minimumReadMs)
+          : Math.min(started + DOCUMENT_LOAD_WAIT_MS, readDeadline - minimumReadMs);
+        if (waitForLoad && waitDeadline > now()) await beforeDeadline(
+          dependencies.waitForDocumentComplete!(waitDeadline - now()),
           waitDeadline, now, dependencies.signal,
         ).catch(() => undefined);
+        if (osanoFrameChurn && dependencies.waitForOsanoFramesToSettle && waitDeadline > now()) {
+          const settled = await beforeDeadline(dependencies.waitForOsanoFramesToSettle(waitDeadline - now()),
+            waitDeadline, now, dependencies.signal).catch(() => false);
+          if (!settled) return result(dependencies.signal?.aborted ? "cancelled" : "timed_out", true);
+        }
+        const readyState = copyState(dependencies.readState());
+        if (osanoRefresh && sameDocumentCaptureBinding(state, readyState) &&
+            readyState.frames.length > 0 && readyState.frames.length <= CONSENT_GEOMETRY_FRAME_LIMIT) captureState = readyState;
         if (!current()) return result(dependencies.signal?.aborted ? "cancelled" :
           now() >= commitDeadline ? "timed_out" : "document_changed", true);
         if (waitForOsanoPair) readDeadline = Math.min(now() + FINAL_CONSENT_GEOMETRY_READ_MS, commitDeadline);
       }
+      let inventory: ConsentUiObservation | undefined;
+      if (osanoRefresh && dependencies.readFreshInventory) {
+        const inventoryBudget = Math.min(450, readDeadline - now() - MIN_EXACT_CONTROL_REFRESH_READ_MS);
+        if (inventoryBudget < 100) return result("budget_unavailable", true);
+        inventory = await beforeDeadline(dependencies.readFreshInventory(inventoryBudget),
+          readDeadline - MIN_EXACT_CONTROL_REFRESH_READ_MS, now, dependencies.signal);
+        if (!current()) return result(dependencies.signal?.aborted ? "cancelled" : "document_changed", true);
+        captureDetail = `inventory state=${inventory.documentReadyState} status=${inventory.captureStatus} layer=${inventory.layerInspected} channels=${inventory.captureDiagnostics?.completedChannels.join(",")}`;
+        if (!sameDocumentCaptureBinding(captureState, {url: inventory.documentUrl ?? "", documentIdentity: inventory.documentIdentity}) ||
+            (inventory.documentReadyState !== "complete" && !(waitForOsanoPair && inventory.documentReadyState === "interactive")) || inventory.layerInspected !== "first_layer" ||
+            !inventory.captureDiagnostics?.completedChannels.includes("dom_inventory") ||
+            inventory.captureDiagnostics.timedOutChannels.length || inventory.captureDiagnostics.failedChannels.length ||
+            (inventory.inventoryDiagnostics?.blockingInaccessibleFrameCount ?? 0) > 0 ||
+            !Number.isFinite(inventory.observedAtMs) || inventory.observedAtMs < started - dependencies.scanStartedAtMs ||
+            inventory.observedAtMs > now() - dependencies.scanStartedAtMs) return result("invalid_capture", true);
+      }
       const readBudget = readDeadline - now();
       if (readBudget <= 0) return result("timed_out", true);
       const [geometry, freshAccess] = await beforeDeadline(Promise.all([dependencies.capture({timeoutMs: readBudget,
-        screenshotArtifactRef: image.path, documentIdentity: state.documentIdentity!,
+        screenshotArtifactRef: image.path, documentIdentity: captureState.documentIdentity!,
         ...(drupalOverflowRefresh ? {verifyDrupalOverflow:true} : {})}), dependencies.readFreshAccess?.(readBudget)]),
       readDeadline, now, dependencies.signal);
       if (now() >= readDeadline) return result("timed_out", true);
@@ -326,10 +338,25 @@ export function createFinalConsentGeometryRefresh(dependencies: {
       const inspection = verifyConsentControlInspection(geometry.controlInspection, geometry.candidates);
       if (!sameDocumentCaptureBinding(state, {url: geometry.pageUrl, documentIdentity: geometry.documentIdentity}) ||
         !Number.isFinite(capturedAt) || capturedAt < started || capturedAt > now() ||
-        capturedAt < dependencies.scanStartedAtMs + o.observedAtMs ||
+        capturedAt < dependencies.scanStartedAtMs + (inventory ?? o).observedAtMs ||
         geometry.screenshotArtifactRef !== image.path || geometry.summary.confidence <= 0 ||
         geometry.viewport.width <= 0 || geometry.viewport.height <= 0 || !inspection ||
-        inspection.captureCoverage.frameCount !== state.frames.length) return result("invalid_capture", true);
+        inspection.captureCoverage.frameCount !== captureState.frames.length) return result("invalid_capture", true);
+      if (osanoRefresh && inspection) {
+        const c = inspection.captureCoverage;
+        captureDetail = `geometry state=${c.documentReadyState} stable=${c.documentAndFramesStable} frames=${c.capturedFrameCount}/${c.frameCount} priorPair=${!!osanoPairControls(o, priorGeometry)} freshPair=${!!inventory && !!osanoPairControls(inventory, geometry)}`;
+      }
+      let interactivePair = false;
+      if (waitForOsanoPair && inventory && inspection.structuralCoverage === "limited" && !dependencies.readFreshAccess) {
+        const controls = osanoPairControls(o, priorGeometry);
+        if (controls) {
+          geometry.osanoInteractivePair = {version: "osano_interactive_pair.v1", controls,
+            previousCapturedAt: priorGeometry.capturedAt, documentToken: captureState.documentIdentity!.token,
+            inventoryObservedAtMs: inventory.observedAtMs};
+          interactivePair = verifiedInteractiveOsanoPair(inventory, geometry, dependencies.scanStartedAtMs, now());
+          if (!interactivePair) delete geometry.osanoInteractivePair;
+        }
+      }
       if (limitedPositiveOnly) {
         const coverage = inspection.captureCoverage;
         if (inspection.structuralCoverage !== "limited" || coverage.frameCount <= 12 ||
@@ -337,16 +364,16 @@ export function createFinalConsentGeometryRefresh(dependencies: {
             !coverage.mainFrameAvailable || coverage.inventoryTruncated) return result("invalid_capture", true);
         if (!geometry.summary.firstLayerAccept && !geometry.summary.firstLayerReject && !geometry.summary.firstLayerOptions)
           return result("no_positive_control", true);
-      } else if (inspection.structuralCoverage !== "complete" &&
+      } else if (inspection.structuralCoverage !== "complete" && !interactivePair &&
           !(drupalOverflowRefresh && (["accept", "reject"] as const).some(action =>
             hasVerifiedDrupalOverflowGeometry(geometry, action) && drupalOverflowObservationMatches(o, geometry, action)))) {
         return result("invalid_capture", true);
       }
-      if (osanoRefresh && !hasSettledOsanoControl(o, geometry, "accept_all")) return result("invalid_capture", true);
-      if (waitForOsanoPair && !hasSettledOsanoControl(o, geometry, "reject_all")) return result("invalid_capture", true);
+      if (osanoRefresh && !hasMatchingOsanoControlEvidence(inventory ?? o, geometry, "accept_all") &&
+          !hasMatchingOsanoControlEvidence(inventory ?? o, geometry, "reject_all")) return result("invalid_capture", true);
       if (dependencies.readFreshAccess && (freshAccess?.status !== "loaded" || freshAccess.reasonCodes.length ||
           inspection.structuralCoverage !== "complete")) return result("invalid_capture", true);
-      const staging = dependencies.prepare(geometry, freshAccess);
+      const staging = dependencies.prepare(geometry, freshAccess, inventory);
       // A stage finishing after the caller exits may only clean up its private file.
       void staging.then(value => {if (!current()) value.dispose();}, () => undefined);
       prepared = await beforeDeadline(staging, commitDeadline, now, dependencies.signal);
@@ -354,8 +381,9 @@ export function createFinalConsentGeometryRefresh(dependencies: {
       const artifactPath = prepared.commitIfCurrent(current);
       if (!artifactPath) return result("retention_failed", true);
       const retained = result("retained", true);
-      if (limitedPositiveOnly || drupalOverflowRefresh && inspection.structuralCoverage === "limited") retained.limitedPositiveOnly = true;
+      if (limitedPositiveOnly || interactivePair || drupalOverflowRefresh && inspection.structuralCoverage === "limited") retained.limitedPositiveOnly = true;
       retained.geometry = geometry;
+      if (inventory) retained.inventory = inventory;
       retained.artifactPath = artifactPath;
       return retained;
     } catch (error) {

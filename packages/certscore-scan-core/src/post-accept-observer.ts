@@ -10,7 +10,7 @@ import { takePreparedConsentActionPage, type PreparedConsentActionPage, type Def
 import { cmpActionRecipeEnabled } from "./cmp-action-recipe-policy.js";
 import { COOKIE_SCRIPT_ACCEPT_ROLE_SELECTOR } from "./cookiescript-reject-selector.js";
 import { observeCookieScriptReload } from "./cookiescript-reload-persistence.js";
-import { getKnownCmpDefinitionByName } from "@website-signal-risk-scanner/shared";
+import { getKnownCmpDefinitionByName, isOsanoNativeConsentButtonSelector } from "@website-signal-risk-scanner/shared";
 import {armOsanoNavigationAccept} from "./osano-navigation-accept.js";
 import { choiceRequestRole } from "@certscore/contracts";
 import {captureOsanoReceiptBaseline,readVerifiedOsanoReceipt,type OsanoReceiptBaseline} from "./osano-consent-receipt.js";
@@ -910,7 +910,7 @@ export async function runPostAcceptObserver(
     if (input.interactionAuthorization.kind === "scan_target_resolution") {
       const resolutionStartedAtMs = Date.now();
       const redirectCount = Math.max(0, mainNavigationRequestCount - 1);
-      const expectedOsanoDocument = firstLayerProof?.exactSelector === "button.osano-cm-accept-all" &&
+      const expectedOsanoDocument = firstLayerProof && isOsanoNativeConsentButtonSelector("accept", firstLayerProof.exactSelector) &&
         !firstLayerProof.labelSource ? firstLayerProof.documentSha256 : undefined;
       const exactServerCommit = committedConsentServerRedirect({
         page, response: navigationResponse, requestedUrl: input.url, redirectCount, signal: effectiveSignal,
@@ -1006,10 +1006,9 @@ export async function runPostAcceptObserver(
       ? recipes.find(recipe => recipe.recipeId === DRUPAL_ACCEPT_RECIPE) : undefined;
     // Osano's passive proof can identify the native button before the
     // registry search finishes. Keep the same document, label and expiry.
-    const exactOsanoRecipe = retainedNativeSelector?.selector === "button.osano-cm-accept-all" &&
+    const exactOsanoRecipe = retainedNativeSelector && isOsanoNativeConsentButtonSelector("accept", retainedNativeSelector.selector) &&
       firstLayerProof && acceptFirstLayerProofMatches(firstLayerProof, authorizationScanId, input.url, resolverStartedAtMs)
-      ? recipes.find(recipe => recipe.cmpId === "Osano" && recipe.controlSelector === ".osano-cm-accept-all" &&
-        isRegisteredLoadingConsentRecipe(recipe, "accept"))
+      ? recipes.find(recipe => recipe.cmpId === "Osano" && isRegisteredLoadingConsentRecipe(recipe, "accept"))
       : undefined;
     const exactNativeRecipe = exactCookieScriptRecipe ?? exactOneTrustRecipe ?? exactDrupalRecipe ?? exactOsanoRecipe;
     const exactActionDeadline = firstLayerProof && (exactNativeRecipe || exactCookieInformation)
@@ -1065,7 +1064,8 @@ export async function runPostAcceptObserver(
         // document, before a full-document geometry or registry sweep.
         const resolution = await waitForDeterministicRecipe(page!, [exactNativeRecipe],
           actionSearchTimeoutMs === 0 ? 0 : Math.max(1, searchDeadline - Date.now()),
-          effectiveSignal, actionDiscovery, recordResolverSnapshot, undefined, true, true);
+          effectiveSignal, actionDiscovery, recordResolverSnapshot, undefined, true, true,
+          exactOsanoRecipe ? retainedNativeSelector?.selector : undefined);
         return {documentReady:false, resolution};
       }
       return actionSearchTimeoutMs === 0 ? {documentReady:true,resolution:undefined} :
@@ -1444,6 +1444,9 @@ export async function runPostAcceptObserver(
             actionDiscovery,
             recordResolverSnapshot,
             retryExactBoundControl ? recoveryDeadline : undefined,
+            retryExactBoundControl,
+            retryExactBoundControl,
+            retryExactBoundControl && exactOsanoRecipe ? retainedNativeSelector?.selector : undefined,
           );
         if (!retryExactBoundControl && lateResolution.status === "not_found" && input.allowCanonicalAcceptDiscovery && remainingRecoveryBudgetMs() >= 250) {
           lateResolution = await waitForCanonicalAcceptControlRecipe(
@@ -2254,6 +2257,7 @@ async function waitForDeterministicRecipe(
   outerDeadlineAtMs?: number,
   mainFrameOnly = false,
   checkExpectedLabelFirst = false,
+  exactNativeSelector?: string,
 ): Promise<
   | {
       status: "found";
@@ -2343,9 +2347,10 @@ async function waitForDeterministicRecipe(
           }
           continue;
         }
-        const locator = scope.locator(recipe.controlSelector);
+        const registered = scope.locator(recipe.controlSelector);
+        const locator = exactNativeSelector ? registered.and(scope.locator(exactNativeSelector)) : registered;
         const rawCount = await locator.count().catch(() => 0);
-        if (rawCount > 8) return { status: "ambiguous" };
+        if (rawCount > (exactNativeSelector ? 1 : 8)) return { status: "ambiguous" };
         const count = rawCount;
         selectorMatchCount += count;
         if (count > 0) {
@@ -2353,7 +2358,7 @@ async function waitForDeterministicRecipe(
           if (recipe.controlExpectedNormalizedLabel) matchedControlLabels.add(recipe.controlExpectedNormalizedLabel);
         }
         for (let index = 0; index < count; index += 1) {
-          const control = locator.nth(index);
+          const control = exactNativeSelector ? locator : locator.nth(index);
           const expectedLabel = recipe.controlExpectedNormalizedLabel;
           const retainedLabelMatches = checkExpectedLabelFirst && expectedLabel !== undefined
             ? (await normalizedAcceptLocatorLabels(control)).includes(expectedLabel)

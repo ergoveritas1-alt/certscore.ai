@@ -1,7 +1,7 @@
 import { scopedConsentActionWindowMs } from "./scoped-consent-action-window.js";
 import { geometryConsentButtonLinkMatches } from "./exact-native-consent-button-selector.js";
 import { consentGateDocument } from "./consent-gate-document.js";
-import { STALE_CONSENT_GEOMETRY_BASIS } from "./consent-geometry-inventory-coverage.js";
+import { verifiedInteractiveOsanoPair, STALE_CONSENT_GEOMETRY_BASIS } from "./consent-geometry-inventory-coverage.js";
 import { cookieInformationRenderedLabel, passiveButtonSelectorMatches } from "./consent-accessibility-dom-binding.js";
 import { COOKIE_SCRIPT_REJECT_ROLE_SELECTOR } from "./cookiescript-reject-selector.js";
 import { drupalOverflowObservationMatches, drupalScopedCandidate, hasVerifiedDrupalOverflowGeometry } from "./drupal-consent-overflow-geometry.js";
@@ -119,7 +119,9 @@ export function evaluateRejectGate(input: {
   const inspection = verifyConsentControlInspection(artifact.controlInspection, artifact.candidates);
   const drupalOverflow = hasVerifiedDrupalOverflowGeometry(artifact, "reject") &&
     Date.parse(artifact.captureTiming?.completedAt ?? "") <= nowMs;
-  if (consentSessionAccessLimited(bundle,artifact) || !inspection || (!drupalOverflow && inspection.structuralCoverage !== "complete") ||
+  const pairedObservation = bundle.consentUiObservations.length === 1 && artifact.osanoInteractivePair && bundle.consentUiObservations.find(
+    row => verifiedInteractiveOsanoPair(row, artifact, Date.parse(bundle.startedAt), nowMs));
+  if (consentSessionAccessLimited(bundle,artifact) || !inspection || (!drupalOverflow && !pairedObservation && inspection.structuralCoverage !== "complete") ||
       inspection.captureCoverage.inventoryTruncated || !inspection.captureCoverage.mainFrameAvailable ||
       (!drupalOverflow && !inspection.captureCoverage.documentAndFramesStable)) return block("passive_capture_incomplete");
 
@@ -137,7 +139,7 @@ export function evaluateRejectGate(input: {
       row.inventoryOutcome === "complete_with_controls" && !row.basis.includes(STALE_CONSENT_GEOMETRY_BASIS) &&
       Number.isSafeInteger(row.observedAtMs) && row.observedAtMs >= 0 &&
       geometryCapturedAt >= scanStartedAt + row.observedAtMs && geometryCapturedAt <= nowMs));
-  const coveredObservations = bundle.consentUiObservations.filter(row => row.layerInspected === "first_layer" &&
+  const coveredObservations = bundle.consentUiObservations.filter(row => (!pairedObservation || row === pairedObservation) && row.layerInspected === "first_layer" &&
     row.documentUrl === document.url && row.documentIdentity?.source === "cdp_loader_id" &&
     row.documentIdentity.token === identity.token &&
     row.captureDiagnostics?.completedChannels.includes("dom_inventory") &&

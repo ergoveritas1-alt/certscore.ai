@@ -1,4 +1,4 @@
-import { EVIDENCE_WORKER_SCAN_BUDGET_MS, actionReleaseStore, newActionPreparation, parseActionPreparation, proofForReadyAction, type ActionLane, type ActionPreparation } from "./dedicated-action-release.js";
+import { EVIDENCE_WORKER_SCAN_BUDGET_MS, actionReleaseStore, newActionPreparation, parseActionPreparation, preparedActionWindowMs, proofForReadyAction, type ActionLane, type ActionPreparation } from "./dedicated-action-release.js";
 import { readConsentEvidenceWorkerStream } from "./consent-evidence-stream.js";
 import { buildConsentClickCheckpoint, CONSENT_CLICK_CHECKPOINT_FILES, REJECT_CLICK_CHECKPOINT_MAX_BYTES,
   verifyConsentClickCheckpoint, type VerifiedConsentClickCheckpoint } from "./reject-click-checkpoint.js";
@@ -9,6 +9,7 @@ import { readRejectFirstLayerProof, readRejectGateWorkerRecheck, rejectFirstLaye
   type RejectFirstLayerProof, type RejectGateWorkerRecheck } from "@certscore/scan-core/reject-gate-shadow-receipt";
 import { buildProductionConsentGateShadow, evaluateConsentGateShadow,
   type ProductionConsentGateShadowFields } from "./consent-gate-production-shadow.js";
+import { isOsanoNativeConsentButtonSelector } from "@website-signal-risk-scanner/shared";
 import { consentActionStage } from "./consent-action-stage.js";
 import type { Browser } from "playwright";
 import { prepareConsentActionPage, shareConsentActionBrowser, type PreparedConsentActionPage, type DeferredConsentProof } from "@certscore/scan-core/consent-action-browser";
@@ -3680,8 +3681,19 @@ export async function runLocalV2DagLambdaShardedArtifactChain(
     })
   );
   const passiveLaneBarrierCompletedAtMs = Date.now();
-  consentGateDispatchDeadlineMs.accept = Math.min(consentGateDispatchDeadlineMs.accept,passiveLaneBarrierCompletedAtMs+POST_ACCEPT_WORKER_MAX_TAIL_WAIT_MS);
-  consentGateDispatchDeadlineMs.reject = Math.min(consentGateDispatchDeadlineMs.reject,passiveLaneBarrierCompletedAtMs+POST_REFUSAL_REJECT_WORKER_MAX_TAIL_WAIT_MS);
+  // An already qualified exact action gets the same bounded dispatch and join
+  // deadline, including when worker readiness arrives just after the barrier.
+  const preparedTailMs = (action: ActionLane, base: number) => {
+    if (process.env.CERTSCORE_EARLY_CONSENT_NAVIGATION_ENABLED !== "1") return base;
+    const qualified = shadowPassive?.[action];
+    const proof = dispatchedProofs[action] ?? (qualified?.outcome === "qualified"
+      ? ("proof" in qualified ? qualified.proof : { ...qualified, scanId: payload.scanId }) : undefined);
+    return proof ? Math.max(base, preparedActionWindowMs(proof)) : base;
+  };
+  const acceptBaseTailMs = preparedTailMs("accept", POST_ACCEPT_WORKER_MAX_TAIL_WAIT_MS);
+  const initialRejectTailMs = preparedTailMs("reject", POST_REFUSAL_REJECT_WORKER_MAX_TAIL_WAIT_MS);
+  consentGateDispatchDeadlineMs.accept = Math.min(consentGateDispatchDeadlineMs.accept,passiveLaneBarrierCompletedAtMs+acceptBaseTailMs);
+  consentGateDispatchDeadlineMs.reject = Math.min(consentGateDispatchDeadlineMs.reject,passiveLaneBarrierCompletedAtMs+initialRejectTailMs);
   if (!shadowConsentResult) {
     resolveRejectProof();
     resolveConsentProof();
@@ -3904,13 +3916,10 @@ export async function runLocalV2DagLambdaShardedArtifactChain(
   const osanoResultJoinGrace = (action: ActionLane, baseTailMs: number) => {
     if (process.env.CERTSCORE_EARLY_CONSENT_NAVIGATION_ENABLED !== "1") return 0;
     const proof = dispatchedProofs[action];
-    const nativeSelectors = action === "accept" ? ["button.osano-cm-accept-all"]
-      : ["button.osano-cm-denyAll", "button.osano-cm-deny-all"];
-    if (!proof?.exactSelector || !nativeSelectors.includes(proof.exactSelector) ||
+    if (!proof || !isOsanoNativeConsentButtonSelector(action, proof.exactSelector) ||
         proof.expiresAtMs > passiveLaneBarrierCompletedAtMs + baseTailMs) return 0;
     return OSANO_PREPARED_RESULT_JOIN_GRACE_MS;
   };
-  const acceptBaseTailMs = POST_ACCEPT_WORKER_MAX_TAIL_WAIT_MS;
   const normalAcceptTailWaitMs = Math.min(acceptBaseTailMs, acceptOuterTailWaitMs);
   const initialAcceptJoinTailMs = Math.max(normalAcceptTailWaitMs, Math.min(
     normalAcceptTailWaitMs + osanoResultJoinGrace("accept", acceptBaseTailMs),
@@ -3998,7 +4007,6 @@ export async function runLocalV2DagLambdaShardedArtifactChain(
     }
     return waitForAccept(postAcceptAbortController);
   };
-  const initialRejectTailMs = POST_REFUSAL_REJECT_WORKER_MAX_TAIL_WAIT_MS;
   let postRefusalMaxTailWaitMs = initialRejectTailMs;
   const readDedicatedRejectCheckpoint = enforced.reject && consentClickCheckpointEnabled(payload, "reject") &&
     payload.postRefusalObservation?.observationWindowMs === DEDICATED_REJECT_OBSERVATION_WINDOW_MS

@@ -4329,17 +4329,27 @@ export async function preConsentRuntimeScanner(
           moduleDeadlineAtMs, signal: effectiveSignal, readState,
           allowLimitedPositiveRefresh: input.localOverflowConsentGeometryRefresh === true,
           waitForDocumentComplete: timeout => page.waitForLoadState("load", {timeout}),
+          waitForOsanoFramesToSettle: async timeout => {
+            const deadline = Date.now() + timeout;
+            while (!effectiveSignal?.aborted && deadline - Date.now() > 100) {
+              const revision = consentFrameRevision;
+              await delay(100, undefined, {signal: effectiveSignal});
+              if (consentFrameRevision === revision) return true;
+            }
+            return false;
+          },
+          readFreshInventory: timeout => readRapidFirstLayerConsentUiObservation(page, input.scanStartedAtMs, timeout, "retry"),
           capture: options => captureConsentControlGeometry(page, {...options,
             avoidOverlappingFrameReads: true, readFrameRevision: () => consentFrameRevision}),
           readFreshAccess: refreshMissingAccess ? timeoutMs => collectBoundConsentGeometryPageAccess(page, initialNavigationHttpStatus,
             {frameTextTimeoutMs: Math.min(500, timeoutMs)}) : undefined,
-          prepare: (geometry, freshAccess) => {
+          prepare: (geometry, freshAccess, inventory) => {
             refreshedAccess = freshAccess;
             return prepareFinalConsentGeometryArtifact(
               input.artifactWriter.artifactPath("ConsentControlGeometryEvidence.json"), geometry,
               {access: consentAccessForGeometry(freshAccess ?? latestRetainedConsentGeometryAccess!, geometry),
                 ...(freshAccess ? {accessSource: "fresh_same_loader_geometry_access" as const} : {}),
-                egress: buildConsentGeometryEgressDiagnostic(), domObservedAtMs: existingInventory.observedAtMs,
+                egress: buildConsentGeometryEgressDiagnostic(), domObservedAtMs: (inventory ?? existingInventory).observedAtMs,
                 previousGeometryCapturedAt: latestRetainedConsentGeometry!.capturedAt});
           },
         });
@@ -4350,15 +4360,29 @@ export async function preConsentRuntimeScanner(
         timingBreakdown.push({label: "final consent geometry refresh", durationMs: refreshed.elapsedMs,
           outcome: refreshed.outcome === "retained" || refreshed.outcome === "no_positive_control"
             ? "completed" : refreshed.outcome === "timed_out" ? "timed_out" : refreshed.attempted ? "failed" : "skipped",
-          detail: `${refreshed.policyVersion}; outcome=${refreshed.outcome}; attempted=${refreshed.attempted}; ${refreshMissingAccess ? "fresh document access and geometry" : "geometry only, with a bounded load wait for eligible CookieScript or Osano controls"}`});
+          detail: `${refreshed.policyVersion}; outcome=${refreshed.outcome}; attempted=${refreshed.attempted}; ${refreshed.captureDetail ?? ""} ${refreshMissingAccess ? "fresh document access and geometry" : "bounded geometry refresh with fresh inventory for eligible Osano controls"}`});
         if (refreshed.geometry && refreshed.artifactPath) {
           latestRetainedConsentGeometry = refreshed.geometry;
           if (refreshedAccess) latestRetainedConsentGeometryAccess = refreshedAccess;
           // Limited geometry is retained for canonical positive assessment only.
           // Leave the reconciled DOM inventory and incomplete coverage intact.
-          if (!refreshed.limitedPositiveOnly) {
+          if (refreshed.geometry.osanoInteractivePair && refreshed.inventory) {
+            // Preserve the fresh labels and the limited completeness assessment.
+            // Only these two geometry-verified button selectors are reconciled.
+            const pair = refreshed.geometry.osanoInteractivePair;
+            const current = refreshed.inventory;
+            consentObservation = {...current, inventoryOutcome: "partial",
+              controls: current.controls.map(control => {
+                const choice = control.actionType === "accept_all" ? pair.controls[0] :
+                  control.actionType === "reject_all" ? pair.controls[1] : undefined;
+                return choice && control.visible && control.selectorHint === "button" &&
+                  !control.domBinding && control.label === choice.label ? {...control, selectorHint: choice.selector} : control;
+              }),
+              captureDiagnostics: {...current.captureDiagnostics!, completedChannels: ["dom_inventory", "geometry"]}};
+            consentRefreshDiagnostic.inventoryObservedAtMs = current.observedAtMs;
+          } else if (!refreshed.limitedPositiveOnly) {
             consentObservation = finalizeBoundedSameSessionConsentPacket({artifactPath: refreshed.artifactPath,
-              current: existingInventory, recoveryInventory: existingInventory, geometry: refreshed.geometry,
+              current: refreshed.inventory ?? existingInventory, recoveryInventory: refreshed.inventory ?? existingInventory, geometry: refreshed.geometry,
               pageUrl: finalDocumentUrl, scanStartedAtMs: input.scanStartedAtMs});
             // This observation is the direct result of the verified refresh.
             consentRefreshDiagnostic.observationId = consentObservation.observationId;

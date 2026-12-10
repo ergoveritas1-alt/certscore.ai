@@ -1,4 +1,5 @@
 import { scopedConsentActionWindowMs } from "./scoped-consent-action-window.js";
+import { verifiedInteractiveOsanoPair } from "./consent-geometry-inventory-coverage.js";
 import { geometryConsentButtonLinkMatches } from "./exact-native-consent-button-selector.js";
 import { consentGateDocument } from "./consent-gate-document.js";
 import { DRUPAL_ACCEPT_RECIPE, DRUPAL_ACCEPT_SELECTOR, DRUPAL_CMP, drupalOverflowObservationMatches,
@@ -14,6 +15,7 @@ import {
 import type { ConsentControlCandidateEvidence, ConsentControlGeometryArtifact } from "./consent-control-geometry.js";
 
 const hashPattern = /^[a-f0-9]{64}$/;
+export { osanoPreparedActionWindowMs } from "./scoped-consent-action-window.js";
 export { scopedConsentActionWindowMs };
 export const ACCEPT_FIRST_LAYER_GATE_MS = 6_000;
 const MAX_OBSERVATIONS = 32;
@@ -151,6 +153,7 @@ function exactGeometryAccept(
   document: CanonicalEvidenceBundle["domSnapshots"][number],
   requireExactSelector: boolean,
   drupalOverflow: boolean,
+  interactivePair: boolean,
 ) {
   const inspection = verifyConsentControlInspection(geometry.controlInspection, geometry.candidates);
   if (!inspection || inspection.captureCoverage.inventoryTruncated ||
@@ -164,7 +167,7 @@ function exactGeometryAccept(
   const cookieScriptRole = requireExactSelector && candidate.exactCookieScriptAcceptVerified === true &&
     candidate.selectorHint === "#cookiescript_accept" && candidate.tagName === "div" && candidate.role === "button" &&
     geometry.cmp?.detections?.some(cmp => cmp.canonicalName === "CookieScript") === true;
-  if ((requireExactSelector && ((inspection.structuralCoverage !== "complete" && !drupalOverflow) ||
+  if ((requireExactSelector && ((inspection.structuralCoverage !== "complete" && !drupalOverflow && !interactivePair) ||
       (!cookieScriptRole && (candidate.exactNativeAcceptSelectorVerified !== true ||
         !(candidate.tagName === "button" || geometryConsentButtonLinkMatches(candidate, geometry.cmp, "accept")))))) ||
     candidate.enabled !== true || candidate.intersectsViewport !== true || candidate.occlusion?.center !== true ||
@@ -277,7 +280,9 @@ export function deriveAcceptFirstLayerProof(input: {
   const drupalOverflow = input.requireExactSelector === true && documentGeometry !== undefined &&
     hasVerifiedDrupalOverflowGeometry(documentGeometry) && Date.parse(documentGeometry.captureTiming?.completedAt ?? "") <= nowMs;
   const scanStartedAtMs = drupalOverflow ? Date.parse(bundle.startedAt ?? "") : NaN;
-  const nativeAccept = documentGeometry && exactGeometryAccept(documentGeometry, committedDocument, input.requireExactSelector === true, drupalOverflow);
+  const pairedObservation = bundle.consentUiObservations.length === 1 && documentGeometry?.osanoInteractivePair && input.requireExactSelector &&
+    bundle.consentUiObservations.find(o => verifiedInteractiveOsanoPair(o, documentGeometry, Date.parse(bundle.startedAt ?? ""), nowMs));
+  const nativeAccept = documentGeometry && exactGeometryAccept(documentGeometry, committedDocument, input.requireExactSelector === true, drupalOverflow, Boolean(pairedObservation));
   if (committedDocument !== bundle.domSnapshots.at(-1) && !nativeAccept) return block("control_binding_unverified");
   const matches: Array<{ document: string; label: string; selector?: string; passiveSelector?: string;
     labelSource?: "aria_label"; scopedLabelConflict?: true; backendNodeId?: number }> = [];
@@ -314,6 +319,7 @@ export function deriveAcceptFirstLayerProof(input: {
       continue;
     }
 
+    if (pairedObservation && observation !== pairedObservation) continue;
     if (!observation.acceptControlObserved || (drupalOverflow && !verifiedDrupalCapture)) continue;
 
     const previouslyMatched = matches.length;

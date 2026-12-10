@@ -180,3 +180,20 @@ test("former named Reject routes use the ordinary recheck window", () => {
     assert.equal(proofForReadyAction({ ...retained, binding }, Infinity, readyAt).expiresAtMs, readyAt + 6_000);
   }
 });
+
+test("a prepared native Osano control gets ten seconds only on its exact document", () => {
+  const now = 10_000;
+  const original = proof(now);
+  const selector = "button.osano-cm-denyAll";
+  const sameDocument = sha("https://example.org/intl/");
+  const bound = { ...original, exactSelector: selector, binding: { ...original.binding,
+    selectorSha256: sha(selector), requestedTargetSha256: sameDocument, documentSha256: sameDocument } };
+  const ready = now + 100;
+  assert.equal(proofForReadyAction(bound, Infinity, ready).expiresAtMs, ready + 10_000);
+  assert.equal(proofForReadyAction(bound, ready + 2_000, ready).expiresAtMs, ready + 2_000);
+  assert.throws(() => proofForReadyAction(bound, Infinity, original.expiresAtMs), /expired/);
+  for (const change of [{requestedTargetSha256: sha("different")}, {selectorSha256: sha("different")},
+    {labelSource: "aria_label" as const}]) {
+    assert.equal(proofForReadyAction({...bound, binding: {...bound.binding, ...change}}, Infinity, ready).expiresAtMs, ready + 6_000);
+  }
+});

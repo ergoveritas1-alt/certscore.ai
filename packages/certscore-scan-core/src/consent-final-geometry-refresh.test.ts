@@ -179,27 +179,36 @@ test("settled Osano controls use one bounded refresh and retain only verified ma
     {state: "complete", mode: "frame_churn", outcome: "document_changed"},
     {state: "complete", mode: "different_label", outcome: "invalid_capture"},
     {state: "complete", mode: "unverified_cmp", outcome: "ineligible"},
+    {state: "interactive", mode: "short_buttons_interactive_pair", outcome: "retained"},
+    {state: "interactive", mode: "short_buttons_changed_pair", outcome: "invalid_capture"},
     {state: "interactive", mode: "pair_loaded", outcome: "retained"},
     {state: "interactive", mode: "pair_still_interactive", outcome: "invalid_capture"},
     {state: "interactive", mode: "pair_short_budget", outcome: "retained"},
-    {state: "interactive", mode: "pair_changed_reject", outcome: "invalid_capture"},
+    {state: "interactive", mode: "pair_changed_reject", outcome: "retained"},
+    {state: "complete", mode: "short_buttons_settled_frames", outcome: "retained"},
+    {state: "complete", mode: "short_buttons_capture_churn", outcome: "document_changed"},
+    {state: "complete", mode: "short_buttons_wrong_inventory_loader", outcome: "invalid_capture"},
     {state: "interactive", mode: "pair_changed_loader", outcome: "document_changed"},
   ] as const;
   for (const {state, mode, outcome} of scenarios) {
     const f = setup();
     const {observation, geometry} = f.input;
-    const selector = "button.osano-cm-accept-all";
+    const shortButtons = mode.startsWith("short_buttons_");
+    const selector = shortButtons ? "button.osano-cm-accept" : "button.osano-cm-accept-all";
     const frameCount = state === "interactive" ? 2 : 5;
     f.state.frames = Array.from({length: frameCount}, () => ({}));
     Object.assign(observation, {documentReadyState: state, inventoryOutcome: "partial", captureStatus: "observed",
       basis: ["settled_control_inventory_completed"], captureDiagnostics: {
         completedChannels: ["dom_inventory"], timedOutChannels: [], failedChannels: [],
       }});
-    observation.controls = [{label: "Accept All", actionType: "accept_all", selectorHint: selector, tagName: "button", visible: true}];
+    const acceptLabel = shortButtons ? "Accept" : "Accept All";
+    const rejectLabel = shortButtons ? "Deny Non-Essential" : "Reject Non-Essential";
+    observation.controls = [{label: acceptLabel, actionType: "accept_all",
+      selectorHint: shortButtons ? "button" : selector, tagName: "button", visible: true}];
     geometry.cmp.name = "Osano";
     geometry.cmp.matchedSignals = mode === "unverified_cmp" ? [] : [{source: "host", value: "cmp.osano.com"}];
     geometry.candidates = [{
-      candidateId: "candidate_0", actionType: "accept_all", label: "Accept All", selectorHint: selector,
+      candidateId: "candidate_0", actionType: "accept_all", label: acceptLabel, selectorHint: selector,
       tagName: "button", layer: "first_layer", decisionStatus: "confirmed_visible",
       frameContext: {frameKind: "main_frame", frameUrl: f.state.url}, enabled: true, intersectsViewport: true,
       consentContextConfirmed: true, exactNativeAcceptSelectorVerified: true,
@@ -211,29 +220,44 @@ test("settled Osano controls use one bounded refresh and retain only verified ma
     inspection.candidates = [{candidateId: "candidate_0", role: "decision", unresolvedIntents: []}];
     Object.assign(inspection.captureCoverage!, {frameCount, capturedFrameCount: frameCount,
       documentReadyState: state, documentAndFramesStable: state === "interactive"});
-    const paired = mode.startsWith("pair_");
+    if (shortButtons) inspection.captureCoverage.capturedFrameCount--;
+    const paired = mode.startsWith("pair_") || shortButtons;
     const extendedWait = paired && mode !== "pair_short_budget";
     if (paired) {
-      const rejectSelector = "button.osano-cm-denyAll";
-      observation.controls.push({label: "Reject Non-Essential", actionType: "reject_all", selectorHint: rejectSelector,
-        tagName: "button", visible: true});
+      const rejectSelector = shortButtons ? "button.osano-cm-deny" : "button.osano-cm-denyAll";
+      observation.controls.push({label: rejectLabel, actionType: "reject_all",
+        selectorHint: shortButtons ? "button" : rejectSelector, tagName: "button", visible: true});
       geometry.candidates.push({...geometry.candidates[0]!, candidateId: "candidate_1", actionType: "reject_all",
-        label: "Reject Non-Essential", selectorHint: rejectSelector, exactNativeAcceptSelectorVerified: undefined,
+        label: rejectLabel, selectorHint: rejectSelector, exactNativeAcceptSelectorVerified: undefined,
         exactNativeRejectSelectorVerified: true});
       inspection.retainedCandidateCount++;
       inspection.candidates.push({candidateId: "candidate_1", role: "decision", unresolvedIntents: []});
     }
-    f.dependencies.moduleDeadlineAtMs = f.now() + (mode === "budget" ? 649 : extendedWait ? 4_000 : 900);
+    f.dependencies.moduleDeadlineAtMs = f.now() + (mode === "budget" ? 649 : extendedWait ? 9_500 : 900);
     const waits: number[] = [];
     const refresh = createFinalConsentGeometryRefresh({...f.dependencies,
+      ...(shortButtons ? {
+        async waitForOsanoFramesToSettle() {
+          f.state.frames = [...f.state.frames.slice(0, -1)];
+          f.state.frameRevision++;
+          return true;
+        },
+        async readFreshInventory(timeoutMs: number) {
+          assert.ok(timeoutMs <= 450);
+          f.setNow(f.now() + 100);
+          return {...observation, observedAtMs: f.now() - f.dependencies.scanStartedAtMs,
+            documentIdentity: mode === "short_buttons_wrong_inventory_loader"
+              ? {...f.state.documentIdentity, token: "wrong-inventory-loader"} : {...f.state.documentIdentity}};
+        },
+      } : {}),
       async waitForDocumentComplete(timeoutMs) {
         waits.push(timeoutMs);
-        f.setNow(f.now() + (extendedWait && mode !== "pair_still_interactive" ? 1_800 : timeoutMs));
+        f.setNow(f.now() + (extendedWait && mode !== "pair_still_interactive" ? 6_800 : timeoutMs));
         if (mode === "pair_changed_loader") f.state.documentIdentity.token = "different-loader";
       },
       async capture({timeoutMs}) {
         f.counts.capture++;
-        assert.equal(timeoutMs, extendedWait ? 1_100 : state === "interactive" ? 400 : 650);
+        assert.equal(timeoutMs, shortButtons ? 1_000 : extendedWait ? 1_100 : state === "interactive" ? 400 : 650);
         f.setNow(f.now() + (mode === "late" ? timeoutMs : 100));
         const fresh = structuredClone(geometry);
         fresh.capturedAt = new Date(f.now()).toISOString();
@@ -241,11 +265,16 @@ test("settled Osano controls use one bounded refresh and retain only verified ma
         Object.assign(fresh.controlInspection!.captureCoverage!, {
           documentReadyState: "complete", documentAndFramesStable: mode !== "unstable",
         });
+        if (shortButtons) Object.assign(fresh.controlInspection!.captureCoverage, {
+          frameCount: f.state.frames.length, capturedFrameCount: f.state.frames.length,
+        });
         if (mode === "navigation") f.state.documentIdentity.token = "different-loader";
-        if (mode === "frame_churn") f.state.frameRevision++;
+        if (mode === "frame_churn" || mode === "short_buttons_capture_churn") f.state.frameRevision++;
         if (mode === "different_label") fresh.candidates[0]!.label = "Allow all";
         if (mode === "pair_changed_reject") fresh.candidates[1]!.label = "Reject All";
-        if (mode === "pair_still_interactive") {
+        if (mode === "pair_still_interactive" || mode === "short_buttons_interactive_pair" || mode === "short_buttons_changed_pair") {
+          fresh.captureTiming = {version: "consent_geometry_capture_timing.v1", mainFrameCompletedAt: fresh.capturedAt, completedAt: fresh.capturedAt};
+          if (mode === "short_buttons_changed_pair") fresh.candidates[1]!.label = "Different";
           fresh.controlInspection!.structuralCoverage = "limited";
           fresh.controlInspection!.captureCoverage!.documentReadyState = "interactive";
         }
@@ -257,8 +286,15 @@ test("settled Osano controls use one bounded refresh and retain only verified ma
     const attempted = mode !== "budget" && mode !== "unverified_cmp";
     assert.equal(result.outcome, outcome, mode);
     assert.equal(result.attempted, attempted, mode);
-    assert.deepEqual(waits, attempted && state === "interactive" ? [extendedWait ? 2_500 : 250] : []);
-    assert.equal(f.counts.capture, attempted && mode !== "pair_changed_loader" ? 1 : 0);
+    if (mode === "short_buttons_interactive_pair") {
+      assert.ok(result.limitedPositiveOnly);
+      assert.equal(result.geometry?.controlInspection?.structuralCoverage, "limited");
+      assert.equal(result.geometry?.osanoInteractivePair?.controls.length, 2);
+    }
+    assert.deepEqual(waits, attempted && state === "interactive" ? [extendedWait ? 8_000 : 250] : []);
+    assert.equal(f.counts.capture, attempted && mode !== "pair_changed_loader" &&
+      mode !== "short_buttons_wrong_inventory_loader" ? 1 : 0);
+    assert.equal(Boolean(result.inventory), shortButtons && outcome === "retained");
     assert.equal(f.counts.commit, outcome === "retained" ? 1 : 0);
     assert.equal((await refresh(f.input)).outcome, "already_considered");
     assert.deepEqual(f.input, before);

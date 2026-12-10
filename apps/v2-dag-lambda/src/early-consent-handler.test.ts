@@ -26,7 +26,7 @@ const url = "https://93.184.215.14/";
 const actions = ["accept", "reject"] as const;
 const osanoScript = "https://cmp.osano.com/offline/cmp-fixture/osano.js";
 
-test("Action workers use the real prepared dispatch, release store and retained receipt path", { timeout: 155_000 }, async t => {
+test("Action workers use the real prepared dispatch, release store and retained receipt path", { timeout: 200_000 }, async t => {
   for (const [name, value] of Object.entries({
     [POST_ACCEPT_WORKER_FEATURE_FLAG]: "1",
     [POST_REFUSAL_REJECT_WORKER_FEATURE_FLAG]: "1",
@@ -56,12 +56,13 @@ test("Action workers use the real prepared dispatch, release store and retained 
     { mode: "registered_flag_off", region: "us-west-1" },
     { mode: "registered_flag_on", region: "us-west-1" },
     ...LOCAL_V2_DAG_LAMBDA_AWS_REGIONS.flatMap(region => [
-      { mode: "blocked", region }, { mode: "delayed_borlabs_redirect", region }, { mode: "delayed_osano", region },
+      { mode: "blocked", region }, { mode: "delayed_borlabs_redirect", region }, { mode: "delayed_osano", region }, { mode: "delayed_osano_short", region },
     ] as const),
   ] as const;
   for (const {mode, region} of cases) await t.test(`${region} ${mode}`, async sub => {
     const delayedRedirect = mode === "delayed_borlabs_redirect";
-    const osano = mode === "delayed_osano";
+    const shortOsano = mode === "delayed_osano_short";
+    const osano = mode === "delayed_osano" || shortOsano;
     const frankfurtOsano = osano && region === "eu-central-1";
     const registered = mode === "registered_flag_off" || mode === "registered_flag_on" || delayedRedirect || osano;
     const expectedEarly = mode !== "flag_off" && mode !== "registered_flag_off";
@@ -96,8 +97,9 @@ test("Action workers use the real prepared dispatch, release store and retained 
     const acceptLabel = frankfurtOsano ? "Alle akzeptieren" : "Accept all";
     const rejectLabel = frankfurtOsano ? "Nicht wesentliche Cookies ablehnen" :
       osano ? "Reject Non-Essential" : registered ? "Accept essential cookies" : "Reject all";
-    const osanoRejectClass = region === "eu-west-1" ? "osano-cm-deny-all" : "osano-cm-denyAll";
-    const acceptSelector = osano ? "button.osano-cm-accept-all" : "#accept";
+    const osanoRejectClass = shortOsano ? "osano-cm-deny" : region === "eu-west-1" ? "osano-cm-deny-all" : "osano-cm-denyAll";
+    const osanoAcceptClass = shortOsano ? "osano-cm-accept" : "osano-cm-accept-all";
+    const acceptSelector = osano ? `button.${osanoAcceptClass}` : "#accept";
     const rejectSelector = osano ? `button.${osanoRejectClass}` : "#reject";
     const borlabsState = registered && !osano ? `
       let grants = { essential: false, analytics: false };
@@ -131,13 +133,13 @@ test("Action workers use the real prepared dispatch, release store and retained 
         // The exposed API does not see the Reject write, as in a duplicate store.
         if (accepting) {state=saved;listeners.forEach(fn=>fn(state));}
         banner.hidden = true;
-        fetch("/clicked/"+event.target.id);
+        fetch("/clicked/" + event.target.id + (event.target.dataset.replacement ? "?replacement=1" : ""));
       });
       banner.hidden = false;`;
     const fixtureHtml = osano ? `<!doctype html>
       <section hidden class="osano-cm-window" role="dialog" aria-label="Cookie consent">
         <p>Choose whether to allow optional cookies.</p>
-        <button id="accept" class="osano-cm-accept-all">${acceptLabel}</button>
+        <button id="accept" class="${osanoAcceptClass}">${acceptLabel}</button>
         <button id="reject" class="${osanoRejectClass}">${rejectLabel}</button>
       </section><script async src="${osanoScript}"></script>` : `<!doctype html>
       <section ${delayedRedirect ? "hidden" : ""} ${registered ? 'id="BorlabsCookieBox" class="brlbs-cmpnt-dialog brlbs-cmpnt-dialog-box-entrance"' : 'class="cookie-banner"'}
@@ -153,6 +155,7 @@ test("Action workers use the real prepared dispatch, release store and retained 
       </script>${delayedRedirect ? '<script async src="/borlabs-cookie.js"></script>' : ""}`;
     const visits: number[] = [];
     const clicks: string[] = [];
+    const replacementClicks: string[] = [];
     let browserCount = 0;
     const launch = chromium.launch.bind(chromium);
     sub.mock.method(chromium, "launch", async () => {
@@ -165,6 +168,30 @@ test("Action workers use the real prepared dispatch, release store and retained 
       const openContext = browser.newContext.bind(browser);
       sub.mock.method(browser, "newContext", async (...args: Parameters<typeof openContext>) => {
         const context = await openContext({ ...args[0], serviceWorkers: "block" });
+        if (shortOsano) {
+          const newPage = context.newPage.bind(context);
+          sub.mock.method(context, "newPage", async () => {
+            const page = await newPage();
+            const evaluate = page.evaluate.bind(page);
+            let replaced = false;
+            page.evaluate = (async (pageFunction: unknown, argument?: unknown) => {
+              if (!replaced && (argument as {provider?: string} | undefined)?.provider === "osano") {
+                replaced = await evaluate(() => {
+                  const banner = document.querySelector<HTMLElement>(".osano-cm-window");
+                  if (!banner || banner.hidden) return false;
+                  for (const button of banner.querySelectorAll("button")) {
+                    const replacement = button.cloneNode(true) as HTMLButtonElement;
+                    replacement.dataset.replacement = "true";
+                    button.replaceWith(replacement);
+                  }
+                  return true;
+                });
+              }
+              return evaluate(pageFunction as never, argument as never);
+            }) as typeof page.evaluate;
+            return page;
+          });
+        }
         await context.route("**/*", async route => {
           const request = route.request().url();
           if (frankfurtOsano && request === url) {
@@ -194,8 +221,12 @@ test("Action workers use the real prepared dispatch, release store and retained 
           if (delayedRedirect && request === "https://track.hubspot.com/__ptq.gif?k=1") {
             return route.fulfill({status: 200, headers: {"access-control-allow-origin": "*"}, body: ""});
           }
-          if (request === url + "clicked/accept" || request === url + "clicked/reject") {
-            clicks.push(new URL(request).pathname.split("/").at(-1)!);
+          const clickUrl = new URL(request);
+          if (clickUrl.origin === new URL(url).origin &&
+              ["/clicked/accept", "/clicked/reject"].includes(clickUrl.pathname)) {
+            const action = clickUrl.pathname.split("/").at(-1)!;
+            clicks.push(action);
+            if (clickUrl.searchParams.get("replacement") === "1") replacementClicks.push(action);
             return route.fulfill({ status: 204 });
           }
           return route.abort();
@@ -329,6 +360,7 @@ test("Action workers use the real prepared dispatch, release store and retained 
       }
       assert.deepEqual((await Promise.all(lanes.map(lane => lane.result))).map(result => result.status), ["completed", "completed"]);
       assert.deepEqual([...clicks].sort(), actions);
+      if (shortOsano) assert.deepEqual([...replacementClicks].sort(), actions);
       if (registered) {
         const key = `fixtures/${scanId}/lanes/reject_observation/PostRefusalEvidencePacket.json`;
         const retained = objects.get(key);

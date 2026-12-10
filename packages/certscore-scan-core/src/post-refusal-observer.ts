@@ -60,6 +60,7 @@ import { resolveCanonicalActionStoragePurpose, inspectMeasurementRequest, captur
 import {
   detectKnownCmps,
   KNOWN_CMP_REGISTRY,
+  isOsanoNativeConsentButtonSelector,
 } from "@website-signal-risk-scanner/shared";
 import { createHash } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -1222,7 +1223,7 @@ export async function runPostRefusalObserver(
       const passiveResolutionStartedAtMs = navigationStartedAtMs;
       const redirectCount = Math.max(0, mainNavigationRequestCount - 1);
       const expectedOsanoDocument = firstLayerProof && !firstLayerProof.binding.labelSource &&
-        ["button.osano-cm-denyAll", "button.osano-cm-deny-all"].includes(firstLayerProof.exactSelector)
+        isOsanoNativeConsentButtonSelector("reject", firstLayerProof.exactSelector)
         ? firstLayerProof.binding.documentSha256 : undefined;
       const exactServerCommit = committedConsentServerRedirect({
         page, response: navigationResponse, requestedUrl: input.url, redirectCount, signal: effectiveSignal,
@@ -1336,10 +1337,10 @@ export async function runPostRefusalObserver(
     const initialActionSearchTimeoutMs = actionSearchTimeoutMs - adaptiveExtensionMs;
     const passiveProof = firstLayerProof;
     const drupalNoThanks = passiveProof?.binding.drupalNoThanks;
-    // Both registered Osano button variants can use the named main-frame
+    // Registered Osano buttons can use the named main-frame
     // resolver when the passive proof binds the exact native selector.
     const exactOsanoSelector = passiveProof && !passiveProof.binding.labelSource &&
-      ["button.osano-cm-denyAll", "button.osano-cm-deny-all"].includes(passiveProof.exactSelector)
+      isOsanoNativeConsentButtonSelector("reject", passiveProof.exactSelector)
       ? passiveProof.exactSelector.slice("button".length) : undefined;
     const exactRecipeProvider = passiveProof?.exactSelector === "#onetrust-reject-all-handler" ? "OneTrust"
       : exactOsanoSelector ? "Osano" : undefined;
@@ -1751,6 +1752,8 @@ export async function runPostRefusalObserver(
       retryDiscoveredElementRead: !firstLayerProof && Boolean(input.onWorkerDiscoveredClick),
       workerDiscovered: !firstLayerProof && Boolean(input.onWorkerDiscoveredClick),
       expectedNativeSelector: firstLayerProof?.exactSelector,
+      ...(exactOsanoSelector && exactMainFrameRecipe === selectedRecipe
+        ? {assertExactElementRetryScope: () => sourceFrameBinding.assertCurrent()} : {}),
       requireDrupalBanner: drupalNoThanks,
       deadlineAtMs: controlProofDeadlineAtMs,
       onLabelInspection: recordResolverSnapshot,

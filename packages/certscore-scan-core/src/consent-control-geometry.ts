@@ -244,6 +244,13 @@ export interface ConsentControlGeometryArtifact {
   firstLayerOptOutGeometry?: FirstLayerOptOutGeometryDiagnostic;
   mainFrameVisualCapture?: ConsentMainFrameVisualCapture;
   iframeVisualCapture?: ConsentIframeVisualCapture;
+  osanoInteractivePair?: {
+    version: "osano_interactive_pair.v1";
+    previousCapturedAt: string;
+    inventoryObservedAtMs: number;
+    documentToken: string;
+    controls: { selector: string; label: string }[];
+  };
   drupalOverflowGeometry?: DrupalOverflowGeometry;
   drupalOverflowRejectGeometry?: DrupalOverflowGeometry<"reject">;
   viewport: {

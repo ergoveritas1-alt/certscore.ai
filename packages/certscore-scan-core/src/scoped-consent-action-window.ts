@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 
+import { isOsanoNativeConsentButtonSelector } from "@website-signal-risk-scanner/shared";
+
 type Action = "accept" | "reject";
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 
@@ -49,6 +51,8 @@ type RetainedBinding = {
   documentSha256?: string;
   labelSha256?: string;
   geometrySha256?: string;
+  selectorSha256?: string;
+  scopedLabelConflict?: boolean;
   labelSource?: string;
 };
 
@@ -59,7 +63,16 @@ function matchesVerifiedControl(control: typeof slowControls[number], action: Ac
     control.label === binding.labelSha256 && control.requestedTargets.includes(binding.requestedTargetSha256));
 }
 
+export function osanoPreparedActionWindowMs(action: Action, selector: unknown, binding?: RetainedBinding): number | undefined {
+  if (!isOsanoNativeConsentButtonSelector(action, selector) || !binding ||
+      binding.labelSource || binding.scopedLabelConflict || binding.selectorSha256 !== hash(selector) ||
+      binding.requestedTargetSha256 !== binding.documentSha256) return undefined;
+  return [binding.geometrySha256, binding.labelSha256, binding.documentSha256].every(
+    value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value),
+  ) ? 10_000 : undefined;
+}
+
 /** Historical proof readers verify the original site-scoped expiry bound. */
 export function scopedConsentActionWindowMs(action: Action, selector: unknown, binding?: RetainedBinding): number | undefined {
-  return slowControls.find(control => matchesVerifiedControl(control, action, selector, binding))?.windowMs;
+  return osanoPreparedActionWindowMs(action, selector, binding) ?? slowControls.find(control => matchesVerifiedControl(control, action, selector, binding))?.windowMs;
 }
