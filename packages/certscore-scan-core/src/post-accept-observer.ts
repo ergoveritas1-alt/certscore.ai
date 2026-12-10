@@ -1414,9 +1414,13 @@ export async function runPostAcceptObserver(
             : undefined,
         );
         if (retryExactBoundControl) sourceFrameBinding.assertCurrent();
+        // Keep the selector lookup capped at 600 ms. Osano also needs time
+        // for a fresh confirmation baseline and proof after a button replacement.
+        const boundRecoveryBudgetMs = exactOsanoRecipe === selectedRecipe ? 1_200 : 600;
         const recoveryDeadline = Math.min(
           Math.max(resolverStartedAtMs + actionSearchTimeoutMs, actionReadinessDeadline),
-          retryExactBoundControl ? Math.min(firstLayerProof!.expiresAtMs, resultBudgetDeadlineAtMs ?? Infinity, Date.now() + 600) : Infinity,
+          retryExactBoundControl ? Math.min(firstLayerProof!.expiresAtMs, resultBudgetDeadlineAtMs ?? Infinity,
+            Date.now() + boundRecoveryBudgetMs) : Infinity,
         );
         const remainingRecoveryBudgetMs = () => Math.max(0, recoveryDeadline - Date.now());
         if (remainingRecoveryBudgetMs() === 0) {

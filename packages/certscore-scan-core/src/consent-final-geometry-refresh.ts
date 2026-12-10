@@ -312,11 +312,24 @@ export function createFinalConsentGeometryRefresh(dependencies: {
       }
       let inventory: ConsentUiObservation | undefined;
       if (osanoRefresh && dependencies.readFreshInventory) {
-        const inventoryBudget = Math.min(450, readDeadline - now() - MIN_EXACT_CONTROL_REFRESH_READ_MS);
-        if (inventoryBudget < 100) return result("budget_unavailable", true);
-        inventory = await beforeDeadline(dependencies.readFreshInventory(inventoryBudget),
-          readDeadline - MIN_EXACT_CONTROL_REFRESH_READ_MS, now, dependencies.signal);
-        if (!current()) return result(dependencies.signal?.aborted ? "cancelled" : "document_changed", true);
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const inventoryBudget = Math.min(450, readDeadline - now() - MIN_EXACT_CONTROL_REFRESH_READ_MS);
+          if (inventoryBudget < 100) return result("budget_unavailable", true);
+          inventory = await beforeDeadline(dependencies.readFreshInventory(inventoryBudget),
+            readDeadline - MIN_EXACT_CONTROL_REFRESH_READ_MS, now, dependencies.signal);
+          if (current()) break;
+          const nextState = copyState(dependencies.readState());
+          if (attempt > 0 || dependencies.signal?.aborted || now() >= commitDeadline ||
+              !sameDocumentCaptureBinding(state, nextState) ||
+              nextState.frames.length === 0 || nextState.frames.length > CONSENT_GEOMETRY_FRAME_LIMIT) {
+            return result(dependencies.signal?.aborted ? "cancelled" :
+              now() >= commitDeadline ? "timed_out" : "document_changed", true);
+          }
+          // Frame churn invalidates the first inventory. Read the replacement
+          // frame set from scratch under the same loader and original deadline.
+          captureState = nextState;
+        }
+        if (!inventory) return result("invalid_capture", true);
         captureDetail = `inventory state=${inventory.documentReadyState} status=${inventory.captureStatus} layer=${inventory.layerInspected} channels=${inventory.captureDiagnostics?.completedChannels.join(",")}`;
         if (!sameDocumentCaptureBinding(captureState, {url: inventory.documentUrl ?? "", documentIdentity: inventory.documentIdentity}) ||
             (inventory.documentReadyState !== "complete" && !(waitForOsanoPair && inventory.documentReadyState === "interactive")) || inventory.layerInspected !== "first_layer" ||
