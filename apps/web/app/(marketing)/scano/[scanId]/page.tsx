@@ -16,6 +16,7 @@ import { AgentSummaryActions, ShareReportActions } from "../../../../components/
 import { ReportDownloadActions } from "../../../../components/scans/report-download-actions";
 import { ScanStatusAutoRefresh } from "../../../../components/scans/scan-status-auto-refresh";
 import { PendingScanDetailView } from "../../../../components/scans/pending-scan-detail-view";
+import { PrivateScanAuditResults } from "../../../../components/scans/private-scan-audit-results";
 import { ScanProgressReportVisible } from "../../../../components/scans/scan-progress-report-visible";
 import {
   hasPendingBrowserExtensionNormalization,
@@ -29,6 +30,8 @@ import {
   SHADOW_REPORT_SOURCE_URL
 } from "../../../../components/scans/report-lab/shadow-report-data";
 import { getPublicScanById } from "../../../../server/scans/get-scan-by-id";
+import { buildLegacyPrivateAuditReport } from "../../../_server/scan-audit/legacy-private-audit-report";
+import { canViewSharedScanAudit } from "../../../_server/scan-audit/private-audit-reviewer";
 import { loadPersistedScanReportProjection } from "../../../../server/scans/scan-report-projection";
 import { persistReportFindingCount } from "../../../../server/scans/persist-report-finding-count";
 import {
@@ -113,7 +116,7 @@ const RECENT_SCAN_REUSED_MESSAGE =
 export default async function PublicScanDetailPage({ params, searchParams }: PublicScanDetailPageProps) {
   const { scanId } = await params;
   const resolvedSearchParams = searchParams ? await searchParams : {};
-  await requireReportUser(reportReturnPath(`/scano/${encodeURIComponent(scanId)}`, resolvedSearchParams));
+  const user = await requireReportUser(reportReturnPath(`/scano/${encodeURIComponent(scanId)}`, resolvedSearchParams));
   if (process.env.NODE_ENV !== "production" && scanId === SHADOW_REPORT_SCAN_ID) {
     redirect(SHADOW_REPORT_SOURCE_URL);
   }
@@ -123,6 +126,7 @@ export default async function PublicScanDetailPage({ params, searchParams }: Pub
   if (!statusProjection) {
     notFound();
   }
+  const showPrivateAudit = await canViewSharedScanAudit(scanId, user.email);
   const waitingForReportProjection =
     isCompletedScanStatus(statusProjection.status) &&
     statusProjection.reportProjectionRequired &&
@@ -143,6 +147,7 @@ export default async function PublicScanDetailPage({ params, searchParams }: Pub
             startedAt={statusProjection.startedAt}
             status={waitingForReportProjection ? "processing" : statusProjection.status}
           />
+          {showPrivateAudit && <PrivateScanAuditResults pending />}
         </section>
         <SiteFooter />
       </main>
@@ -174,6 +179,7 @@ export default async function PublicScanDetailPage({ params, searchParams }: Pub
             startedAt={statusProjection.startedAt}
             status="processing"
           />
+          {showPrivateAudit && <PrivateScanAuditResults pending />}
         </section>
         <SiteFooter />
       </main>
@@ -214,6 +220,8 @@ export default async function PublicScanDetailPage({ params, searchParams }: Pub
     : null;
   const homepageScreenshotState = getHomepageScreenshotState(displayScanRecord.runtimeArtifacts);
   const isNoGoReport = Boolean(deriveVisualAccessLimitationNotice(displayScanRecord.runtimeArtifacts));
+  const auditReport = showPrivateAudit && isCompletedScanStatus(displayScanRecord.scan.status) && !isNoGoReport
+    ? buildLegacyPrivateAuditReport(displayScanRecord) : undefined;
 
   return (
     <main className="min-h-screen bg-white">
@@ -279,6 +287,7 @@ export default async function PublicScanDetailPage({ params, searchParams }: Pub
             <AgentSummaryActions domainLabel={publicScanDomainLabel} scanId={displayScanRecord.scan.id} />
           </div>
         ) : null}
+        {showPrivateAudit && <PrivateScanAuditResults report={auditReport} />}
       </section>
       <SiteFooter />
     </main>

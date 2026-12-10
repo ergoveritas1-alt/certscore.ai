@@ -1,10 +1,13 @@
 import { requireReportUser, reportReturnPath } from "../../../../server/scans/report-access";
 import { canManageCompanyLogo } from "../../../../server/company/policy";
 import { Suspense } from "react";
+import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { after } from "next/server";
 import { PendingScanStartedEvent } from "../../../../components/analytics/data-layer-events";
 import { DomainScanForm } from "../../../../components/marketing/domain-scan-form";
+import { LocalAuditSpiderGraphs } from "../../../../components/scans/local-audit-spider-graphs";
+import { PrivateScanAuditResults } from "../../../../components/scans/private-scan-audit-results";
 import { buildScanReportUnifiedFindings, deriveVisualAccessLimitationNotice, SharedScanDetailView } from "../../../../components/scans/shared-scan-detail-view";
 import { ScanStatusAutoRefresh } from "../../../../components/scans/scan-status-auto-refresh";
 import { PendingScanDetailView } from "../../../../components/scans/pending-scan-detail-view";
@@ -24,6 +27,9 @@ import { getDashboardContext } from "../../../../server/auth";
 import { BoundedPromiseCache } from "../../../../server/performance/bounded-promise-cache";
 import { withServerTiming } from "../../../../server/performance/log-server-timing";
 import { getPublicScanById, getScanById } from "../../../../server/scans/get-scan-by-id";
+import { loadLocalAuditRadar } from "../../../../server/scans/local-audit-radar";
+import { buildLegacyPrivateAuditReport } from "../../../_server/scan-audit/legacy-private-audit-report";
+import { canViewPrivateScanAudit } from "../../../_server/scan-audit/private-audit-reviewer";
 import { loadPersistedScanReportProjection } from "../../../../server/scans/scan-report-projection";
 import { persistReportFindingCount } from "../../../../server/scans/persist-report-finding-count";
 import {
@@ -107,6 +113,7 @@ export default async function ScanDetailPage({ params, searchParams }: ScanDetai
   if (!statusProjection) {
     notFound();
   }
+  const showPrivateAudit = await canViewPrivateScanAudit(user.email);
   const waitingForReportProjection =
     isCompletedScanStatus(statusProjection.status) &&
     statusProjection.reportProjectionRequired &&
@@ -126,6 +133,7 @@ export default async function ScanDetailPage({ params, searchParams }: ScanDetai
           startedAt={statusProjection.startedAt}
           status={waitingForReportProjection ? "processing" : statusProjection.status}
         />
+        {showPrivateAudit && <PrivateScanAuditResults pending />}
       </>
     );
   }
@@ -139,6 +147,7 @@ export default async function ScanDetailPage({ params, searchParams }: ScanDetai
           organization={organization}
           recentScanReused={recentScanReused}
           scanId={scanId}
+          showPrivateAudit={showPrivateAudit}
           statusProjection={statusProjection}
           user={user}
         />
@@ -153,6 +162,7 @@ async function ScanDetailReportContent({
   organization,
   recentScanReused,
   scanId,
+  showPrivateAudit,
   statusProjection,
   user
 }: {
@@ -161,6 +171,7 @@ async function ScanDetailReportContent({
   organization: Awaited<ReturnType<typeof getDashboardContext>>["organization"];
   recentScanReused: boolean;
   scanId: string;
+  showPrivateAudit: boolean;
   statusProjection: ScanStatusProjection;
   user: Awaited<ReturnType<typeof getDashboardContext>>["user"];
 }) {
@@ -185,7 +196,7 @@ async function ScanDetailReportContent({
     !localPersistedReportProjection
   ) {
     return (
-      <PendingScanDetailView
+      <><PendingScanDetailView
         createdAt={statusProjection.createdAt}
         domainHostname={statusProjection.domainHostname}
         initialPreConsentPreview={statusProjection.preConsentPreview ?? null}
@@ -196,6 +207,7 @@ async function ScanDetailReportContent({
         startedAt={statusProjection.startedAt}
         status="processing"
       />
+      {showPrivateAudit && <PrivateScanAuditResults pending />}</>
     );
   }
   const scanRecord = localPersistedReportProjection ??
@@ -259,6 +271,11 @@ async function ScanDetailReportContent({
     : null;
   const homepageScreenshotState = getHomepageScreenshotState(displayScanRecord.runtimeArtifacts);
   const isNoGoReport = Boolean(deriveVisualAccessLimitationNotice(displayScanRecord.runtimeArtifacts));
+  const hasAuditEvidence = showPrivateAudit && isCompletedScanStatus(displayScanRecord.scan.status) && !isNoGoReport;
+  const auditRadar = hasAuditEvidence && process.env.NODE_ENV === "development"
+    ? await loadLocalAuditRadar(scanId, (await headers()).get("host"))
+    : null;
+  const auditReport = hasAuditEvidence && !auditRadar ? buildLegacyPrivateAuditReport(displayScanRecord) : undefined;
 
   return (
     <ScanReportRescanTransition>
@@ -319,6 +336,8 @@ async function ScanDetailReportContent({
         showBrowserExtensionRecovery
         viewerAccessRole={membership.role}
       />
+      {showPrivateAudit && (auditRadar ? <LocalAuditSpiderGraphs snapshot={auditRadar} reportScanId={scanId} />
+        : <PrivateScanAuditResults report={auditReport} />)}
     </ScanReportRescanTransition>
   );
 }

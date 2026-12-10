@@ -13,7 +13,9 @@ import { PendingScanStartedEvent } from "../../../../components/analytics/data-l
 import { PendingScanDetailView } from "../../../../components/scans/pending-scan-detail-view";
 import { ShadowScanReport } from "../../../../components/scans/report-lab/shadow-scan-report";
 import { LocalAuditSpiderGraphs } from "../../../../components/scans/local-audit-spider-graphs";
+import { PrivateScanAuditResults } from "../../../../components/scans/private-scan-audit-results";
 import { loadLocalAuditRadar } from "../../../../server/scans/local-audit-radar";
+import { canViewPrivateScanAudit } from "../../../_server/scan-audit/private-audit-reviewer";
 import { isKlaroLoopbackCanaryPage } from "@certscore/contracts";
 import { buildTerminalRuntimeVisitReport, buildTimelineReportWithDeferredPolicyDisclosure, buildVerifiedTimelineReportModel } from "../../../../server/scans/verified-timeline-report-model";
 import { ScanProgressReportVisible } from "../../../../components/scans/scan-progress-report-visible";
@@ -57,8 +59,10 @@ export default async function ScanDetailPage({ params, searchParams }: ScanDetai
       : getOrganizationScanStatusProjection({ organizationId: organization.id, scanId })
   );
   if (!statusProjection) notFound();
+  const showPrivateAudit = await canViewPrivateScanAudit(user.email);
   const terminalReport = buildTerminalRuntimeVisitReport(statusProjection);
-  if (terminalReport) return <ShadowScanReport mode="authenticated" report={terminalReport} variant="timeline" />;
+  if (terminalReport) return <ShadowScanReport mode="authenticated" report={terminalReport} variant="timeline"
+    afterDetailedEvidence={showPrivateAudit ? <PrivateScanAuditResults report={terminalReport} /> : undefined} />;
   const reportCacheScope = `${organization.id}:${user.id}:${statusProjection.reportGeneration ?? ""}`;
 
   const fullSiteNotice = statusProjection.fullSite && (await readFullSiteOptions()).allowed
@@ -85,6 +89,7 @@ export default async function ScanDetailPage({ params, searchParams }: ScanDetai
           startedAt={statusProjection.startedAt}
           status={waitingForReportProjection ? "processing" : statusProjection.status}
         />
+        {showPrivateAudit && <PrivateScanAuditResults pending />}
       </FullSiteReportContinuity>
     );
   }
@@ -124,6 +129,7 @@ export default async function ScanDetailPage({ params, searchParams }: ScanDetai
           startedAt={statusProjection.startedAt}
           status="processing"
         />
+        {showPrivateAudit && <PrivateScanAuditResults pending />}
       </FullSiteReportContinuity>
     );
   }
@@ -171,9 +177,12 @@ export default async function ScanDetailPage({ params, searchParams }: ScanDetai
   const scopedReport = reportWithLocalEvidence.resultDisposition === "no_go" ? reportWithLocalEvidence : {
     ...reportWithLocalEvidence, rejectJourneys, fullSite: fullSiteAllowed && !selected ? reportWithLocalEvidence.fullSite : undefined,
   };
-  const auditRadar = process.env.NODE_ENV === "development" && !selected && scopedReport.resultDisposition !== "no_go"
+  const auditRadar = showPrivateAudit && process.env.NODE_ENV === "development" && !selected && scopedReport.resultDisposition !== "no_go"
     ? await loadLocalAuditRadar(scanId, (await headers()).get("host"))
     : null;
+  const privateAudit = !showPrivateAudit ? undefined : auditRadar
+    ? <LocalAuditSpiderGraphs snapshot={auditRadar} reportScanId={scanId} />
+    : <PrivateScanAuditResults report={report} />;
 
   const content = (
     <FullSiteReportContinuity scanId={scanId} cacheScope={reportCacheScope}>
@@ -181,7 +190,7 @@ export default async function ScanDetailPage({ params, searchParams }: ScanDetai
       <ScanProgressReportVisible scanId={scanId} />
       {canaryNotice}
       <ShadowScanReport
-        afterDetailedEvidence={auditRadar ? <LocalAuditSpiderGraphs snapshot={auditRadar} reportScanId={scanId} /> : undefined}
+        afterDetailedEvidence={privateAudit}
         canExportPdf={canManageCompanyLogo({ isPlatformAdmin, membershipRole: membership.role })}
         reviewFocus={requestedFocus}
         fullSiteNotice={fullSiteNotice}

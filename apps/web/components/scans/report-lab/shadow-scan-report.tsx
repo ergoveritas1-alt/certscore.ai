@@ -1817,6 +1817,7 @@ export function ShadowScanReport({
           ? <NoGoBrowserExtensionRecovery guidance={report.browserGuidance} />
           : <p className="mt-5 font-medium">{report.noGo.recommendedNextAction}</p>}
       </section>
+      {afterDetailedEvidence}
     </main>
   ) : (
     <>
