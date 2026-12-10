@@ -910,17 +910,21 @@ export async function runPostAcceptObserver(
     if (input.interactionAuthorization.kind === "scan_target_resolution") {
       const resolutionStartedAtMs = Date.now();
       const redirectCount = Math.max(0, mainNavigationRequestCount - 1);
+      const expectedOsanoDocument = firstLayerProof?.exactSelector === "button.osano-cm-accept-all" &&
+        !firstLayerProof.labelSource ? firstLayerProof.documentSha256 : undefined;
       const exactServerCommit = committedConsentServerRedirect({
         page, response: navigationResponse, requestedUrl: input.url, redirectCount, signal: effectiveSignal,
         documentSha256: firstLayerProof?.exactSelector ? firstLayerProof.documentSha256 : undefined,
       });
       const settled = exactServerCommit || await waitForPassiveRedirectSettle(
         page,
-        remainingResultBudgetMs(input.interactionAuthorization.resolutionTimeoutMs),
+        Math.min(remainingResultBudgetMs(input.interactionAuthorization.resolutionTimeoutMs),
+          expectedOsanoDocument && firstLayerProof ? firstLayerProof.expiresAtMs - Date.now() : Infinity),
         effectiveSignal,
         undefined,
-        workerDiscovery ? () => mainNavigationRequestCount > 1 && latestMainNavigationUrl !== input.url
+        workerDiscovery || expectedOsanoDocument ? () => mainNavigationRequestCount > 1 && latestMainNavigationUrl !== input.url
           ? latestMainNavigationUrl : undefined : undefined,
+        expectedOsanoDocument,
       );
       const resolution = settled
         ? await bindPostRefusalBrowserResolvedExactTarget({
@@ -1000,7 +1004,14 @@ export async function runPostAcceptObserver(
       firstLayerProof.documentSha256 === hashValue(normalizeTargetUrl(authorizedExactTargetUrl)) &&
       acceptFirstLayerProofMatches(firstLayerProof, authorizationScanId, input.url, resolverStartedAtMs)
       ? recipes.find(recipe => recipe.recipeId === DRUPAL_ACCEPT_RECIPE) : undefined;
-    const exactNativeRecipe = exactCookieScriptRecipe ?? exactOneTrustRecipe ?? exactDrupalRecipe;
+    // Osano's passive proof can identify the native button before the
+    // registry search finishes. Keep the same document, label and expiry.
+    const exactOsanoRecipe = retainedNativeSelector?.selector === "button.osano-cm-accept-all" &&
+      firstLayerProof && acceptFirstLayerProofMatches(firstLayerProof, authorizationScanId, input.url, resolverStartedAtMs)
+      ? recipes.find(recipe => recipe.cmpId === "Osano" && recipe.controlSelector === ".osano-cm-accept-all" &&
+        isRegisteredLoadingConsentRecipe(recipe, "accept"))
+      : undefined;
+    const exactNativeRecipe = exactCookieScriptRecipe ?? exactOneTrustRecipe ?? exactDrupalRecipe ?? exactOsanoRecipe;
     const exactActionDeadline = firstLayerProof && (exactNativeRecipe || exactCookieInformation)
       ? firstLayerProof.expiresAtMs : Infinity;
     const searchDeadline = Math.min(resolverStartedAtMs + remainingResultBudgetMs(actionSearchTimeoutMs), exactActionDeadline);
@@ -1190,7 +1201,7 @@ export async function runPostAcceptObserver(
     stage("storage_baseline");
     const preActionStorage = await captureStorage(context, page, observationTargetUrl, limitations, undefined,
       (d) => { storageCollectionDiagnostics.preAction = d; },
-      exactCookieScriptRecipe || exactOneTrustBaseline
+      exactCookieScriptRecipe || exactOneTrustBaseline || exactOsanoRecipe
         ? {deadlineAtMs:Math.min(resultBudgetDeadlineAtMs ?? Infinity, exactActionDeadline),signal:effectiveSignal}
         : undefined);
     const preActionCapturedAtMs = elapsed(parentScanStartedAtMs);
@@ -1338,7 +1349,7 @@ export async function runPostAcceptObserver(
     let confirmationBaseline = exactOneTrustBaseline && control === resolvedControl &&
         confirmationScope === page && selectedRecipe === exactOneTrustRecipe
       ? await exactOneTrustBaseline
-      : exactCookieScriptRecipe || exactOneTrustRecipe
+      : exactCookieScriptRecipe || exactOneTrustRecipe || exactOsanoRecipe
         ? await readWithinAcceptDeadline(baseline, undefined, exactActionDeadline, effectiveSignal)
         : await baseline();
     if (!confirmationBaseline) {
@@ -1359,7 +1370,8 @@ export async function runPostAcceptObserver(
       retryDiscoveredElementRead: !firstLayerProof && Boolean(input.onWorkerDiscoveredClick),
       expectedNativeSelector: nativeSelectorFor(selectedRecipe),
       requireDrupalBanner: firstLayerProof?.drupalOverflow,
-      deadlineAtMs: exactCookieScriptRecipe ? Math.min(resultBudgetDeadlineAtMs ?? Infinity, firstLayerProof!.expiresAtMs) : resultBudgetDeadlineAtMs,
+      deadlineAtMs: exactCookieScriptRecipe || exactOsanoRecipe
+        ? Math.min(resultBudgetDeadlineAtMs ?? Infinity, exactActionDeadline) : resultBudgetDeadlineAtMs,
       onLabelInspection: recordResolverSnapshot,
       signal: effectiveSignal,
       action: "accept",
@@ -1383,7 +1395,7 @@ export async function runPostAcceptObserver(
     // A registered button can be replaced between resolution and the first
     // element read. Re-resolve it once in the original bound document and
     // proof window, before any click dispatch.
-    const retryExactBoundControl = exactOneTrustRecipe === selectedRecipe &&
+    const retryExactBoundControl = (exactOneTrustRecipe === selectedRecipe || exactOsanoRecipe === selectedRecipe) &&
       firstLayerProof !== undefined && proofResolution.status === "label_unverifiable" &&
       (proofResolution.reason === "resolved_control_unavailable" || proofResolution.reason === "resolved_control_detached");
     if (
@@ -3950,6 +3962,7 @@ async function waitForPassiveRedirectSettle(
   signal?: AbortSignal,
   expectedLanding?: string,
   latestRedirectUrl?: () => string | undefined,
+  expectedDocumentSha256?: string,
 ) {
   const deadlineAtMs = Date.now() + timeoutMs;
   let lastUrl = page.url();
@@ -3963,7 +3976,9 @@ async function waitForPassiveRedirectSettle(
     }
     const redirectUrl = latestRedirectUrl?.();
     const redirectCommitted = !redirectUrl || normalizeTargetUrl(currentUrl) === normalizeTargetUrl(redirectUrl);
-    if (redirectCommitted && (!expectedLanding || currentUrl === expectedLanding) && Date.now() - stableSinceMs >= 150) return true;
+    const exactDocumentCommitted = !expectedDocumentSha256 ||
+      hashValue(normalizeTargetUrl(currentUrl)) === expectedDocumentSha256;
+    if (redirectCommitted && exactDocumentCommitted && (!expectedLanding || currentUrl === expectedLanding) && Date.now() - stableSinceMs >= 150) return true;
     await waitForDelay(25, signal).catch(() => undefined);
   }
   return false;

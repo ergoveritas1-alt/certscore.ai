@@ -834,6 +834,25 @@ test("dedicated Reject shares one deadline for a retained click's worker return 
   }), { completed: true, maxTailWaitMs: 8_000 });
 });
 
+test("Reject result join grace retains a late packet only within the absolute deadline", async () => {
+  const barrier = Date.now() - 8_100;
+  const input = {
+    passiveLaneBarrierCompletedAtMs: barrier,
+    initialTailMs: 8_000,
+    maxTailWaitMs: 8_000,
+    verifiedClickAtMs: () => undefined,
+    workerPromise: Promise.resolve(),
+  };
+  const join = (resultJoinGraceMs: number, absoluteDeadlineAtMs?: number) =>
+    awaitRejectWorkerWithLateClickAllowance({
+      ...input, resultJoinGraceMs, absoluteDeadlineAtMs, abortController: new AbortController(),
+    });
+
+  assert.deepEqual(await join(0), { completed: false, maxTailWaitMs: 8_000 });
+  assert.deepEqual(await join(2_000), { completed: true, maxTailWaitMs: 10_000 });
+  assert.deepEqual(await join(2_000, barrier + 8_050), { completed: false, maxTailWaitMs: 8_050 });
+});
+
 test("Reject Path worker return and packet verification share one absolute tail deadline", async () => {
   const controller = new AbortController();
   const passiveLaneBarrierCompletedAtMs = Date.now();

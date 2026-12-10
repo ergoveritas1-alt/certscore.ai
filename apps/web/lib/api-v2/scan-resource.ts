@@ -779,7 +779,7 @@ export function deriveApiV2PostAcceptObservation(scanRecord: ScanDetailResponse)
     const interpretation = indeterminateReason === "accept_control_not_observed"
       ? "Accept Path was not applicable because a first-layer Accept control was not observed in the complete consent inventory."
       : indeterminateReason === "accept_path_timeout"
-        ? "Accept Path did not complete within the six-second post-primary allowance, so no post-accept verdict was established."
+        ? "Accept Path did not complete within the configured post-primary allowance, so no post-accept verdict was established."
         : indeterminateReason === "accept_observation_window_truncated"
           ? "Accept was confirmed, but the bounded post-accept observation window was truncated, so no production post-accept verdict was established."
           : indeterminateReason === "accept_path_worker_failed"
@@ -966,7 +966,7 @@ function deriveCoverage(scanRecord: ScanDetailResponse) {
   const postAcceptLimitationCode = stringOrNull(postAcceptCoverage?.limitationCode);
   const postAcceptLimitation = isAfterActionReportEligible(retainedConsentAssessment(scanRecord), "accept") && postAcceptCoverage?.status === "limited"
     ? postAcceptLimitationCode === "accept_path_timeout"
-      ? "Accept Path did not complete within the six-second post-primary allowance."
+      ? "Accept Path did not complete within the configured post-primary allowance."
       : postAcceptLimitationCode === "accept_observation_window_truncated"
         ? "Accept was confirmed, but the bounded post-accept observation window was truncated."
         : "Accept Path worker failed before verified evidence could be joined."

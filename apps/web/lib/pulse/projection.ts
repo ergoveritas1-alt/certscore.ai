@@ -792,7 +792,7 @@ function deriveCoverage(scanRecord: ScanDetailResponse) {
     : null;
   const postAcceptLimitation = isAfterActionReportEligible(retainedConsentAssessment(scanRecord), "accept") && postAcceptCoverage?.status === "limited"
     ? postAcceptLimitationCode === "accept_path_timeout"
-      ? "Accept Path did not complete within the six-second post-primary allowance."
+      ? "Accept Path did not complete within the configured post-primary allowance."
       : postAcceptLimitationCode === "accept_observation_window_truncated"
         ? "Accept was confirmed, but the bounded post-accept observation window was truncated."
         : "Accept Path worker failed before verified evidence could be joined."

@@ -1221,6 +1221,9 @@ export async function runPostRefusalObserver(
     if (input.interactionAuthorization.kind === "scan_target_resolution") {
       const passiveResolutionStartedAtMs = navigationStartedAtMs;
       const redirectCount = Math.max(0, mainNavigationRequestCount - 1);
+      const expectedOsanoDocument = firstLayerProof && !firstLayerProof.binding.labelSource &&
+        ["button.osano-cm-denyAll", "button.osano-cm-deny-all"].includes(firstLayerProof.exactSelector)
+        ? firstLayerProof.binding.documentSha256 : undefined;
       const exactServerCommit = committedConsentServerRedirect({
         page, response: navigationResponse, requestedUrl: input.url, redirectCount, signal: effectiveSignal,
         documentSha256: firstLayerProof?.exactSelector ? firstLayerProof.binding.documentSha256 : undefined,
@@ -1228,11 +1231,14 @@ export async function runPostRefusalObserver(
       const workerDiscovery = !firstLayerProof && Boolean(input.onWorkerDiscoveredClick);
       const settled = exactServerCommit || await waitForPassiveRedirectSettle(
         page,
-        input.interactionAuthorization.resolutionTimeoutMs,
+        Math.min(input.interactionAuthorization.resolutionTimeoutMs,
+          expectedOsanoDocument && firstLayerProof ? firstLayerProof.expiresAtMs - Date.now() : Infinity,
+          expectedOsanoDocument ? (resultBudgetDeadlineAtMs ?? Infinity) - Date.now() : Infinity),
         effectiveSignal,
         undefined,
-        workerDiscovery ? () => mainNavigationRequestCount > 1 && latestMainNavigationUrl !== input.url
+        workerDiscovery || expectedOsanoDocument ? () => mainNavigationRequestCount > 1 && latestMainNavigationUrl !== input.url
           ? latestMainNavigationUrl : undefined : undefined,
+        expectedOsanoDocument,
       );
       const resolution = settled
         ? await bindPostRefusalBrowserResolvedExactTarget({
@@ -1330,15 +1336,19 @@ export async function runPostRefusalObserver(
     const initialActionSearchTimeoutMs = actionSearchTimeoutMs - adaptiveExtensionMs;
     const passiveProof = firstLayerProof;
     const drupalNoThanks = passiveProof?.binding.drupalNoThanks;
-    // The older Osano banner uses a camel-case Reject class. A verified exact
-    // control can use the named main-frame resolver without scanning other CMPs.
+    // Both registered Osano button variants can use the named main-frame
+    // resolver when the passive proof binds the exact native selector.
+    const exactOsanoSelector = passiveProof && !passiveProof.binding.labelSource &&
+      ["button.osano-cm-denyAll", "button.osano-cm-deny-all"].includes(passiveProof.exactSelector)
+      ? passiveProof.exactSelector.slice("button".length) : undefined;
     const exactRecipeProvider = passiveProof?.exactSelector === "#onetrust-reject-all-handler" ? "OneTrust"
-      : passiveProof?.exactSelector === "button.osano-cm-denyAll" && !passiveProof.binding.labelSource ? "Osano" : undefined;
+      : exactOsanoSelector ? "Osano" : undefined;
     const exactMainFrameRecipe = exactRecipeProvider && passiveProof && authorizedExactTargetUrl &&
       passiveProof.binding.documentSha256 === hashValue(normalizeTargetUrl(authorizedExactTargetUrl)) &&
       rejectFirstLayerProofMatches(passiveProof, input.parentScanId ?? input.scanId, input.url,
         passiveProof.binding.parentDispatchSha256, resolverStartedAtMs)
-      ? actionRecipes.find(recipe => recipe.cmpId === exactRecipeProvider && isRegisteredLoadingConsentRecipe(recipe, "reject"))
+      ? actionRecipes.find(recipe => recipe.cmpId === exactRecipeProvider && isRegisteredLoadingConsentRecipe(recipe, "reject") &&
+        (!exactOsanoSelector || recipe.controlSelector.split(",").some(selector => selector.trim() === exactOsanoSelector)))
       : undefined;
     const controlProofDeadlineAtMs = passiveProof && (drupalNoThanks || exactMainFrameRecipe)
       ? Math.min(passiveProof.expiresAtMs, resultBudgetDeadlineAtMs ?? Infinity) : resultBudgetDeadlineAtMs;
@@ -3378,8 +3388,10 @@ export async function waitForPassiveRedirectSettle(
   signal?: AbortSignal,
   expectedLanding?: string,
   latestRedirectUrl?: () => string | undefined,
+  expectedDocumentSha256?: string,
 ) {
-  const boundedTimeoutMs = Math.max(250, Math.min(timeoutMs, 5_000));
+  const boundedTimeoutMs = Math.min(expectedDocumentSha256 ? timeoutMs : Math.max(250, timeoutMs), 5_000);
+  if (boundedTimeoutMs <= 0) return false;
   const minimumStableWindowMs = 500;
   const stableWindowMs = Math.min(1_500, Math.max(minimumStableWindowMs, boundedTimeoutMs - 250));
   const deadlineAtMs = Date.now() + boundedTimeoutMs;
@@ -3394,12 +3406,14 @@ export async function waitForPassiveRedirectSettle(
     }
     const redirectUrl = latestRedirectUrl?.();
     const redirectCommitted = !redirectUrl || normalizeTargetUrl(currentUrl) === normalizeTargetUrl(redirectUrl);
+    const exactDocumentCommitted = !expectedDocumentSha256 ||
+      hashValue(normalizeTargetUrl(currentUrl)) === expectedDocumentSha256;
     // Once an observed destination commits, use the existing minimum quiet
     // window. Requiring the initial discovery window again spends the same
     // resolution budget twice and can discard a valid redirect.
     const quietWindowMs = redirectUrl ? minimumStableWindowMs : stableWindowMs;
     if (
-      redirectCommitted && (!expectedLanding || currentUrl === expectedLanding) && /^https:\/\//i.test(currentUrl) &&
+      redirectCommitted && exactDocumentCommitted && (!expectedLanding || currentUrl === expectedLanding) && /^https:\/\//i.test(currentUrl) &&
       Date.now() - stableSinceMs >= quietWindowMs
     ) return true;
     if (Date.now() >= deadlineAtMs) break;

@@ -126,6 +126,7 @@ export const POST_ACCEPT_WORKER_FEATURE_FLAG =
 export const POST_REFUSAL_REJECT_WORKER_DEFAULT_DISPATCH_DELAY_MS = 500;
 export const POST_ACCEPT_WORKER_DEFAULT_DISPATCH_DELAY_MS = 1_000;
 export const POST_ACCEPT_WORKER_MAX_TAIL_WAIT_MS = 6_000;
+const OSANO_PREPARED_RESULT_JOIN_GRACE_MS = 2_000;
 const POST_ACCEPT_VERIFIED_CLICK_PACKET_ADDITIONAL_TAIL_WAIT_MS = 2_000;
 const ACCEPT_FINAL_CHECKPOINT_PROBE_DELAY_MS = 500;
 const ACCEPT_FINAL_CHECKPOINT_READ_BUDGET_MS = 250;
@@ -3897,8 +3898,25 @@ export async function runLocalV2DagLambdaShardedArtifactChain(
     ? options.deadlineAtMs ?? Infinity
     : Infinity;
   const acceptOuterTailWaitMs = Math.max(0, acceptOuterDeadlineAtMs - passiveLaneBarrierCompletedAtMs);
-  const normalAcceptTailWaitMs = Math.min(POST_ACCEPT_WORKER_MAX_TAIL_WAIT_MS, acceptOuterTailWaitMs);
-  let postAcceptMaxTailWaitMs = normalAcceptTailWaitMs;
+  // The prepared Osano worker can finish collecting proof just before
+  // the coordinator stops waiting for the result. Only extend the join when
+  // the existing proof already prevents a click beyond the original cutoff.
+  const osanoResultJoinGrace = (action: ActionLane, baseTailMs: number) => {
+    if (process.env.CERTSCORE_EARLY_CONSENT_NAVIGATION_ENABLED !== "1") return 0;
+    const proof = dispatchedProofs[action];
+    const nativeSelectors = action === "accept" ? ["button.osano-cm-accept-all"]
+      : ["button.osano-cm-denyAll", "button.osano-cm-deny-all"];
+    if (!proof?.exactSelector || !nativeSelectors.includes(proof.exactSelector) ||
+        proof.expiresAtMs > passiveLaneBarrierCompletedAtMs + baseTailMs) return 0;
+    return OSANO_PREPARED_RESULT_JOIN_GRACE_MS;
+  };
+  const acceptBaseTailMs = POST_ACCEPT_WORKER_MAX_TAIL_WAIT_MS;
+  const normalAcceptTailWaitMs = Math.min(acceptBaseTailMs, acceptOuterTailWaitMs);
+  const initialAcceptJoinTailMs = Math.max(normalAcceptTailWaitMs, Math.min(
+    normalAcceptTailWaitMs + osanoResultJoinGrace("accept", acceptBaseTailMs),
+    acceptOuterTailWaitMs, (options.deadlineAtMs ?? Infinity) - passiveLaneBarrierCompletedAtMs,
+  ));
+  let postAcceptMaxTailWaitMs = initialAcceptJoinTailMs;
   let acceptLateFormProgress: Promise<boolean> | undefined;
   let acceptWithdrawalProgress: Promise<boolean> | undefined;
   const awaitPostAcceptWithinTail = async (workerPromise: Promise<void>, workerAlreadySettled = false): Promise<boolean> => {
@@ -3913,7 +3931,7 @@ export async function runLocalV2DagLambdaShardedArtifactChain(
       workerAlreadySettled,
       workerPromise,
     });
-    if (postAcceptMaxTailWaitMs === normalAcceptTailWaitMs) {
+    if (postAcceptMaxTailWaitMs === initialAcceptJoinTailMs) {
       if (await waitForAccept(new AbortController())) return true;
       if (options.signal?.aborted || Date.now() >= acceptOuterDeadlineAtMs) {
         postAcceptAbortController.abort(new Error("Accept Path exceeded its post-primary join budget."));
@@ -3956,7 +3974,8 @@ export async function runLocalV2DagLambdaShardedArtifactChain(
         const additionalWaitMs = checkpoint.completedAtMs >= clickCutoff - ACCEPT_FINAL_CHECKPOINT_READ_BUDGET_MS
           ? ACCEPT_LATE_CHECKPOINT_PACKET_TAIL_MS
           : POST_ACCEPT_VERIFIED_CLICK_PACKET_ADDITIONAL_TAIL_WAIT_MS;
-        postAcceptMaxTailWaitMs = Math.min(normalAcceptTailWaitMs + additionalWaitMs, acceptOuterTailWaitMs);
+        postAcceptMaxTailWaitMs = Math.max(postAcceptMaxTailWaitMs,
+          Math.min(normalAcceptTailWaitMs + additionalWaitMs, acceptOuterTailWaitMs));
       }
     }
     if (acceptLateFormProgress && acceptWithdrawalProgress) {
@@ -3989,6 +4008,7 @@ export async function runLocalV2DagLambdaShardedArtifactChain(
     const remaining = await awaitRejectWorkerWithLateClickAllowance({
       abortController: postRefusalAbortController, passiveLaneBarrierCompletedAtMs,
       maxTailWaitMs: postRefusalMaxTailWaitMs, initialTailMs: initialRejectTailMs, absoluteDeadlineAtMs: options.deadlineAtMs,
+      resultJoinGraceMs: osanoResultJoinGrace("reject", initialRejectTailMs),
       inlineDispatch: rejectContinuation && postRefusalState.dispatchStartedAtMs !== undefined
         ? { kind: rejectContinuation, startedAtMs: postRefusalState.dispatchStartedAtMs } : undefined,
       verifiedClickAtMs: () => verifiedClicks.reject?.checkpoint.completedAtMs,
@@ -4887,6 +4907,7 @@ export async function awaitRejectWorkerWithLateClickAllowance(input: {
   absoluteDeadlineAtMs?: number;
   maxTailWaitMs: number;
   initialTailMs?: number;
+  resultJoinGraceMs?: number;
   inlineDispatch?: { kind: "aria_label" | "onetrust_native"; startedAtMs: number };
   verifiedClickAtMs: () => number | undefined;
   readDedicatedRejectCheckpoint?: () => VerifiedConsentClickCheckpoint | undefined;
@@ -4926,6 +4947,10 @@ export async function awaitRejectWorkerWithLateClickAllowance(input: {
         maxTailWaitMs = Math.max(base, Math.min(base + 2_000, click - barrier + 9_000, outerTailMs));
       }
     }
+  }
+  const resultJoinGraceMs = input.resultJoinGraceMs ?? 0;
+  if (resultJoinGraceMs > 0) {
+    maxTailWaitMs = Math.max(maxTailWaitMs, Math.min(base + resultJoinGraceMs, outerTailMs));
   }
   const completed = await awaitPostRefusalWorkerWithinTailBudget({ ...input, maxTailWaitMs });
   return { completed, maxTailWaitMs };

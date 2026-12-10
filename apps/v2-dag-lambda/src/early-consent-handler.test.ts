@@ -62,14 +62,15 @@ test("Action workers use the real prepared dispatch, release store and retained 
   for (const {mode, region} of cases) await t.test(`${region} ${mode}`, async sub => {
     const delayedRedirect = mode === "delayed_borlabs_redirect";
     const osano = mode === "delayed_osano";
+    const frankfurtOsano = osano && region === "eu-central-1";
     const registered = mode === "registered_flag_off" || mode === "registered_flag_on" || delayedRedirect || osano;
     const expectedEarly = mode !== "flag_off" && mode !== "registered_flag_off";
     if (!expectedEarly) delete process.env.CERTSCORE_EARLY_CONSENT_NAVIGATION_ENABLED;
     else process.env.CERTSCORE_EARLY_CONSENT_NAVIGATION_ENABLED = "1";
     const scanId = randomUUID();
-    const target = delayedRedirect ? new URL("en/", url).href : url;
+    const target = frankfurtOsano ? new URL("de/", url).href : delayedRedirect ? new URL("en/", url).href : url;
     const auth = { kind: "scan_target_resolution", authorizationId: "sharded_scan_resolved_exact_target.v2",
-      scanId, requestedUrl: url, maxRedirects: 1, resolutionTimeoutMs: 750 };
+      scanId, requestedUrl: url, maxRedirects: 1, resolutionTimeoutMs: frankfurtOsano ? 5_000 : 750 };
     const config = { enabled: true, rolloutMode: "all_eligible", interactionAuthorization: auth,
       actionSearchTimeoutMs: 5_000, confirmationTimeoutMs: 500, observationWindowMs: 100 };
     const {postAcceptObservation: productionAccept, postRefusalObservation: productionReject} = buildPostActionObservationDispatchConfigs({
@@ -92,8 +93,12 @@ test("Action workers use the real prepared dispatch, release store and retained 
         { ...config, resolver: { kind: "canonical_cmp_registry", recipeSetId: "canonical-consent-control-reject-v23" } },
     });
     const parentDispatchSha256 = postRefusalParentDispatchSha256(payload);
-    const rejectLabel = osano ? "Reject Non-Essential" : registered ? "Accept essential cookies" : "Reject all";
-    const rejectSelector = osano ? "button.osano-cm-denyAll" : "#reject";
+    const acceptLabel = frankfurtOsano ? "Alle akzeptieren" : "Accept all";
+    const rejectLabel = frankfurtOsano ? "Nicht wesentliche Cookies ablehnen" :
+      osano ? "Reject Non-Essential" : registered ? "Accept essential cookies" : "Reject all";
+    const osanoRejectClass = region === "eu-west-1" ? "osano-cm-deny-all" : "osano-cm-denyAll";
+    const acceptSelector = osano ? "button.osano-cm-accept-all" : "#accept";
+    const rejectSelector = osano ? `button.${osanoRejectClass}` : "#reject";
     const borlabsState = registered && !osano ? `
       let grants = { essential: false, analytics: false };
       window.borlabsCookieConfig = { settings: { dialogShowDialog: true }, services: {
@@ -132,8 +137,8 @@ test("Action workers use the real prepared dispatch, release store and retained 
     const fixtureHtml = osano ? `<!doctype html>
       <section hidden class="osano-cm-window" role="dialog" aria-label="Cookie consent">
         <p>Choose whether to allow optional cookies.</p>
-        <button id="accept" class="osano-cm-accept-all">Accept all</button>
-        <button id="reject" class="osano-cm-denyAll">${rejectLabel}</button>
+        <button id="accept" class="osano-cm-accept-all">${acceptLabel}</button>
+        <button id="reject" class="${osanoRejectClass}">${rejectLabel}</button>
       </section><script async src="${osanoScript}"></script>` : `<!doctype html>
       <section ${delayedRedirect ? "hidden" : ""} ${registered ? 'id="BorlabsCookieBox" class="brlbs-cmpnt-dialog brlbs-cmpnt-dialog-box-entrance"' : 'class="cookie-banner"'}
         role="dialog" aria-label="Cookie consent"><p>Choose whether to allow optional cookies.</p>
@@ -162,16 +167,23 @@ test("Action workers use the real prepared dispatch, release store and retained 
         const context = await openContext({ ...args[0], serviceWorkers: "block" });
         await context.route("**/*", async route => {
           const request = route.request().url();
+          if (frankfurtOsano && request === url) {
+            visits.push(performance.now());
+            // Frankfurt's early browser briefly sees the requested route before
+            // the locale redirect commits to the proof-bound German page.
+            return route.fulfill({contentType: "text/html",
+              body: `<script>setTimeout(() => location.replace(${JSON.stringify(target)}), 7500)</script>`});
+          }
           if (delayedRedirect && request === url) {
             return route.fulfill({contentType: "text/html", body: `<script>location.replace(${JSON.stringify(target)})</script>`});
           }
           if (request === target) {
-            visits.push(performance.now());
+            if (!frankfurtOsano) visits.push(performance.now());
             return route.fulfill({ contentType: "text/html", body: fixtureHtml });
           }
           if (osano && request === osanoScript) {
             // A normal six-second proof-first worker cannot wait for this banner.
-            await delay(6_750);
+            await delay(frankfurtOsano ? 100 : 6_750);
             return route.fulfill({contentType: "text/javascript", body: osanoState});
           }
           if (delayedRedirect && request === new URL("/borlabs-cookie.js", url).href) {
@@ -263,7 +275,7 @@ test("Action workers use the real prepared dispatch, release store and retained 
       const hashes = { parentDispatchSha256, sourceSha256: sha("source"), geometrySha256: sha("geometry"),
         requestedTargetSha256: sha(url), documentSha256: sha(target) };
       const accept: AcceptFirstLayerProof = { ...scope, ...hashes, version: "certscore.accept-first-layer-proof.v1",
-        selectorSha256: sha("#accept"), labelSha256: sha("Accept all"), exactSelector: "#accept" };
+        selectorSha256: sha(acceptSelector), labelSha256: sha(acceptLabel), exactSelector: acceptSelector };
       const reject: RejectFirstLayerProof = { ...scope, exactSelector: rejectSelector, outcome: "qualified",
         binding: { ...hashes, documentTokenSha256: sha("loader"), selectorSha256: sha(rejectSelector),
           labelSha256: sha(rejectLabel), selectorEvidence: "verified_geometry", labelMatch: "exact" } };
@@ -327,8 +339,19 @@ test("Action workers use the real prepared dispatch, release store and retained 
           assert.match(packet.resolver.recipeId ?? "", /^canonical-cmp:Osano:reject:/);
           assert.equal(packet.decisionEvidence?.osanoReceiptEvidence?.policyVersion, "osano_host_only_json_receipt.v1");
           assert.equal(packet.decisionEvidence?.decision, "denied");
-          assert.equal(packet.actionControlProof?.accessibleLabel, "Reject Non-Essential");
+          assert.equal(packet.actionControlProof?.accessibleLabel, rejectLabel);
+          assert.equal(packet.actionControlProof?.selectorHint, rejectSelector);
           assert.ok(packet.interactionDiagnostics?.resolver.snapshots.every(snapshot => snapshot.source !== "canonical_geometry"));
+          const acceptKey = `fixtures/${scanId}/lanes/accept_observation/PostAcceptEvidencePacket.json`;
+          const retainedAccept = objects.get(acceptKey);
+          assert.ok(retainedAccept);
+          const accepted = postAcceptEvidencePacketSchema.parse(JSON.parse(retainedAccept.bytes.toString()));
+          assert.equal(accepted.acceptanceRegistration.status, "confirmed");
+          assert.equal(accepted.actionControlProof?.selectorHint, acceptSelector);
+          assert.equal(accepted.actionControlProof?.accessibleLabel, acceptLabel);
+          assert.equal(accepted.targetUrl, target);
+          assert.equal(packet.targetUrl, target);
+          assert.ok(accepted.interactionDiagnostics?.resolver?.snapshots.every(snapshot => snapshot.source !== "canonical_geometry"));
         }
         if (delayedRedirect) {
           assert.equal(packet.timing.observationExitReason, "non_essential_request_observed");
