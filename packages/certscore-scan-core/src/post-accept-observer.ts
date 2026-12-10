@@ -3194,7 +3194,7 @@ async function waitForAcceptanceConfirmation(
       if (!osanoReceiptAttempted && confirmation.provider === "osano" && baseline.osanoReceiptBaseline && snapshot &&
         snapshot.eventSequence === baseline.eventSequence && snapshot.configurationSha256 === baseline.configurationSha256) {
         osanoReceiptAttempted = true;
-        const receipt = await readVerifiedOsanoReceipt(context, confirmationScope, baseline.osanoReceiptBaseline, actionDispatchedAtEpochMs, diagnostics?.reason);
+        const receipt = await readVerifiedOsanoReceipt(context, confirmationScope, baseline.osanoReceiptBaseline, actionDispatchedAtEpochMs, snapshot.eventSequence, diagnostics?.reason);
         if (receipt) onDecisionObserved?.(receipt);
         if (receipt?.decision === "granted") return {...receipt, witnessType:"cmp_cookie_state", expectedState:"canonical_cmp_granted_decision_after_action"};
         if (receipt) diagnostics?.reason("opposite_or_mixed_decision");

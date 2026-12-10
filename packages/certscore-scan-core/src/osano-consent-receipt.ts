@@ -6,7 +6,7 @@ import {receiptCaptureToken,retainReceiptCookies,retainReceiptWrites} from './co
 import type {ActionStateWrite,SemanticState} from './consent-action-semantic-state.js';
 const sha=(s:string)=>createHash('sha256').update(s).digest('hex');
 type Cookie=Awaited<ReturnType<BrowserContext['cookies']>>[number];
-type Facts={url:string;source?:string;controlBound:boolean;writes:ActionStateWrite[];localValue?:string};
+type Facts={url:string;source?:string;controlBound:boolean;writes:ActionStateWrite[];localValue?:string;apiEventSequence?:number};
 export type OsanoReceiptBaseline={documentUrl:string;configurationSha256:string;capturedAtEpochMs:number;lastSequence:number;
   beforeValueSha256?:string;beforeIdentitySha256?:string;attempts:number};
 const identity=(c:Cookie)=>sha(JSON.stringify(['cookie_name_domain_path_partition',c.domain.toLowerCase().replace(/^\./,''),c.path,c.partitionKey??'',c.name]));
@@ -14,6 +14,7 @@ const identity=(c:Cookie)=>sha(JSON.stringify(['cookie_name_domain_path_partitio
 /** Serialized passive read. No SDK calls, injected globals or extra actions. */
 function readFacts(control?:Element|void):Facts{
   const w=window as unknown as {__tcfapi?:unknown;Osano?:{cm?:{getConsent?:unknown}};
+    __certscoreDocumentedConsentEvents?:{osano?:{api:object;sequence:number}};
     __certscoreReadPostAcceptWrites?:()=>ActionStateWrite[];__certscoreReadPostRefusalWrites?:()=>ActionStateWrite[]};
   const writes=(w.__certscoreReadPostAcceptWrites??w.__certscoreReadPostRefusalWrites)?.().slice(-96)??[];
   let source:string|undefined,localValue:string|undefined;
@@ -24,7 +25,9 @@ function readFacts(control?:Element|void):Facts{
     }
     const value=localStorage.getItem('osano_consentmanager');if(value!==null&&value.length<=2048)localValue=value;
   }catch{/* Missing source or unavailable readback cannot confirm. */}
-  return {url:location.href,source,controlBound:Boolean(control?.isConnected&&control.closest('.osano-cm-window')),writes,localValue};
+  const tracker = w.__certscoreDocumentedConsentEvents?.osano;
+  const apiEventSequence = tracker && tracker.api === w.Osano?.cm ? tracker.sequence : undefined;
+  return {url:location.href,source,controlBound:Boolean(control?.isConnected&&control.closest('.osano-cm-window')),writes,localValue,apiEventSequence};
 }
 export async function captureOsanoReceiptBaseline(context:BrowserContext,scope:Page|Frame,control:Locator):Promise<OsanoReceiptBaseline|undefined>{
   const documentUrl=scope.url();
@@ -71,12 +74,18 @@ export function verifyOsanoReceipt(input:{baseline:OsanoReceiptBaseline;facts:Fa
   return {key:c.name,stateHash:proof.data.stateSha256,observedAtEpochMs:proof.data.writtenAtEpochMs,decision:osanoReceiptDecision(proof.data),osanoReceiptEvidence:proof.data};
 }
 /** At most one fallback attempt per confirmation stage, two per action. */
-export async function readVerifiedOsanoReceipt(context:BrowserContext,scope:Page|Frame,baseline:OsanoReceiptBaseline,actionAt:number,onDiagnostic?:(r:ConsentConfirmationReason)=>void){
+export async function readVerifiedOsanoReceipt(context:BrowserContext,scope:Page|Frame,baseline:OsanoReceiptBaseline,actionAt:number,apiEventSequence:number,onDiagnostic?:(r:ConsentConfirmationReason)=>void){
   if(baseline.attempts++>=2)return;
   const token=receiptCaptureToken(scope),url=scope.url();
   const [facts,cookies]=await Promise.all([scope.evaluate(readFacts).catch(()=>undefined),context.cookies(url).catch(()=>undefined)]);
   if(!facts||!cookies||scope.url()!==url||url!==baseline.documentUrl)return;
   retainReceiptCookies(token,cookies,'osano_consentmanager',true);
   retainReceiptWrites(token,facts.writes.filter(write=>write.name==='osano_consentmanager'));
+  // The saved event can arrive after the API snapshot but before the receipt
+  // read. Validate its sequence alongside the instrumented write.
+  if (facts.apiEventSequence !== apiEventSequence) {
+    onDiagnostic?.('api_saved_event_unverified');
+    return;
+  }
   return verifyOsanoReceipt({baseline,facts,cookies,actionAt,readAt:Date.now(),onDiagnostic});
 }

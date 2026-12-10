@@ -32,6 +32,18 @@ for(const action of ['accept','reject'] as const){
     assert.equal(consentDecisionEvidenceSchema.safeParse({policyVersion:'semantic_consent_registration.v2',basis:'verified_state',decision:state.decision,
       observedStateSha256:state.stateHash,observedAtMs:201,timestampBasis:'instrumented_state_write',osanoReceiptEvidence:state.osanoReceiptEvidence}).success,true);
   });
+  test(`Osano ${action}: a saved API event arriving during receipt capture blocks the fallback`, async () => {
+    const { baseline, facts, cookies, actionAt } = make();
+    const context = { cookies: async () => cookies } as unknown as Parameters<typeof readVerifiedOsanoReceipt>[0];
+    const scope = {
+      url: () => facts.url,
+      evaluate: async () => ({ ...facts, apiEventSequence: 1 }),
+    } as unknown as Parameters<typeof readVerifiedOsanoReceipt>[1];
+    const reasons: string[] = [];
+    const state = await readVerifiedOsanoReceipt(context, scope, baseline, actionAt, 0, reason => reasons.push(reason));
+    assert.equal(state, undefined);
+    assert.deepEqual(reasons, ['api_saved_event_unverified']);
+  });
   const mutations:Record<string,(v:ReturnType<typeof make>)=>void>={
     no_write:v=>{v.facts.writes=[];},stale_write:v=>{v.facts.writes[0]!.observedAtEpochMs=140;},sequence_reuse:v=>{v.baseline.lastSequence=1;},
     duplicate_cookie:v=>{v.cookies.push({...v.cookies[0]!});},wrong_scope:v=>{v.facts.writes[0]!.cookieAssignment=`osano_consentmanager=${value};Domain=receipt.test;Path=/other`;},
@@ -138,6 +150,6 @@ test('Osano receipt fallback never exceeds two bounded attempts',async()=>{
  let reads=0;const context={cookies:async()=>{reads++;return [];}} as any;
  const scope={url:()=>"https://receipt.test/",evaluate:async()=>({url:"https://receipt.test/",source,controlBound:true,writes:[]})} as any;
  const baseline={documentUrl:scope.url(),configurationSha256:sha(source),capturedAtEpochMs:1,lastSequence:0,attempts:0};
- for(let n=0;n<10;n++)await readVerifiedOsanoReceipt(context,scope,baseline,2);
+ for(let n=0;n<10;n++)await readVerifiedOsanoReceipt(context,scope,baseline,2,0);
  assert.equal(reads,2);
 });
