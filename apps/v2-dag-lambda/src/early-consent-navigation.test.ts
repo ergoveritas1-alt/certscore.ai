@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import dns from "node:dns/promises";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright";
@@ -40,6 +41,13 @@ for (const fixture of fixtures) for (const action of ["accept", "reject"] as con
       t.after(() => browser.close());
       const prepared = await prepareConsentActionPage(browser, true, action);
       const { url, target } = fixture;
+      // Chromium is fully intercepted. Resolve only those same fixture hosts
+      // for the Node-side public-network check, keeping its validation active.
+      const fixtureHosts = new Set([new URL(url).hostname, new URL(target).hostname]);
+      t.mock.method(dns, "lookup", async (hostname: string) => {
+        assert.ok(fixtureHosts.has(hostname), "Unexpected DNS lookup outside the fixture");
+        return [{ address: "93.184.215.14", family: 4 }];
+      });
       const { selector, label, id } = fixture.controls[action];
       const scanId = `early-navigation-${action}-${arm}`;
       let navigationAtMs: number | undefined;
