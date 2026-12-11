@@ -88,7 +88,7 @@ test("durable publisher fails closed for malformed committed dispatch intent", (
   }), /unsupported AWS region/);
 });
 
-test("durable publisher uses the conditional opt-in without replacing Accept or Reject", () => {
+test("durable publisher ignores legacy opt-out flags and preserves Accept, Reject and GPC", () => {
   const keys=['CERTSCORE_CONDITIONAL_SALE_SHARING_OPT_OUT_ENABLED','CERTSCORE_SALE_SHARING_OPT_OUT_ENABLED'];
   const before=keys.map(key=>process.env[key]);
   const scanConfig={hostname:'example.com',normalizedUrl:'https://example.com/',execution:{v2DagLambda:{
@@ -101,8 +101,8 @@ test("durable publisher uses the conditional opt-in without replacing Accept or 
   try {
     delete process.env[keys[0]!];process.env[keys[1]!]='1';const baseline=build();
     process.env[keys[0]!]='1';const conditional=build();
-    assert.equal(conditional.privacyCaptureProfile,'conditional_opt_out_seven_workers.v1');
-    assert.deepEqual(conditional.saleSharingOptOut,{controlPolicy:'explicit_opt_out_controls.v1',enabled:true,policyVersion:'bounded_sale_sharing_opt_out.v1',scanId:'conditional-durable',exactTargetUrl:'https://example.com/'});
+    assert.equal(conditional.privacyCaptureProfile,'presence_only_six_workers.v1');
+    assert.equal(conditional.saleSharingOptOut, undefined);
     assert.ok(baseline.postAcceptObservation);assert.ok(baseline.postRefusalObservation);
     assert.deepEqual(conditional.postAcceptObservation,baseline.postAcceptObservation);
     assert.deepEqual(conditional.postRefusalObservation,baseline.postRefusalObservation);

@@ -69,7 +69,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Build workspace packages for tests
-        run: pnpm --filter @certscore/contracts --filter @certscore/vendor-resolver --filter @website-signal-risk-scanner/shared --filter @website-signal-risk-scanner/db --filter @website-signal-risk-scanner/validation-shared build
+        run: pnpm --filter @certscore/contracts --filter @certscore/api-contracts --filter @certscore/vendor-resolver --filter @website-signal-risk-scanner/shared --filter @website-signal-risk-scanner/db --filter @website-signal-risk-scanner/validation-shared build
 
       - name: Verify scan-quality calibration registry
         run: pnpm v2:calibration-registry-check

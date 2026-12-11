@@ -339,19 +339,18 @@ test("authorized A/R activation uses existing scanner configuration and parity c
   assert.match(parity, /\["Bound Accept\/Reject dispatch", env\.CERTSCORE_AR_BOUND_CONTROL_DISPATCH_ENABLED, "1"\]/);
 });
 
-test("checked-in AWS deployment paths enable the sale/sharing observer on web and every regional scanner", async () => {
-  const [scannerTerraform, webTerraform, webWorkflow, deployFast, parityCheck] = await Promise.all([
+test("checked-in AWS deployments no longer enable the retired sale/sharing observer", async () => {
+  const [scannerTerraform, webTerraform, webWorkflow, deployFast] = await Promise.all([
     readFile(scannerTerraformPath, "utf8"),
     readFile(webTerraformPath, "utf8"),
     readFile(".github/workflows/web-aws-ecs-deploy.yml", "utf8"),
     readFile("scripts/deploy-fast.ts", "utf8"),
-    readFile("scripts/check-regional-scanner-parity.ts", "utf8"),
   ]);
-  assert.match(scannerTerraform, /CERTSCORE_SALE_SHARING_OPT_OUT_ENABLED\s+=\s+"1"/);
-  assert.match(webTerraform, /name\s+=\s+"CERTSCORE_SALE_SHARING_OPT_OUT_ENABLED", value\s+=\s+"1"/);
-  assert.match(webWorkflow, /name:"CERTSCORE_SALE_SHARING_OPT_OUT_ENABLED",value:"1"/);
-  assert.match(deployFast, /CERTSCORE_SALE_SHARING_OPT_OUT_ENABLED:\s*"1"/);
-  assert.match(parityCheck, /saleSharingOptOutEnabled !== "1"/);
+  assert.doesNotMatch(scannerTerraform, /CERTSCORE_SALE_SHARING_OPT_OUT_ENABLED/);
+  assert.doesNotMatch(webTerraform, /CERTSCORE_SALE_SHARING_OPT_OUT_ENABLED/);
+  assert.match(webWorkflow, /\.name != "CERTSCORE_SALE_SHARING_OPT_OUT_ENABLED"/);
+  assert.doesNotMatch(webWorkflow, /name:"CERTSCORE_SALE_SHARING_OPT_OUT_ENABLED",value:"1"/);
+  assert.doesNotMatch(deployFast, /CERTSCORE_SALE_SHARING_OPT_OUT_ENABLED:/);
 });
 
 test("regional scanner parity follows the bounded Lambda and region-specific proxy contracts", async () => {
