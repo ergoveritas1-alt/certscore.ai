@@ -8,6 +8,8 @@ import { buildQueuedFullScanConfig } from "../../../../server/scans/full-scan-co
 import { irelandScannerCanaryScanId, requireIrelandScannerCanary } from "../../../../server/scans/ireland-scanner-canary";
 import { createQueuedFullScan } from "../../../../server/scans/repository";
 
+export const dynamic = "force-dynamic";
+
 const page = "/app/admin/ireland-scanner-canary";
 
 async function launchCanary(form: FormData) {
