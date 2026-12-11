@@ -3676,7 +3676,7 @@ test("handler exposes bounded Lambda scan tuning for quality and speed A/B runs"
   );
 });
 
-test("handler parses bounded per-dispatch Lambda debug overrides", () => {
+test("handler bounds per-dispatch debug overrides and ignores retired privacy control URLs", () => {
   const parsed = parseLocalV2DagLambdaDispatchPayload(validPayload({
     debugOverrides: {
       actionFinalSettleMs: 25_000,
@@ -3692,7 +3692,6 @@ test("handler parses bounded per-dispatch Lambda debug overrides", () => {
       ],
       scenarioConcurrency: 9,
       scenarioResourceMode: "cmp_safe",
-
     }
   }));
 
@@ -3701,13 +3700,8 @@ test("handler parses bounded per-dispatch Lambda debug overrides", () => {
     actionSearchDeadlineMs: 12_000,
     consentFlowDeadlineMs: 90_000,
     preActionObservationMs: 5_000,
-    privacyControlUrls: [
-      "https://example.com/privacy",
-      "https://example.com/choices",
-    ],
     scenarioConcurrency: 4,
     scenarioResourceMode: "cmp_safe",
-
   });
   assert.equal("strongEvidenceMode" in parsed, false);
 });
