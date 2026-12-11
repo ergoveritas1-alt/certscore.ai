@@ -24,17 +24,32 @@ test("local SDK response bodies retain exact original binary bytes through strea
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
-test("local scan carries the exact sale/sharing observer authorization through CLI parsing",()=>{
-  const saleSharingOptOut={policyVersion:"bounded_sale_sharing_opt_out.v1" as const,enabled:true as const,scanId:"scan-opt-out",exactTargetUrl:"https://example.test/"};
-  const args=buildLocalV2DagSimulatedLambdaArgs({artifactDir:"artifacts/local-v2-dag-lambda-simulated",outPath:"artifacts/local-v2-dag-lambda-simulated/summary.json",
-    payload:{awsRegion:"us-west-1",profile:"standard",scanId:"scan-opt-out",targetUrl:"https://example.test/",saleSharingOptOut}});
-  const cli=args.slice(args.indexOf("--")+1);
-  assert.deepEqual(parseArgs(cli).saleSharingOptOut,saleSharingOptOut);
-  for(const [flag,value] of [["--scan-id","other-scan"],["--target-url","https://another.test/"]] as const){
-    const changed=[...cli];changed[changed.indexOf(flag)+1]=value;
-    assert.throws(()=>parseArgs(changed),/must match the local scan ID and exact target/);
-  }
-  assert.equal(parseArgs([]).saleSharingOptOut,null);
+test("simulated scans cannot activate the retired sale/sharing observer", () => {
+  const oldAuthorization = {
+    policyVersion: "bounded_sale_sharing_opt_out.v1",
+    enabled: true,
+    scanId: "scan-opt-out",
+    exactTargetUrl: "https://example.test/",
+  };
+  const legacyPayload = {
+    awsRegion: "us-west-1" as const,
+    profile: "standard" as const,
+    scanId: oldAuthorization.scanId,
+    targetUrl: oldAuthorization.exactTargetUrl,
+    saleSharingOptOut: oldAuthorization,
+  };
+  const args = buildLocalV2DagSimulatedLambdaArgs({
+    artifactDir: "artifacts/local-v2-dag-lambda-simulated",
+    outPath: "artifacts/local-v2-dag-lambda-simulated/summary.json",
+    payload: legacyPayload,
+  });
+  const cli = args.slice(args.indexOf("--") + 1);
+  assert.equal(cli.includes("--sale-sharing-opt-out-config"), false);
+  assert.equal(parseArgs(cli).targetUrl, legacyPayload.targetUrl);
+  assert.throws(
+    () => parseArgs([...cli, "--sale-sharing-opt-out-config", JSON.stringify(oldAuthorization)]),
+    /Unknown argument: --sale-sharing-opt-out-config/,
+  );
 });
 
 test("simulated Lambda round-trips runtime graph configuration through CLI parsing", () => {
