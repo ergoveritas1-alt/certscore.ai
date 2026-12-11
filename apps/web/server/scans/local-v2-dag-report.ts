@@ -6922,9 +6922,6 @@ export function buildMaterializedLocalV2Detail(
       postAcceptPacketPointer?.sha256 && canonicalDocumentUrl
       ? projectStandardWithdrawal(bundle.postAcceptEvidence, bundle.scanId, scanRecord.scan.id,
         canonicalDocumentUrl, postAcceptReportProjection) : undefined,
-    individualSelection: !localV2NoGo && bundle.scanId === scanRecord.scan.id && bundle.resourceInventoryContext &&
-      bundle.individualSelection?.url === canonicalDocumentUrl &&
-      options.policyTextEvidenceContext?.sourceBundle.verificationStatus === "verified" ? bundle.individualSelection : undefined,
     retainedCookieRetention: retention ? { ...retention, sourceHash: retentionSource?.sha256 } : undefined,
     auditNavigationBlock: diagnosticSourceHash && scanRecord.events.filter(e => e.eventType === "v2_lambda_result.received").length === 1 &&
       getLocalV2DagLambdaArtifactPointer(scanRecord, "scanArtifactUri")?.sha256 === diagnosticSourceHash

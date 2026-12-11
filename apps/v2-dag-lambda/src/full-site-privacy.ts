@@ -20,9 +20,7 @@ import {
 } from "@certscore/scan-core";
 import { crawlExclusion, robotsAllows, type RobotsPolicy } from "@website-signal-risk-scanner/shared";
 import { buildLocalV2DagLambdaLaneRun } from "./handler";
-import { isLocalKlaroFixtureHomepage, isScopedLiveKlaroChoiceVisit } from "@certscore/scan-core/public-network-guard";
-import { runLocalKlaroIndividualSelection } from "@certscore/scan-core/local-klaro-individual-selection";
-import { claimLocalIndividualSelection } from "./local-full-site-individual-selection";
+import { isScopedLiveKlaroChoiceVisit } from "@certscore/scan-core/public-network-guard";
 import { createOpenAiScreenshotSafetyClassifier } from "./screenshot-safety";
 
 export const FULL_SITE_PRIVACY_LANE = "certscore.full-site-privacy-lane.v1";
@@ -218,12 +216,6 @@ async function invokeLane(job: Job, bucket: string, signal: AbortSignal): Promis
   const bytes = Buffer.from(await object.Body.transformToByteArray());
   if (bytes.length !== receipt.sizeBytes || digest(bytes) !== receipt.sha256) throw new Error("Crawl privacy artifact hash mismatch");
   return JSON.parse(bytes.toString());
-}
-
-export async function runHomepageIndividualSelection(scanId: string, url: string, signal: AbortSignal) {
-  if (!isLocalKlaroFixtureHomepage(url) || scanId !== process.env.CERTSCORE_LOCAL_INDIVIDUAL_SELECTION_SCAN_ID ||
-      signal.aborted || !await claimLocalIndividualSelection(scanId)) return;
-  return runLocalKlaroIndividualSelection(url, signal);
 }
 
 export async function runPageWithPrivacy(grant: Grant, outDir: string, signal: AbortSignal, local: boolean) {

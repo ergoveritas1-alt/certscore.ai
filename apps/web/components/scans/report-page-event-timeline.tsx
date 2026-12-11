@@ -38,12 +38,11 @@ export function availableReportEvidencePhases({ accept, reject, gpc, rejectJourn
   return phases;
 }
 
-export function ReportPageEventTimeline({ events, reviewFocus, selectedPhase, onPhaseChange, siteJourney, journeyControls, relatedEvidence, anchorId = "page-event-timeline", embedded = false, stackedWithdrawal = false, ...paths }: TimelinePaths & {
+export function ReportPageEventTimeline({ events, reviewFocus, selectedPhase, onPhaseChange, siteJourney, journeyControls, anchorId = "page-event-timeline", embedded = false, stackedWithdrawal = false, ...paths }: TimelinePaths & {
   reviewFocus?: ReportReviewFocus;
   selectedPhase?: ReportEvidencePhase;
   siteJourney?: FullSiteEvidenceJourney;
   journeyControls?: ReactNode;
-  relatedEvidence?: ReactNode;
   onPhaseChange?: (phase: ReportEvidencePhase) => void;
   embedded?: boolean;
   stackedWithdrawal?: boolean;
@@ -78,7 +77,6 @@ export function ReportPageEventTimeline({ events, reviewFocus, selectedPhase, on
         : visitEvents.length ? <RuntimeObservationTimeline dominant compact responsive events={visitEvents} />
           : <p className="text-xs text-slate-600">No event times retained for this visit.</p>}
     </div>
-    {relatedEvidence && <div className="mt-3">{relatedEvidence}</div>}
     {crossPage?.inventory && journey?.result.status === "observed" ? <>
       <SinglePageResourceInventory key="reject-cross-page" embedded initialVisit={false}
         defaultView="resources" phaseLabel="Cross-page Reject" inventory={crossPage.inventory}

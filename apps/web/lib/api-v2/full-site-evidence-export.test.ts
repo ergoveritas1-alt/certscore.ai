@@ -72,7 +72,10 @@ test("site exports preserve both aggregate scores and an observed zero across fi
   const coverage = { verifiedAcceptClicks: 8, verifiedRejectClicks: 7, gpcDelivered: 12, visibleGpcAcknowledgments: 0 };
   const score = { value: 28, californiaSiteScore: null, scoredPages: 12, limitedPages: 0, choiceCoverage: coverage };
   const summary = { counts: { completed: 11, partial: 2, blockedFailed: 1, excluded: 4 } };
-  const siteAssessment = projectSiteAssessment({ summary, score });
+  const retained = { summary, score, individualSelection: {
+    version: "local_individual_selection.v1", status: "unavailable", url: "https://example.test/", reason: "target_changed",
+  } };
+  const siteAssessment = projectSiteAssessment(retained);
   assert.deepEqual(siteAssessment, { scope: "full_site", pagesScanned: 13, gdprEprivacyScore: 28, ccpaCpraScore: null, scoredPages: 12, limitedPages: 0, choiceCoverage: coverage });
   assert.equal(projectSiteAssessment({ summary, score: null }).pagesScanned, 13);
   assert.equal(projectSiteAssessment({ summary: { counts: { completed: 0, partial: 0 } }, score: null }).pagesScanned, 0);

@@ -62,7 +62,12 @@ test("a discovered page checklist uses only its bound first-layer control assess
       }],
     },
   };
-  const choice = projectFullSiteChoiceEvidence({ ...retained, baseline: canonicalEvidenceBundleSchema.parse(retained.baseline) }, visit, "us-west-1");
+  const choice = projectFullSiteChoiceEvidence({
+    ...retained,
+    baseline: canonicalEvidenceBundleSchema.parse(retained.baseline),
+    individualSelection: { version: "local_individual_selection.v1", status: "unavailable", url, reason: "target_changed" },
+  }, visit, "us-west-1");
+  assert.equal(Object.hasOwn(choice ?? {}, "individualSelection"), false);
   assert(choice?.consentControlAssessment);
   const rows = projectFullSiteScoringEvidence(evidence, visit.pageJobId, visit.configurationHash, url, choice)!;
   for (const id of ["accept_consent_control", "reject_all_path_availability", "options_settings_preferences_control"]) {

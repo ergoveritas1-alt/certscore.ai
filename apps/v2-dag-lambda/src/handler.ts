@@ -2866,7 +2866,8 @@ export async function runLocalV2DagLambdaPostAcceptArtifactChain(
   let lateFormProgressUpload: Promise<void> | undefined;
   let withdrawalProgressUpload: Promise<void> | undefined;
   const starterFixture = payload.targetEnvironment === "local" && config.interactionAuthorization.kind === "loopback" &&
-    payload.scanId === process.env.CERTSCORE_LOCAL_INDIVIDUAL_SELECTION_SCAN_ID &&
+    payload.scanId === process.env.CERTSCORE_LOCAL_WITHDRAWAL_SCAN_ID &&
+    payload.scanId === process.env.CERTSCORE_FULL_SITE_CROSS_PAGE_REJECT_SCAN_ID &&
     payload.targetUrl.startsWith("https:") && isLocalKlaroFixtureHomepage(payload.targetUrl);
   const recipes = starterFixture ? [{
     artifactVersion: "certscore.post_accept_action_recipe.v1",
@@ -3782,18 +3783,6 @@ export async function runLocalV2DagLambdaShardedArtifactChain(
     });
     throw error;
   }
-  const homepageIndividualSelection = payload.resourceInventoryCrawl &&
-    payload.targetEnvironment === "local" && process.env.CERTSCORE_FULL_SITE_LOCAL_EXECUTION === "1" &&
-    payload.scanId === process.env.CERTSCORE_LOCAL_INDIVIDUAL_SELECTION_SCAN_ID &&
-    runtimeEvidenceBundle.resourceInventoryContext?.finalUrl === payload.targetUrl &&
-    getUsableRuntimeVisitSnapshot(runtimeEvidenceBundle, runtimeEvidenceBundle.domSnapshots)?.url === payload.targetUrl
-    ? import("./full-site-privacy.js").then(({ runHomepageIndividualSelection }) => runHomepageIndividualSelection(
-      payload.scanId, payload.targetUrl, options.signal ?? new AbortController().signal,
-    )).catch((error: unknown) => {
-      console.warn("[full-site] Individual selection unavailable", { reason: error instanceof Error ? error.name : "unknown" });
-      return undefined;
-    })
-    : undefined;
   if (payload.gpcObservation?.enabled === true) {
     const baselineResult = workerResults.find((result) => result.workerLane === "runtime_evidence");
     const gpcResult = workerResults.find((result) => result.workerLane === "gpc_observation");
@@ -4377,8 +4366,6 @@ export async function runLocalV2DagLambdaShardedArtifactChain(
       recheck: shadow.baseline.reject.finalRecheck?.outcome,
     }) } : {}),
   };
-  const individualSelection = await homepageIndividualSelection;
-  if (individualSelection) bundle = { ...bundle, individualSelection };
   const artifacts = await writeAndUploadLocalV2DagLambdaArtifacts({
     ...(consentActionStages ? { consentGateShadow: {
       acceptGateShadowReceipt:shadow?.acceptGateShadowReceipt, rejectGateShadowReceipt:shadow?.rejectGateShadowReceipt,

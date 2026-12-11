@@ -5,7 +5,6 @@ import { z } from "zod";
 import { getBetterAuthSessionUser } from "../better-auth/session";
 import { normalizeEmail } from "../auth-flows/user";
 import { getAuditRuleVerifiability } from "../../lib/scans/audit-rule-verifiability";
-import { assessInitialConsentPreferences, type InitialConsentPreferences } from "@certscore/contracts";
 
 const annotationReportId = "d6ff7645-557e-42cf-b225-6737490a241d";
 const savedEvidenceScanId = "ed2e778e-8d72-45ca-849a-5491f10549f3";
@@ -209,7 +208,7 @@ function collectCookieNames(snapshot: LocalAuditRadarSnapshot) {
 }
 
 export async function loadLocalAuditRadar(
-  scanId: string, host: string | null, preferences?: InitialConsentPreferences,
+  scanId: string, host: string | null,
 ): Promise<LocalAuditRadarSnapshot | null> {
   if (process.env.NODE_ENV !== "development" || !/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(host ?? "")) return null;
   const evidenceScanId = scanId === annotationReportId ? savedEvidenceScanId : scanId;
@@ -225,22 +224,6 @@ export async function loadLocalAuditRadar(
     if (!snapshot.success || snapshot.data.evidenceScanId !== evidenceScanId) return null;
     const rules = snapshot.data.areas.flatMap(area => area.axes).flatMap(axis => axis.rules);
     if (evidenceScanId === scanId) assessCookiesRequiringConsent(rules);
-    if (preferences && evidenceScanId === scanId) {
-      const rule = rules.find(rule => rule.id === "CM-014");
-      if (rule) {
-        const { rows, result, explanation } = assessInitialConsentPreferences(preferences);
-        rule.result = result;
-        rule.coverage = result === "Unassessed" ? "review" : "direct";
-        rule.scope = "Starting page · before any choice";
-        rule.evidence = result === "Met" ? "All optional settings were already off when the scanner opened Cookie settings." : explanation;
-        rule.evidenceItems = [{
-          label: "Initial category and service states",
-          pointer: "/individualSelection/initialPreferences",
-          observation: preferences,
-          summary: rows.map(row => `${row.label}: ${row.state.toLowerCase()}`).join(" · "),
-        }];
-      }
-    }
     return { ...snapshot.data, cookieNames: collectCookieNames(snapshot.data) };
   } catch (error) {
     if (error instanceof SyntaxError || (error as NodeJS.ErrnoException).code === "ENOENT") return null;

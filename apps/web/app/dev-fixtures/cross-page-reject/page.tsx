@@ -6,19 +6,15 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
-import { crossPageRejectEvidenceSchema, individualSelectionResources, localIndividualSelectionSchema, summarizeIndividualSelection, type LocalIndividualSelection } from "@certscore/contracts";
+import { crossPageRejectEvidenceSchema } from "@certscore/contracts";
 import { z } from "zod";
 import { crawlObservationSchema } from "@website-signal-risk-scanner/shared";
 import { CrossPageRejectActivitySummary, CrossPageRejectCookieTable, CrossPageRejectEvidenceCard, FullSiteCrossPageRejectCard } from "../../../components/scans/cross-page-reject-evidence";
 import { CrawlReportScope } from "../../../components/scans/full-site-report-scope";
-import { EvidenceHeaderStatus } from "../../../components/scans/evidence-header-status";
-import { EvidenceSectionHeader } from "../../../components/scans/evidence-section-header";
 import { FullSiteReportContinuity } from "../../../components/scans/full-site-report-continuity";
 import { FullSiteSelectedPage } from "../../../components/scans/full-site-selected-page";
 import { SiteFooter } from "../../../components/layout/site-footer";
 import { ShadowScanReport } from "../../../components/scans/report-lab/shadow-scan-report";
-import { LocalAuditSpiderGraphs } from "../../../components/scans/local-audit-spider-graphs";
-import { loadLocalAuditRadar } from "../../../server/scans/local-audit-radar";
 import { resolveReportReviewFocus, REVIEW_FOCUS_LABELS } from "../../../lib/scans/report-review-focus";
 import { loadCrawlPageView, loadReportRejectJourneys, loadReportScopePages } from "../../../server/scans/full-site-page-view";
 import { loadFullSiteReport } from "../../../server/scans/full-site-report";
@@ -65,53 +61,8 @@ function FivePageReport({ report }: { report: z.infer<typeof fivePageReportSchem
   </main>;
 }
 
-function IndividualSelectionEvidence({ result }: { result?: LocalIndividualSelection }) {
-  const counts = result?.status === "completed" ? summarizeIndividualSelection(result) : null;
-  const recap = counts
-    ? `Starting page · ${counts.advertising} unexpected ad ${counts.advertising === 1 ? "request" : "requests"}`
-    : "Starting page · Evidence unavailable";
-  return <details id="individual-selection" data-evidence-no-auto-open="" className="border-b border-r border-zinc-200 p-5">
-    <EvidenceSectionHeader title="Individual selection" recap={recap}
-      badge={counts && counts.advertising > 0 ? <EvidenceHeaderStatus rows={[{ status: "Review signal" }]} /> : undefined} />
-    {result?.status === "completed" && counts ? <div className="mt-3 min-w-0 text-sm leading-5 text-zinc-700">
-      <p className="text-xs text-zinc-600">Verified saved choice</p>
-      <dl className="mt-2 divide-y divide-zinc-200 rounded-md border border-zinc-200">
-        <div className="flex flex-wrap items-baseline justify-between gap-x-3 px-3 py-2">
-          <dt className="font-medium">Analytics <span className="font-normal text-zinc-600">· Allowed</span></dt>
-          <dd>{counts.analytics} successful {counts.analytics === 1 ? "request" : "requests"}</dd>
-        </div>
-        <div className="flex flex-wrap items-baseline justify-between gap-x-3 px-3 py-2">
-          <dt className="font-medium">Advertising <span className="font-normal text-zinc-600">· Off</span></dt>
-          <dd className={counts.advertising > 0 ? "font-semibold text-rose-800" : undefined}>
-            {counts.advertising} unexpected {counts.advertising === 1 ? "request" : "requests"}
-          </dd>
-        </div>
-      </dl>
-      <p className="mt-3 text-sm">
-        {counts.advertising > 0 ? "Advertising activity continued after the saved choice was verified."
-          : "No successful advertising requests were observed after the page confirmed Advertising was off."}
-      </p>
-      <p className="mt-2 text-slate-600">Observed for {result.observationMs / 1_000} s after verification.</p>
-      <div className="mt-2 overflow-auto rounded border border-slate-200 bg-white">
-        <table aria-label="Individual selection requests" className="w-full text-left text-xs">
-          <thead className="border-b border-slate-200 bg-slate-100"><tr>
-            <th scope="col" className="p-2">Resource</th><th scope="col" className="p-2">Purpose</th>
-            <th scope="col" className="p-2">HTTP status</th><th scope="col" className="p-2">After verification</th>
-          </tr></thead>
-          <tbody>{result.requests.map((request, index) => <tr className="border-b border-slate-100 last:border-0" key={index}>
-            <td className="break-all p-2 font-mono">{request.resource}</td>
-            <td className="p-2 capitalize">{individualSelectionResources[request.resource]}</td>
-            <td className="p-2 tabular-nums">{request.httpStatus}</td>
-            <td className="whitespace-nowrap p-2 tabular-nums">{request.afterVerificationMs} ms</td>
-          </tr>)}</tbody>
-        </table>
-      </div>
-    </div> : <p className="mt-3 text-sm text-zinc-700">Individual selection could not be verified.</p>}
-  </details>;
-}
-
 async function StandardLocalhostReport({ pageId, scanId, source, reviewFocus, compare, journey }: {
-  pageId?: string; scanId: string; source: "klaro-individual-selection" | "klaro-later-return-cap" | "klaro-live-journey-inventory" | "klaro-live-nested-recheck" | "klaro-live-nested" | "klaro-live-nested-baseline" | "klaro-live-retained-cookie-withdrawal" | "klaro-retained-cookie-withdrawal-storage" | "klaro-return-storage" | "klaro-mixed-nested-iframe" | "klaro-mixed-cross-origin-iframe" | "klaro-cross-origin-iframe" | "klaro-worker" | "klaro-iframe" | "klaro-cross-origin" | "klaro-withdrawal-cookie-expiry" | "klaro-cookie-expiry" | "klaro-expired-reject-return" | "klaro-local-storage" | "klaro-live-homepage-count" | "klaro-live-homepage-withdrawal" | "klaro-live-homepage-rescan" | "klaro-later-withdrawal-return" | "klaro-later-reject-return" | "klaro-withdrawal-comparison" | "klaro-withdrawal-activity" | "klaro-withdrawal-default" | "standard" | "klaro" | "klaro-live" | "klaro-live-updated" | "klaro-live-homepage" | "klaro-live-homepage-gpc" | "klaro-live-homepage-link" | "klaro-live-homepage-cross-page-ca" | "klaro-stress" | "klaro-dirty-ca" | "klaro-loopback-reject-override";
+  pageId?: string; scanId: string; source: "klaro-later-return-cap" | "klaro-live-journey-inventory" | "klaro-live-nested-recheck" | "klaro-live-nested" | "klaro-live-nested-baseline" | "klaro-live-retained-cookie-withdrawal" | "klaro-retained-cookie-withdrawal-storage" | "klaro-return-storage" | "klaro-mixed-nested-iframe" | "klaro-mixed-cross-origin-iframe" | "klaro-cross-origin-iframe" | "klaro-worker" | "klaro-iframe" | "klaro-cross-origin" | "klaro-withdrawal-cookie-expiry" | "klaro-cookie-expiry" | "klaro-expired-reject-return" | "klaro-local-storage" | "klaro-live-homepage-count" | "klaro-live-homepage-withdrawal" | "klaro-live-homepage-rescan" | "klaro-later-withdrawal-return" | "klaro-later-reject-return" | "klaro-withdrawal-comparison" | "klaro-withdrawal-activity" | "klaro-withdrawal-default" | "standard" | "klaro" | "klaro-live" | "klaro-live-updated" | "klaro-live-homepage" | "klaro-live-homepage-gpc" | "klaro-live-homepage-link" | "klaro-live-homepage-cross-page-ca" | "klaro-stress" | "klaro-dirty-ca" | "klaro-loopback-reject-override";
   reviewFocus?: string | string[];
   compare?: boolean;
   journey?: string | string[];
@@ -122,7 +73,6 @@ async function StandardLocalhostReport({ pageId, scanId, source, reviewFocus, co
   if (!database || !isLoopback(database) || (readDatabase && !isLoopback(readDatabase))) notFound();
   const [record, pages] = await Promise.all([loadPersistedScanReportProjection({ scanId }), loadReportScopePages(scanId)]);
   const expectedSources = {
-    "klaro-individual-selection": "operator-localhost-ergoveritas-klaro-individual-selection-canary",
     "klaro-withdrawal-default": "operator-localhost-ergoveritas-klaro-withdrawal-default-canary",
     "klaro-withdrawal-activity": "operator-localhost-ergoveritas-klaro-withdrawal-activity-canary",
     "klaro-withdrawal-comparison": "operator-localhost-ergoveritas-klaro-withdrawal-comparison-canary",
@@ -162,7 +112,7 @@ async function StandardLocalhostReport({ pageId, scanId, source, reviewFocus, co
     "klaro-dirty-ca": "operator-localhost-ergoveritas-klaro-dirty-ca-canary",
   };
   const expectedSource = expectedSources[source];
-  if (!record || record.scan.scanConfigJson?.source !== expectedSource || pages.length !== ((source === "klaro-live-homepage" || source === "klaro-live-homepage-gpc" || source === "klaro-live-homepage-link" || source === "klaro-live-homepage-rescan" || source === "klaro-later-return-cap" || source === "klaro-live-journey-inventory" || source === "klaro-live-nested-recheck" || source === "klaro-live-nested" || source === "klaro-live-nested-baseline" || source === "klaro-live-retained-cookie-withdrawal" || source === "klaro-retained-cookie-withdrawal-storage" || source === "klaro-return-storage" || source === "klaro-mixed-nested-iframe" || source === "klaro-mixed-cross-origin-iframe" || source === "klaro-cross-origin-iframe" || source === "klaro-worker" || source === "klaro-iframe" || source === "klaro-cross-origin" || source === "klaro-withdrawal-cookie-expiry" || source === "klaro-cookie-expiry" || source === "klaro-expired-reject-return" || source === "klaro-local-storage" || source === "klaro-live-homepage-count" || source === "klaro-live-homepage-withdrawal" || source === "klaro-live-homepage-cross-page-ca" || source === "klaro-loopback-reject-override" || source === "klaro-withdrawal-comparison" || source === "klaro-individual-selection" || source === "klaro-withdrawal-default" || source === "klaro-withdrawal-activity" || source === "klaro-later-reject-return" || source === "klaro-later-withdrawal-return") ? 6 : 5)) notFound();
+  if (!record || record.scan.scanConfigJson?.source !== expectedSource || pages.length !== ((source === "klaro-live-homepage" || source === "klaro-live-homepage-gpc" || source === "klaro-live-homepage-link" || source === "klaro-live-homepage-rescan" || source === "klaro-later-return-cap" || source === "klaro-live-journey-inventory" || source === "klaro-live-nested-recheck" || source === "klaro-live-nested" || source === "klaro-live-nested-baseline" || source === "klaro-live-retained-cookie-withdrawal" || source === "klaro-retained-cookie-withdrawal-storage" || source === "klaro-return-storage" || source === "klaro-mixed-nested-iframe" || source === "klaro-mixed-cross-origin-iframe" || source === "klaro-cross-origin-iframe" || source === "klaro-worker" || source === "klaro-iframe" || source === "klaro-cross-origin" || source === "klaro-withdrawal-cookie-expiry" || source === "klaro-cookie-expiry" || source === "klaro-expired-reject-return" || source === "klaro-local-storage" || source === "klaro-live-homepage-count" || source === "klaro-live-homepage-withdrawal" || source === "klaro-live-homepage-cross-page-ca" || source === "klaro-loopback-reject-override" || source === "klaro-withdrawal-comparison" || source === "klaro-withdrawal-default" || source === "klaro-withdrawal-activity" || source === "klaro-later-reject-return" || source === "klaro-later-withdrawal-return") ? 6 : 5)) notFound();
   const focus = resolveReportReviewFocus(reviewFocus, record.scan.scanFromValue);
   if (compare && source === "klaro-withdrawal-comparison") {
     const variants = [
@@ -225,19 +175,14 @@ async function StandardLocalhostReport({ pageId, scanId, source, reviewFocus, co
     </>;
   }
   const startingUrl = pages.find(page => page.source === "homepage")?.url ?? "";
-  const startingSelection = source === "klaro-individual-selection"
-    ? localIndividualSelectionSchema.safeParse(record.runtimeArtifacts?.individualSelection).data : undefined;
-  const [report, rejectJourneys, auditRadar] = await Promise.all([buildVerifiedTimelineReportModel(record),
+  const [report, rejectJourneys] = await Promise.all([
+    buildVerifiedTimelineReportModel(record),
     loadReportRejectJourneys({ scanId, startingUrl, startingEvidence: record.runtimeArtifacts?.fullSiteCrossPageReject,
       additionalPages: selected ? undefined : pages }),
-    !selected && source === "klaro-individual-selection"
-      ? loadLocalAuditRadar(scanId, (await headers()).get("host"))
-      : Promise.resolve(null)]);
+  ]);
   return <CrawlReportScope pages={pages} scoreIndex={scoreIndex} selected={selected?.id} fixtureSource={source}>
     <FullSiteReportContinuity scanId={scanId} cacheScope="localhost-ergoveritas-canary" initialData={site}>
       <ShadowScanReport crawlPageId={selected?.id}
-        afterDetailedEvidence={auditRadar ? <LocalAuditSpiderGraphs snapshot={auditRadar} reportScanId={scanId} /> : undefined}
-        individualSelectionEvidence={startingSelection?.url === startingUrl ? <IndividualSelectionEvidence result={startingSelection} /> : undefined}
         journeyInventory={report.resultDisposition !== "no_go" && !selected ? fullSiteJourneyInventory({
           report: { ...report, rejectJourneys, reviewFocus: focus }, pages, search: { source, reviewFocus: focus, journey },
           retainedReturns: { reject: !!site.score?.laterRejectReturns?.length, withdrawal: !!site.score?.laterWithdrawalReturns?.length },
@@ -257,7 +202,7 @@ export default async function CrossPageRejectPreview({ searchParams }: {
   if (source === "onetrust-later-reject") return <OneTrustRejectReturnReport reviewFocus={reviewFocus} />;
   if (source === "klaro-live-later-12s" || source === "klaro-live-later-60s") return <LaterReturnComparison reviewFocus={reviewFocus} source={source} />;
   const file = path.resolve(process.cwd(), "../../artifacts/cross-page-reject-localhost",
-    source === "klaro-live" || source === "klaro-live-updated" || source === "klaro-live-homepage" || source === "klaro-live-homepage-gpc" || source === "klaro-live-homepage-link" || source === "klaro-live-homepage-rescan" || source === "klaro-later-return-cap" || source === "klaro-live-journey-inventory" || source === "klaro-live-nested-recheck" || source === "klaro-live-nested" || source === "klaro-live-nested-baseline" || source === "klaro-live-retained-cookie-withdrawal" || source === "klaro-retained-cookie-withdrawal-storage" || source === "klaro-return-storage" || source === "klaro-mixed-nested-iframe" || source === "klaro-mixed-cross-origin-iframe" || source === "klaro-cross-origin-iframe" || source === "klaro-worker" || source === "klaro-iframe" || source === "klaro-cross-origin" || source === "klaro-withdrawal-cookie-expiry" || source === "klaro-cookie-expiry" || source === "klaro-expired-reject-return" || source === "klaro-local-storage" || source === "klaro-live-homepage-count" || source === "klaro-live-homepage-withdrawal" || source === "klaro-live-homepage-cross-page-ca" || source === "klaro-stress" || source === "klaro-dirty-ca" || source === "klaro-loopback-reject-override" || source === "klaro-withdrawal-comparison" || source === "klaro-individual-selection" || source === "klaro-withdrawal-default" || source === "klaro-withdrawal-activity" || source === "klaro-later-reject-return" || source === "klaro-later-withdrawal-return" ? source + "-localhost-full-site-receipt.json" :
+    source === "klaro-live" || source === "klaro-live-updated" || source === "klaro-live-homepage" || source === "klaro-live-homepage-gpc" || source === "klaro-live-homepage-link" || source === "klaro-live-homepage-rescan" || source === "klaro-later-return-cap" || source === "klaro-live-journey-inventory" || source === "klaro-live-nested-recheck" || source === "klaro-live-nested" || source === "klaro-live-nested-baseline" || source === "klaro-live-retained-cookie-withdrawal" || source === "klaro-retained-cookie-withdrawal-storage" || source === "klaro-return-storage" || source === "klaro-mixed-nested-iframe" || source === "klaro-mixed-cross-origin-iframe" || source === "klaro-cross-origin-iframe" || source === "klaro-worker" || source === "klaro-iframe" || source === "klaro-cross-origin" || source === "klaro-withdrawal-cookie-expiry" || source === "klaro-cookie-expiry" || source === "klaro-expired-reject-return" || source === "klaro-local-storage" || source === "klaro-live-homepage-count" || source === "klaro-live-homepage-withdrawal" || source === "klaro-live-homepage-cross-page-ca" || source === "klaro-stress" || source === "klaro-dirty-ca" || source === "klaro-loopback-reject-override" || source === "klaro-withdrawal-comparison" || source === "klaro-withdrawal-default" || source === "klaro-withdrawal-activity" || source === "klaro-later-reject-return" || source === "klaro-later-withdrawal-return" ? source + "-localhost-full-site-receipt.json" :
       source === "klaro" ? "klaro-localhost-full-site-receipt.json" : source === "standard" ? "standard-localhost-full-site-receipt.json" :
       source === "five-page" ? "five-page-scan-receipt.json" : source === "live" ? "ergoveritas-live-receipt.json" :
       source === "exceptions" ? "exception-receipts.json" : "return-to-a-receipt.json");
@@ -265,7 +210,7 @@ export default async function CrossPageRejectPreview({ searchParams }: {
     if (error.code === "ENOENT") notFound();
     throw error;
   });
-  if (source === "standard" || source === "klaro" || source === "klaro-live" || source === "klaro-live-updated" || source === "klaro-live-homepage" || source === "klaro-live-homepage-gpc" || source === "klaro-live-homepage-link" || source === "klaro-live-homepage-rescan" || source === "klaro-later-return-cap" || source === "klaro-live-journey-inventory" || source === "klaro-live-nested-recheck" || source === "klaro-live-nested" || source === "klaro-live-nested-baseline" || source === "klaro-live-retained-cookie-withdrawal" || source === "klaro-retained-cookie-withdrawal-storage" || source === "klaro-return-storage" || source === "klaro-mixed-nested-iframe" || source === "klaro-mixed-cross-origin-iframe" || source === "klaro-cross-origin-iframe" || source === "klaro-worker" || source === "klaro-iframe" || source === "klaro-cross-origin" || source === "klaro-withdrawal-cookie-expiry" || source === "klaro-cookie-expiry" || source === "klaro-expired-reject-return" || source === "klaro-local-storage" || source === "klaro-live-homepage-count" || source === "klaro-live-homepage-withdrawal" || source === "klaro-live-homepage-cross-page-ca" || source === "klaro-stress" || source === "klaro-dirty-ca" || source === "klaro-loopback-reject-override" || source === "klaro-withdrawal-comparison" || source === "klaro-individual-selection" || source === "klaro-withdrawal-default" || source === "klaro-withdrawal-activity" || source === "klaro-later-reject-return" || source === "klaro-later-withdrawal-return") {
+  if (source === "standard" || source === "klaro" || source === "klaro-live" || source === "klaro-live-updated" || source === "klaro-live-homepage" || source === "klaro-live-homepage-gpc" || source === "klaro-live-homepage-link" || source === "klaro-live-homepage-rescan" || source === "klaro-later-return-cap" || source === "klaro-live-journey-inventory" || source === "klaro-live-nested-recheck" || source === "klaro-live-nested" || source === "klaro-live-nested-baseline" || source === "klaro-live-retained-cookie-withdrawal" || source === "klaro-retained-cookie-withdrawal-storage" || source === "klaro-return-storage" || source === "klaro-mixed-nested-iframe" || source === "klaro-mixed-cross-origin-iframe" || source === "klaro-cross-origin-iframe" || source === "klaro-worker" || source === "klaro-iframe" || source === "klaro-cross-origin" || source === "klaro-withdrawal-cookie-expiry" || source === "klaro-cookie-expiry" || source === "klaro-expired-reject-return" || source === "klaro-local-storage" || source === "klaro-live-homepage-count" || source === "klaro-live-homepage-withdrawal" || source === "klaro-live-homepage-cross-page-ca" || source === "klaro-stress" || source === "klaro-dirty-ca" || source === "klaro-loopback-reject-override" || source === "klaro-withdrawal-comparison" || source === "klaro-withdrawal-default" || source === "klaro-withdrawal-activity" || source === "klaro-later-reject-return" || source === "klaro-later-withdrawal-return") {
     const receipt = z.object({ scanId: z.string().uuid(), status: z.literal("completed") }).safeParse(JSON.parse(input));
     if (!receipt.success) notFound();
     return <StandardLocalhostReport scanId={receipt.data.scanId} pageId={reportPage} source={source} reviewFocus={reviewFocus} compare={compare === "1"} journey={journey} />;

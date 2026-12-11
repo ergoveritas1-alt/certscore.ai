@@ -257,8 +257,9 @@ export async function installPublicNetworkGuardRoute(
   const cache = new Map<string, Promise<void>>();
   const fixtureOrigin = localKlaroFixtureOrigin();
   const exactFixtureScope = fixtureOrigin || localLiveKlaroEnabled();
+  const withdrawalScanId = process.env.CERTSCORE_LOCAL_WITHDRAWAL_SCAN_ID;
   const replayPages = fixtureOrigin?.startsWith("https:") && process.env.CERTSCORE_LOCAL_KLARO_VENDOR_REPLAY !== "0" &&
-    process.env.CERTSCORE_LOCAL_INDIVIDUAL_SELECTION_SCAN_ID === process.env.CERTSCORE_FULL_SITE_CROSS_PAGE_REJECT_SCAN_ID
+    withdrawalScanId && withdrawalScanId === process.env.CERTSCORE_FULL_SITE_CROSS_PAGE_REJECT_SCAN_ID
     ? [fixtureOrigin + "/", ...["dirty.html", "clean.html"].map(file => fixtureOrigin + KLARO_LOOPBACK_CANARY_PATH + file)]
     : [];
   const replayUrls = new Set<string>(replayPages.length ? Object.values(localVendorReplay) : []);
