@@ -96,9 +96,9 @@
       "Assertions": [
         {
           "Assert": {
-            "Fn::Not": [
+            "Fn::Or": [
               {
-                "Fn::Equals": [
+                "Fn::And": [
                   {
                     "Fn::Equals": [
                       {
@@ -108,11 +108,39 @@
                     ]
                   },
                   {
+                    "Fn::Not": [
+                      {
+                        "Fn::Equals": [
+                          {
+                            "Ref": "ProxyIpCidr"
+                          },
+                          ""
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "Fn::And": [
+                  {
                     "Fn::Equals": [
                       {
                         "Ref": "ProxyIpCidr"
                       },
                       ""
+                    ]
+                  },
+                  {
+                    "Fn::Not": [
+                      {
+                        "Fn::Equals": [
+                          {
+                            "Ref": "ProxyEndpointGroup"
+                          },
+                          ""
+                        ]
+                      }
                     ]
                   }
                 ]
