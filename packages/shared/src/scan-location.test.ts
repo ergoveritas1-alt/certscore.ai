@@ -15,7 +15,11 @@ test("normalizes scan-from values", () => {
 });
 
 test("formats scan-from labels and geo targets", () => {
-  assert.equal(formatScanFromLabel("eu_ie"), "EU-IE");
+  assert.equal(formatScanFromLabel("eu_ie"), "Ireland");
+  assert.equal(formatScanFromLabel("eu_de"), "Germany");
+  assert.equal(formatScanFromLabel("gb_london"), "United Kingdom");
+  assert.equal(formatScanFromLabel("au_sydney"), "Australia");
+  assert.equal(formatScanFromLabel("sg_singapore"), "Singapore");
   assert.deepEqual(getScanFromDefinition("eu_de").requestedGeo, {
     countryCode: "DE",
     provider: "aws-default",
