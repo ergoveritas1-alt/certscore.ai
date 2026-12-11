@@ -64,9 +64,11 @@ Keep admissions on the existing fleet while testing. Require six distinct IPs an
 
 ## Switch, monitor, and drain
 
-1. After all six routes pass and cutover is authorized, set the complete `CERTSCORE_FIXED_SCANNER_TARGETS` manifest in the web task through the AWS release workflow. Record the previous revision and check that future releases preserve the manifest. Set `CERTSCORE_SCANNER_FLEET=ireland_fixed` in the release environment to block legacy multi-region scanner promotions.
+1. After all six routes pass and cutover is authorized, set the complete `CERTSCORE_FIXED_SCANNER_TARGETS` manifest in the web task through the AWS release workflow. Record the previous revision and check that future releases preserve the manifest. Set the repository’s GitHub Actions variable `CERTSCORE_SCANNER_FLEET` to `ireland_fixed`. The deployment command reads that setting before allowing any legacy multi-region scanner promotion.
 2. Watch new scan completions and duration, outbound verification failures, result queue age, dead-letter counts, and full-site page completions against the baseline. Check a historical report and verify the German EIP again.
 3. Roll back new admissions by restoring the prior web revision with the manifest unset. Keep both fleets, their queues, and result consumers online so accepted work can finish. Roll back if a live route cannot verify, the German EIP changes, or the new fleet loses access to results.
 4. Retire the old scanner compute only after its queued, active, retrying, and dead-letter work is accounted for and after separate retirement authorization. Retain the German proxy and EIP, historical artifact buckets, and the access policies needed by old reports.
+
+Use `scripts/ireland-retire-legacy-scanners.mjs` to plan, retire, and verify the old workers. The evidence directory holds the matched dead-letter and terminal scan records (`dlq.json`, `terminal.json`) and a read-only check for active legacy scans and crawls (`drain.json`). The script records the prior queue-trigger and concurrency settings before disabling them. Retain that record with the cutover evidence. The dead-letter messages remain under their existing SQS retention policy.
 
 Require fresh six-route verification before activation. Use `scripts/ireland-scanner-cutover.mjs` with the verified web SHA and Ireland scanner digest to apply the manifest. One Ireland Availability Zone is a shared outage boundary across all six origins.
