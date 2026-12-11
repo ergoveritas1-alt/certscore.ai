@@ -40,7 +40,7 @@ case "$mode" in
       exit 1
     fi
     "${aws_cli[@]}" cloudformation create-change-set --stack-name "$stack" --change-set-name "$change_set" \
-      --change-set-type "$change_type" --template-body "file://$template" --parameters "file://$parameters" "${capability[@]}" \
+      --change-set-type "$change_type" --template-body "file://$template" --parameters "file://$parameters" ${capability[@]+"${capability[@]}"} \
       --description "CertScore.ai Ireland scanner $(git -C "$repository" rev-parse HEAD)" >/dev/null
     if ! "${aws_cli[@]}" cloudformation wait change-set-create-complete --stack-name "$stack" --change-set-name "$change_set"; then
       "${aws_cli[@]}" cloudformation describe-change-set --stack-name "$stack" --change-set-name "$change_set" --query '{Status:Status,Reason:StatusReason}' >&2
