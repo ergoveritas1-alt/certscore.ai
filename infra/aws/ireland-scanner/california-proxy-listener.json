@@ -1,0 +1,69 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "Single-subnet private TCP listener for Ireland to use the existing California proxy and Elastic IP.",
+  "Parameters": {
+    "Vpc": { "Type": "AWS::EC2::VPC::Id" },
+    "Subnet": { "Type": "AWS::EC2::Subnet::Id" },
+    "ListenerAddress": { "Type": "String", "AllowedPattern": "[0-9.]+" },
+    "ProxyAddress": { "Type": "String", "AllowedPattern": "[0-9.]+" },
+    "ProxySecurityGroup": { "Type": "AWS::EC2::SecurityGroup::Id" },
+    "IrelandScannerCidr": { "Type": "String", "AllowedPattern": "[0-9.]+/24" }
+  },
+  "Resources": {
+    "ListenerGroup": {
+      "Type": "AWS::EC2::SecurityGroup",
+      "Properties": {
+        "VpcId": { "Ref": "Vpc" },
+        "GroupDescription": "CertScore.ai private California proxy listener from Ireland scanner subnet",
+        "SecurityGroupIngress": [{ "IpProtocol": "tcp", "FromPort": 3128, "ToPort": 3128, "CidrIp": { "Ref": "IrelandScannerCidr" } }],
+        "SecurityGroupEgress": [{ "IpProtocol": "tcp", "FromPort": 3128, "ToPort": 3128, "CidrIp": { "Fn::Sub": "${ProxyAddress}/32" } }]
+      }
+    },
+    "ProxyIngress": {
+      "Type": "AWS::EC2::SecurityGroupIngress",
+      "Properties": {
+        "GroupId": { "Ref": "ProxySecurityGroup" },
+        "SourceSecurityGroupId": { "Ref": "ListenerGroup" },
+        "Description": "CertScore.ai California private proxy listener",
+        "IpProtocol": "tcp",
+        "FromPort": 3128,
+        "ToPort": 3128
+      }
+    },
+    "LoadBalancer": {
+      "Type": "AWS::ElasticLoadBalancingV2::LoadBalancer",
+      "Properties": {
+        "Type": "network",
+        "Scheme": "internal",
+        "IpAddressType": "ipv4",
+        "SecurityGroups": [{ "Ref": "ListenerGroup" }],
+        "SubnetMappings": [{ "SubnetId": { "Ref": "Subnet" }, "PrivateIPv4Address": { "Ref": "ListenerAddress" } }]
+      }
+    },
+    "ProxyTarget": {
+      "Type": "AWS::ElasticLoadBalancingV2::TargetGroup",
+      "Properties": {
+        "TargetType": "ip",
+        "Protocol": "TCP",
+        "Port": 3128,
+        "VpcId": { "Ref": "Vpc" },
+        "Targets": [{ "Id": { "Ref": "ProxyAddress" }, "Port": 3128 }],
+        "TargetGroupAttributes": [{ "Key": "preserve_client_ip.enabled", "Value": "false" }],
+        "HealthCheckProtocol": "TCP"
+      }
+    },
+    "ProxyListener": {
+      "Type": "AWS::ElasticLoadBalancingV2::Listener",
+      "Properties": {
+        "LoadBalancerArn": { "Ref": "LoadBalancer" },
+        "Protocol": "TCP",
+        "Port": 3128,
+        "DefaultActions": [{ "Type": "forward", "TargetGroupArn": { "Ref": "ProxyTarget" } }]
+      }
+    }
+  },
+  "Outputs": {
+    "ListenerAddress": { "Value": { "Ref": "ListenerAddress" } },
+    "TargetGroupArn": { "Value": { "Ref": "ProxyTarget" } }
+  }
+}
