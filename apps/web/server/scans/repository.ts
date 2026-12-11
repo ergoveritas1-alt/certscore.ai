@@ -1012,7 +1012,7 @@ export async function loadPriorScanAccelerationCandidate(input: {
   };
 }
 
-export async function createQueuedFullScan(input: QueuedFullScanInsert): Promise<{ id: string }> {
+export async function createQueuedFullScan(input: QueuedFullScanInsert, options: { ownedFixtureId?: string } = {}): Promise<{ id: string }> {
   let crawl: ReturnType<typeof validateFullSiteRequest> = { fullSite: false };
   if ((input.scanConfigJson?.fullSite !== undefined && input.scanConfigJson.fullSite !== false) || input.scanConfigJson?.crawlOptions !== undefined) {
     const { getDashboardContext } = await import("../auth");
@@ -1026,7 +1026,11 @@ export async function createQueuedFullScan(input: QueuedFullScanInsert): Promise
   if (isErgoVeritasProductionScanId(validatedConfig.clientRequestId)) {
     throw new Error("The production consent canary has been retired.");
   }
-  const scanId = randomUUID();
+  if (options.ownedFixtureId && (!crawl.fullSite || crawl.crawlOptions.maxPages !== 2 ||
+      validatedConfig.source !== "ireland_scanner_rollout_canary")) {
+    throw new Error("A reserved scan ID requires a two-page Ireland fixture.");
+  }
+  const scanId = options.ownedFixtureId ?? randomUUID();
   const scanConfig = bindRuntimeGraphDispatchToScan({ scanId, scanConfig: validatedConfig, environment: process.env });
   const insert = async (run: typeof queryOne) => run<{ id: string }>(
     `insert into scans (

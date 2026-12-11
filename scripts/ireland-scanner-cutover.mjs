@@ -6,7 +6,7 @@ import { planVerifiedSettings } from './deploy-verified-ecs-settings.mjs';
 import { waitForStagedEcs } from './wait-for-staged-ecs.mjs';
 import { fixedScannerTargetsSchema } from '../packages/shared/dist/fixed-scanner-route.js';
 
-const [operation, manifestPath, scannerDigest, webSha, repository] = process.argv.slice(2);
+const [operation, manifestPath, scannerDigest, webSha, repository, receiptPath] = process.argv.slice(2);
 const account = '199536052647';
 const webRegion = 'us-west-1';
 const irelandRegion = 'eu-west-1';
@@ -34,14 +34,16 @@ function checkFunction(name, route, expectedUri, inventory) {
 }
 
 let scannerManifest = null;
-if (operation !== 'activate' && operation !== 'rollback') throw new Error('Use activate or rollback.');
+let scannerCanary = null;
+if (!['stage-canary', 'activate', 'rollback'].includes(operation)) throw new Error('Use stage-canary, activate or rollback.');
 if (!/^[a-f0-9]{40}$/.test(webSha ?? '') || !/^[a-z0-9/_-]+$/.test(repository ?? '')) {
   throw new Error('Supply the exact tested live web revision and repository.');
 }
 if (awsIn(webRegion, 'sts', 'get-caller-identity').Account !== account) throw new Error('Unexpected AWS account.');
-if (operation === 'activate') {
+if (operation !== 'rollback') {
   if (!/^sha256:[a-f0-9]{64}$/.test(scannerDigest ?? '')) throw new Error('Supply the published Ireland digest.');
-  const manifest = fixedScannerTargetsSchema.parse(JSON.parse(readFileSync(manifestPath, 'utf8')));
+  const input = JSON.parse(readFileSync(manifestPath, 'utf8'));
+  const manifest = fixedScannerTargetsSchema.parse(operation === 'stage-canary' ? input.targets : input);
   if (manifest.some(target => !target.dispatchQueueUrl.includes(`/${account}/`) ||
       !target.resultQueueUrl.includes(`/${account}/`))) throw new Error('Unexpected dispatch or result queue account.');
   const imageUri = `${account}.dkr.ecr.${irelandRegion}.amazonaws.com/certscore-v2-dag-local-lambda@${scannerDigest}`;
@@ -49,12 +51,37 @@ if (operation === 'activate') {
     checkFunction(target.functionName, target.route, imageUri, false);
     checkFunction(`${target.functionName}-inventory`, target.route, imageUri, true);
   }
-  scannerManifest = JSON.stringify(manifest);
+  if (operation === 'stage-canary') {
+    const { batch, expiresAt, fixture, operator } = input;
+    if (typeof batch !== 'string' || !/^[a-f0-9-]{36}$/.test(batch) ||
+        !Number.isSafeInteger(expiresAt) || expiresAt <= Date.now() || expiresAt > Date.now() + 86400000 ||
+        typeof fixture !== 'string' || !/^https:\/\/[a-z0-9]+\.lambda-url\.eu-west-1\.on\.aws\/$/.test(fixture) ||
+        typeof operator !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(operator)) {
+      throw new Error('Provide a short-lived owned fixture and a specific operator for the six canaries.');
+    }
+    scannerCanary = JSON.stringify({ batch, expiresAt, fixture, operator, targets: manifest });
+  } else {
+    const receipt = JSON.parse(readFileSync(receiptPath, 'utf8'));
+    if (receipt.imageDigest !== scannerDigest || receipt.webSha !== webSha ||
+        !Number.isSafeInteger(receipt.verifiedAt) || receipt.verifiedAt > Date.now() || Date.now() - receipt.verifiedAt > 3600000 ||
+        !Array.isArray(receipt.canaries) || receipt.canaries.length !== 6 ||
+        new Set(receipt.canaries.map(result => result.scanId)).size !== 6 ||
+        !manifest.every(({route}) => receipt.canaries.some(result => result.origin === route.origin &&
+          result.ipHash === route.expectedPublicIpHash && result.completedPages === 2 &&
+          result.startingPageObserved === true && result.crawledPageObserved === true))) {
+      throw new Error('Six completed two-page canaries on the live web revision and Ireland image are required.');
+    }
+    const german = awsIn('eu-central-1', 'ec2', 'describe-addresses', '--allocation-ids', 'eipalloc-03325ebb49b9682ca',
+      '--query', 'Addresses[0].{Association:AssociationId,Interface:NetworkInterfaceId,Address:PublicIp}');
+    if (german.Association !== 'eipassoc-07ee116aa530596ec' || german.Interface !== 'eni-0be2ada1d69aeeeb2' ||
+        german.Address !== '3.68.180.132') throw new Error('Germany must retain its existing Elastic IP and attachment.');
+    scannerManifest = JSON.stringify(manifest);
+  }
 }
 
 const aws = (...args) => awsIn(webRegion, ...args);
 const plan = () => planVerifiedSettings(aws, { cluster, name, container, region: webRegion, repository,
-  sha: webSha, rollout: 'preserve', receipts: 'preserve', scannerManifest });
+  sha: webSha, rollout: 'preserve', receipts: 'preserve', scannerManifest, scannerCanary });
 const change = await plan();
 if (!change.input) {
   console.log('Scanner admission settings already verified.');

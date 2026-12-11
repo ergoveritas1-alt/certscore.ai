@@ -1,0 +1,202 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "Short-lived two-page CertScore.ai scanner fixture with a six-address allowlist.",
+  "Parameters": {
+    "PublicIps": {
+      "Type": "String",
+      "AllowedPattern": "[0-9.]+(,[0-9.]+){5}"
+    },
+    "ExpiresAt": {
+      "Type": "String",
+      "AllowedPattern": "[0-9]{10}"
+    }
+  },
+  "Resources": {
+    "Role": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "lambda.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "ManagedPolicyArns": [
+          {
+            "Fn::Sub": "arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+          }
+        ]
+      }
+    },
+    "Logs": {
+      "Type": "AWS::Logs::LogGroup",
+      "Properties": {
+        "LogGroupName": "/aws/lambda/certscore-ireland-owned-fixture",
+        "RetentionInDays": 7
+      }
+    },
+    "Fixture": {
+      "Type": "AWS::Lambda::Function",
+      "DependsOn": "Logs",
+      "Properties": {
+        "FunctionName": "certscore-ireland-owned-fixture",
+        "Runtime": "python3.13",
+        "Handler": "index.handler",
+        "Role": {
+          "Fn::GetAtt": [
+            "Role",
+            "Arn"
+          ]
+        },
+        "MemorySize": 128,
+        "Timeout": 3,
+        "ReservedConcurrentExecutions": 8,
+        "Environment": {
+          "Variables": {
+            "FIXTURE_PUBLIC_IPS": {
+              "Ref": "PublicIps"
+            },
+            "FIXTURE_EXPIRES_AT": {
+              "Ref": "ExpiresAt"
+            }
+          }
+        },
+        "Code": {
+          "ZipFile": "import hashlib\nimport ipaddress\nimport json\nimport os\nimport time\n\nBANNER = \"\"\"\n<section role=\"dialog\" aria-label=\"Cookie preferences\" id=\"consent\">\n  <h2>Cookie preferences</h2>\n  <p>Choose whether to allow optional analytics cookies on this synthetic QA page.</p>\n  <button id=\"reject\">Reject all</button>\n  <button id=\"accept\">Accept all</button>\n</section>\n<script>\n  const banner = document.getElementById(\"consent\");\n  if (document.cookie.includes(\"fixture_consent=\")) banner.hidden = true;\n  for (const choice of [\"reject\", \"accept\"]) {\n    document.getElementById(choice).addEventListener(\"click\", () => {\n      document.cookie = \"fixture_consent=\" + choice + \"; Path=/; Secure; SameSite=Lax\";\n      banner.hidden = true;\n    });\n  }\n</script>\n\"\"\"\n\ndef handler(event, _context):\n    request = event.get(\"requestContext\", {}).get(\"http\", {})\n    source_ip = request.get(\"sourceIp\", \"\")\n    headers = {\"cache-control\": \"no-store\", \"x-robots-tag\": \"noindex, nofollow\"}\n    def respond(status, body, mime=\"text/plain; charset=utf-8\"):\n        return {\"statusCode\": status, \"headers\": {**headers, \"content-type\": mime}, \"body\": body}\n    try:\n        ipaddress.IPv4Address(source_ip)\n    except ValueError:\n        return respond(403, \"Forbidden\")\n    if source_ip not in os.environ[\"FIXTURE_PUBLIC_IPS\"].split(\",\"):\n        return respond(403, \"Forbidden\")\n    if time.time() >= int(os.environ[\"FIXTURE_EXPIRES_AT\"]):\n        return respond(410, \"Fixture expired\")\n    if request.get(\"method\") not in (\"GET\", \"HEAD\"):\n        return respond(405, \"Method not allowed\")\n    path = event.get(\"rawPath\", \"/\")\n    if path == \"/robots.txt\":\n        return respond(200, \"User-agent: *\\nAllow: /\\n\")\n    if path not in (\"/\", \"/privacy\"):\n        return respond(404, \"Not found\")\n    print(json.dumps({\"event\":\"ireland.fixture_document\", \"path\":path,\n        \"method\":request.get(\"method\"), \"ipHash\":\"sha256:\"+hashlib.sha256(source_ip.encode()).hexdigest(),\n        \"gpc\":event.get(\"headers\", {}).get(\"sec-gpc\") == \"1\"}))\n    content = '<a href=\"/privacy\">Privacy notice</a>' if path == \"/\" else '<p>This fixture stores the simulated choice in a first-party session cookie. It uses no tracking services.</p>'\n    return respond(200, '<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>CertScore.ai Ireland scanner fixture</title></head><body><main><h1>CertScore.ai Ireland scanner fixture</h1>' + content + BANNER + '</main></body></html>', \"text/html; charset=utf-8\")\n"
+        }
+      }
+    },
+    "Url": {
+      "Type": "AWS::Lambda::Url",
+      "Properties": {
+        "AuthType": "NONE",
+        "TargetFunctionArn": {
+          "Fn::GetAtt": [
+            "Fixture",
+            "Arn"
+          ]
+        }
+      }
+    },
+    "OnlyFixtureOrigins": {
+      "Type": "AWS::Lambda::ResourcePolicy",
+      "Properties": {
+        "ResourceArn": {
+          "Fn::GetAtt": [
+            "Fixture",
+            "Arn"
+          ]
+        },
+        "PolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Sid": "AllowFixtureUrlFromScannerAddresses",
+              "Effect": "Allow",
+              "Principal": "*",
+              "Action": "lambda:InvokeFunctionUrl",
+              "Resource": {
+                "Fn::GetAtt": [
+                  "Fixture",
+                  "Arn"
+                ]
+              },
+              "Condition": {
+                "IpAddress": {
+                  "aws:SourceIp": {
+                    "Fn::Split": [
+                      ",",
+                      {
+                        "Fn::Sub": [
+                          "${Joined}/32",
+                          {
+                            "Joined": {
+                              "Fn::Join": [
+                                "/32,",
+                                {
+                                  "Fn::Split": [
+                                    ",",
+                                    {
+                                      "Ref": "PublicIps"
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                },
+                "StringEquals": {
+                  "lambda:FunctionUrlAuthType": "NONE"
+                }
+              }
+            },
+            {
+              "Sid": "AllowFixtureInvocationViaUrlFromScannerAddresses",
+              "Effect": "Allow",
+              "Principal": "*",
+              "Action": "lambda:InvokeFunction",
+              "Resource": {
+                "Fn::GetAtt": [
+                  "Fixture",
+                  "Arn"
+                ]
+              },
+              "Condition": {
+                "IpAddress": {
+                  "aws:SourceIp": {
+                    "Fn::Split": [
+                      ",",
+                      {
+                        "Fn::Sub": [
+                          "${Joined}/32",
+                          {
+                            "Joined": {
+                              "Fn::Join": [
+                                "/32,",
+                                {
+                                  "Fn::Split": [
+                                    ",",
+                                    {
+                                      "Ref": "PublicIps"
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                },
+                "Bool": {
+                  "lambda:InvokedViaFunctionUrl": "true"
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  "Outputs": {
+    "Origin": {
+      "Value": {
+        "Fn::GetAtt": [
+          "Url",
+          "FunctionUrl"
+        ]
+      }
+    }
+  }
+}

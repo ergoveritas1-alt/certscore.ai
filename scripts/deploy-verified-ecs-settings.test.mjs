@@ -62,3 +62,23 @@ test('explicit policy restoration changes only the materializer grant and preser
  assert.equal(taskDefinition.containerDefinitions[0].environment.some(e=>e.name==='CERTSCORE_AUDIT_POLICY_PROVENANCE_ENABLED'),false);
  assert.equal(input.cpu,taskDefinition.cpu);
 });
+
+test('canary settings leave general scanner admission off and activation removes the canary', async () => {
+  const { aws, taskDefinition } = fixture();
+  const scanner = 'CERTSCORE_FIXED_SCANNER_TARGETS';
+  const canary = 'CERTSCORE_IRELAND_SCANNER_CANARY';
+  const { input: staged } = await planVerifiedSettings(aws, {
+    ...config, receipts: 'preserve', scannerManifest: null, scannerCanary: 'six-fixtures',
+  });
+  const stagedEnv = staged.containerDefinitions[0].environment;
+  assert.equal(stagedEnv.find(entry => entry.name === canary)?.value, 'six-fixtures');
+  assert.equal(stagedEnv.some(entry => entry.name === scanner), false);
+
+  taskDefinition.containerDefinitions[0].environment = stagedEnv;
+  const { input: activated } = await planVerifiedSettings(aws, {
+    ...config, receipts: 'preserve', scannerManifest: 'six-proved-targets', scannerCanary: null,
+  });
+  const activeEnv = activated.containerDefinitions[0].environment;
+  assert.equal(activeEnv.find(entry => entry.name === scanner)?.value, 'six-proved-targets');
+  assert.equal(activeEnv.some(entry => entry.name === canary), false);
+});

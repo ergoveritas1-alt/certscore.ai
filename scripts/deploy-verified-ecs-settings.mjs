@@ -12,7 +12,7 @@ import { waitForStagedEcs } from './wait-for-staged-ecs.mjs';
 
 const receiptKey = 'CERTSCORE_AUDIT_PRIVACY_FORM_PROJECTION_ENABLED';
 
-export async function planVerifiedSettings(aws, { cluster, name, container, region, repository, sha, rollout, receipts, policyReceipts = 'preserve', scannerManifest }) {
+export async function planVerifiedSettings(aws, { cluster, name, container, region, repository, sha, rollout, receipts, policyReceipts = 'preserve', scannerManifest, scannerCanary }) {
   const state = aws('ecs', 'describe-services', '--cluster', cluster, '--services', name);
   const currentArn = state.services?.[0]?.taskDefinition;
   if (!currentArn) throw new Error(`Missing task definition for ${name}.`);
@@ -47,13 +47,18 @@ export async function planVerifiedSettings(aws, { cluster, name, container, regi
     target.environment = [...(target.environment ?? []).filter(e => e.name !== receiptKey),
       { name: receiptKey, value: resolveAuditReceipts(receipts, current) }];
   }
-  if (scannerManifest !== undefined) {
+  if (scannerManifest !== undefined || scannerCanary !== undefined) {
     if (container !== 'certscore-web' || rollout !== 'preserve' || receipts !== 'preserve' || policyReceipts !== 'preserve') {
-      throw new Error('Scanner cutover must be an isolated web settings change.');
+      throw new Error('Scanner rollout must be an isolated web settings change.');
     }
-    const setting = 'CERTSCORE_FIXED_SCANNER_TARGETS';
-    target.environment = (target.environment ?? []).filter(entry => entry.name !== setting);
-    if (scannerManifest !== null) target.environment.push({ name: setting, value: scannerManifest });
+    for (const [name, value] of [
+      ['CERTSCORE_FIXED_SCANNER_TARGETS', scannerManifest],
+      ['CERTSCORE_IRELAND_SCANNER_CANARY', scannerCanary],
+    ]) {
+      if (value === undefined) continue;
+      target.environment = (target.environment ?? []).filter(entry => entry.name !== name);
+      if (value !== null) target.environment.push({ name, value });
+    }
   }
   const original = current.containerDefinitions.find(c => c.name === container);
   const sortedEnv = entries => [...(entries ?? [])].sort((a, b) => a.name.localeCompare(b.name));
