@@ -37,6 +37,8 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Build the shared API location contract
+        run: pnpm --filter @certscore/contracts build && pnpm --filter @website-signal-risk-scanner/shared build
       - name: Verify developer docs quality
         run: node --import tsx scripts/verify-developer-docs-quality.ts
 
