@@ -13,6 +13,7 @@ import { resolveReportReviewFocus } from "../../lib/scans/report-review-focus";
 import { evaluateRecentScanReuseCandidates, type RecentScanReuseCandidate } from "./recent-scan-reuse";
 import { buildLocalV2DagLambdaDispatchPayload } from "./local-v2-dag-lambda-dispatch";
 import { planAlternateRegionRecovery } from "../pulse/alternate-region-recovery";
+import { availableScanOrigins } from "./available-scan-origins";
 import { pdfRegionLabel } from "./report-pdf-reader";
 
 const digest = (value: string) => `sha256:${createHash("sha256").update(value).digest("hex")}`;
@@ -158,4 +159,10 @@ test("a fixed Ireland scan cannot recover from an access block by switching to G
   const request = { primaryScanFrom: "eu_ie", noGoReason: "access_denied_or_forbidden_page", fallbackAlreadyAttempted: false };
   assert.equal(planAlternateRegionRecovery({ ...request, fixedOrigin: true }), null);
   assert.equal(planAlternateRegionRecovery(request)?.to, "eu_de");
+});
+
+test("new outbound origins are selectable only after admission has a complete verified fleet", () => {
+  assert.deepEqual(availableScanOrigins({ CERTSCORE_IRELAND_SCANNER_CANARY: JSON.stringify(manifest) }), ["eu_ie", "eu_de", "california"]);
+  assert.deepEqual(availableScanOrigins({ CERTSCORE_FIXED_SCANNER_TARGETS: JSON.stringify(manifest) }), SERVER_SCAN_FROM_VALUES);
+  assert.deepEqual(availableScanOrigins({ CERTSCORE_FIXED_SCANNER_TARGETS: JSON.stringify(manifest.slice(0, -1)) }), []);
 });

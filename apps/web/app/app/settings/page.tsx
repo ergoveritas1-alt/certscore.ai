@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Card, CardContent, CardHeader, CardTitle } from "@website-signal-risk-scanner/ui";
+import { availableScanOrigins } from "../../../server/scans/available-scan-origins";
 import { AdminSettingsCard } from "../../../components/settings/admin-settings-card";
 import { ApiKeysCard } from "../../../components/settings/api-keys-card";
 import { EmailVerificationCard } from "../../../components/settings/email-verification-card";
@@ -163,7 +164,7 @@ export default async function SettingsPage() {
             <CardTitle>Preferred scan location</CardTitle>
             <p className="max-w-2xl text-sm leading-6 text-slate-600">Choose the region CertScore.ai preselects when you start a scan. Your last successful choice becomes the new default.</p>
           </CardHeader>
-          <CardContent><ScanLocationSettingsCard lastScanFrom={organizationSettings?.defaultScanFrom ?? "eu_ie"} /></CardContent>
+          <CardContent><ScanLocationSettingsCard availableOrigins={availableScanOrigins()} lastScanFrom={organizationSettings?.defaultScanFrom ?? "eu_ie"} /></CardContent>
         </Card>
 
         {verificationStatus ? (

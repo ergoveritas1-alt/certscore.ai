@@ -7,6 +7,7 @@ import { FullSiteControls, type FullSiteFormValue } from "./full-site-controls";
 import { createPortal } from "react-dom";
 import type { LocalV2ScanProfile } from "./scan-submit-progress";
 import { ScanFromMarker } from "./scan-from-icons";
+import { useAvailableScanOrigins } from "../../lib/scans/use-available-scan-origins";
 
 const originOrder = ["eu_ie", "eu_de", "california", "gb_london", "au_sydney", "sg_singapore"] as const satisfies readonly ServerOrigin[];
 export const SCAN_FROM_OPTIONS = [
@@ -101,14 +102,13 @@ export function ScanFromSelect({
   const menuRef = useRef<HTMLDivElement>(null);
   const menuContentRef = useRef<HTMLDivElement>(null);
   const wrapperRef = useRef<HTMLDivElement>(null);
-  const options = SCAN_FROM_OPTIONS.filter((option) => {
-    if ((!includeLocalExtension || !allowRestrictedScanOptions) && option.value === "local_extension") {
-      return false;
-    }
-    return true;
-  });
+  const availableOrigins = useAvailableScanOrigins(isOpen && includeScanFromOptions);
+  const options = SCAN_FROM_OPTIONS.filter(option => option.value === "local_extension"
+    ? includeLocalExtension && allowRestrictedScanOptions
+    : availableOrigins.includes(option.value));
   const selectedOption =
-    options.find((option) => option.value === value) ??
+    SCAN_FROM_OPTIONS.find(option => option.value === value &&
+      (value !== "local_extension" || (includeLocalExtension && allowRestrictedScanOptions))) ??
     options.find((option) => option.value === DEFAULT_SELECTABLE_SCAN_FROM) ??
     options[0] ??
     SCAN_FROM_OPTIONS[0];

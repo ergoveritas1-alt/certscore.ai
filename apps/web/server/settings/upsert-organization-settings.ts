@@ -6,6 +6,7 @@ import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import { normalizeScanFrom } from "@website-signal-risk-scanner/shared";
 import { getDashboardContext } from "../auth";
+import { availableScanOrigins } from "../scans/available-scan-origins";
 import { upsertOrganizationSettings } from "./repository";
 
 const settingsSchema = z.object({
@@ -42,6 +43,9 @@ export async function upsertOrganizationSettingsAction(
   }
 
   const values = parsed.data;
+  if (values.defaultScanFrom && !availableScanOrigins().includes(values.defaultScanFrom)) {
+    return { error: "That scan location is currently unavailable.", success: null };
+  }
   try {
     await upsertOrganizationSettings(organization.id, {
       ...(values.defaultScanFrom
