@@ -1,0 +1,53 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "Allow the validation scheduler to fetch crawl discovery only through the six fixed Ireland inventory functions.",
+  "Parameters": {
+    "ValidationTaskRoleName": {
+      "Type": "String",
+      "AllowedPattern": "[A-Za-z0-9+=,.@_-]{1,64}"
+    }
+  },
+  "Resources": {
+    "DiscoveryAccess": {
+      "Type": "AWS::IAM::Policy",
+      "Properties": {
+        "PolicyName": "certscore-ireland-fixed-discovery",
+        "Roles": [
+          {
+            "Ref": "ValidationTaskRoleName"
+          }
+        ],
+        "PolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Sid": "InvokeFixedInventoryDiscovery",
+              "Effect": "Allow",
+              "Action": "lambda:InvokeFunction",
+              "Resource": [
+                {
+                  "Fn::Sub": "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:certscore-v2-dag-local-lambda-fixed-eu-ie-inventory"
+                },
+                {
+                  "Fn::Sub": "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:certscore-v2-dag-local-lambda-fixed-eu-de-inventory"
+                },
+                {
+                  "Fn::Sub": "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:certscore-v2-dag-local-lambda-fixed-california-inventory"
+                },
+                {
+                  "Fn::Sub": "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:certscore-v2-dag-local-lambda-fixed-gb-london-inventory"
+                },
+                {
+                  "Fn::Sub": "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:certscore-v2-dag-local-lambda-fixed-au-sydney-inventory"
+                },
+                {
+                  "Fn::Sub": "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:certscore-v2-dag-local-lambda-fixed-sg-singapore-inventory"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  }
+}

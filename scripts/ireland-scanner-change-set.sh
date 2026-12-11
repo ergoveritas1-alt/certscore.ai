@@ -24,13 +24,13 @@ case "$mode" in
     template="${1:-}"
     parameters="${2:-}"
     case "$template" in
-      private-service|interface-link|regional-proxy|ireland-peer|california-return|california-proxy-listener|fleet|egress-probe|owned-fixture) ;;
+      private-service|interface-link|regional-proxy|ireland-peer|california-return|california-proxy-listener|fleet|egress-probe|owned-fixture|discovery-access) ;;
       *) echo "Use a checked-in scanner rollout template." >&2; exit 1 ;;
     esac
     capability=()
     case "$template" in
       egress-probe|owned-fixture) capability=(--capabilities CAPABILITY_IAM) ;;
-      fleet) capability=(--capabilities CAPABILITY_NAMED_IAM) ;;
+      fleet|discovery-access) capability=(--capabilities CAPABILITY_NAMED_IAM) ;;
     esac
     template="$repository/infra/aws/ireland-scanner/$template.json"
     [[ -f "$template" && -f "$parameters" ]]

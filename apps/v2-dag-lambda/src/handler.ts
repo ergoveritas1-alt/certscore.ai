@@ -31,6 +31,7 @@ import { actionWorkerCheckpoints, retainedActionStage } from "./action-worker-ch
 import { assertOriginalRuntimeVisitForReport, buildRuntimeVisitEligibilityDiagnostic, hasRepresentativeRuntimeEvidence } from "./runtime-representative-evidence.js";
 import { createOpenAiScreenshotSafetyClassifier as createFormSnapshotSafetyClassifier } from "./screenshot-safety";
 import { FULL_SITE_PAGE_DISPATCH } from "./full-site-dispatch-contract.js";
+import { FULL_SITE_DISCOVERY_DISPATCH } from "@website-signal-risk-scanner/shared";
 import { InvokeCommand, InvokeWithResponseStreamCommand, LambdaClient, type InvokeCommandOutput } from "@aws-sdk/client-lambda";
 import { GetObjectCommand, PutObjectCommand, S3Client, type GetObjectCommandOutput, type PutObjectCommandOutput } from "@aws-sdk/client-s3";
 import { SQSClient, SendMessageCommand, type SendMessageCommandOutput } from "@aws-sdk/client-sqs";
@@ -7522,6 +7523,11 @@ export async function handler(event: unknown, options: HandlerOptions = {}) {
   if (asRecord(dispatchEvent.payload).contractVersion === FULL_SITE_PAGE_DISPATCH) {
     const { dispatchFullSitePage } = await import("./full-site-page.js");
     return dispatchFullSitePage(dispatchEvent.payload);
+  }
+  if (asRecord(dispatchEvent.payload).contractVersion === FULL_SITE_DISCOVERY_DISPATCH) {
+    if (dispatchEvent.transport !== "direct") throw new Error("Discovery requires a synchronous invocation.");
+    const { runFixedFullSiteDiscovery } = await import("./full-site-discovery.js");
+    return runFixedFullSiteDiscovery(dispatchEvent.payload, verifyRuntimeFixedScannerRoute, options.callerSignal);
   }
   if (process.env.CERTSCORE_FULL_SITE_INVENTORY_WORKER === "1") throw new Error("Inventory worker rejects homepage dispatches.");
 

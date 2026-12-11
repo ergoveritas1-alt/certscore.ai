@@ -1,5 +1,6 @@
 import { networkDestinationSchema, collectionSurfaceInventorySchema, collectionSurfaceSnapshotMetadataSchema, MAX_COLLECTION_SURFACE_FORMS } from "@certscore/contracts";
 import { z } from "zod";
+import { fixedScannerRouteSchema, verifiedScannerRouteSchema } from "./fixed-scanner-route";
 
 // Shared by collection, local transport, and verified artifact ingestion.
 export const FULL_SITE_ARTIFACT_LIMITS = {
@@ -9,6 +10,32 @@ export const FULL_SITE_ARTIFACT_LIMITS = {
 
 export const FULL_SITE_CONTRACT = "certscore.full-site-inventory.v1" as const;
 export const FULL_SITE_CONDITION = "Fresh visit, no consent action." as const;
+
+export const FULL_SITE_DISCOVERY_DISPATCH = "certscore.full-site-discovery-document.v1";
+export const FULL_SITE_DISCOVERY_REQUEST_TIMEOUT_MS = 10_000;
+export const FULL_SITE_DISCOVERY_MAX_BYTES = 2 * 1024 * 1024;
+
+export const fullSiteDiscoveryDispatchSchema = z.object({
+  contractVersion: z.literal(FULL_SITE_DISCOVERY_DISPATCH),
+  requestId: z.string().uuid(),
+  url: z.string().max(2048).url().refine(value => {
+    const parsed = URL.parse(value);
+    return parsed !== null && ["http:", "https:"].includes(parsed.protocol) &&
+      !parsed.username && !parsed.password && !parsed.hash;
+  }),
+  maxBytes: z.number().int().positive().max(FULL_SITE_DISCOVERY_MAX_BYTES),
+  deadlineAtMs: z.number().int().positive(),
+  route: fixedScannerRouteSchema,
+}).strict();
+
+export const fullSiteDiscoveryResultSchema = z.object({
+  requestId: z.string().uuid(),
+  verifiedRoute: verifiedScannerRouteSchema,
+  status: z.number().int().min(200).max(599),
+  retryAfter: z.string().max(256).nullable(),
+  bodyBase64: z.string().max(Math.ceil(FULL_SITE_DISCOVERY_MAX_BYTES / 3) * 4),
+}).strict();
+
 
 /** Operational coverage diagnostics only; never evidence for findings or scoring. */
 export const crawlDiscoveryDiagnosticsSchema = z.array(z.object({
@@ -49,7 +76,7 @@ export function fullSitePolicy(env: Record<string, string | undefined> = {}) {
     pagePrivacy: "crawl_page_privacy.v1" as const,
     maxRetries: bounded("MAX_RETRIES", 1, 0, 2),
     sitemapDocuments: 25,
-    discoveryBytes: 2 * 1024 * 1024,
+    discoveryBytes: FULL_SITE_DISCOVERY_MAX_BYTES,
     maxQueryVariants: 50,
     maxSectionPages: 50,
     maxBackoffSeconds: 900,

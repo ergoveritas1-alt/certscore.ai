@@ -140,6 +140,7 @@ export {
 } from "./playwright-runtime.js";
 
 export { proxyFetch } from "./proxy-fetch.js";
+export { readFullSiteDiscoveryDocument } from "./full-site-discovery.js";
 export {
   assertPublicNetworkUrl,
   guardedPublicFetch,

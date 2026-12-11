@@ -1,5 +1,6 @@
 import { dispatchLocalInventory, localInventoryEnabled } from "./local-dispatch";
 import { startFullSiteCompletionEmails } from "./completion-emails";
+import { fixedRouteDiscoveryFetcher, FixedRouteDiscoveryVerificationError } from "./fixed-route-discovery";
 import { SQSClient, SendMessageCommand } from "@aws-sdk/client-sqs";
 import { randomUUID } from "node:crypto";
 import { XMLParser, XMLValidator } from "fast-xml-parser";
@@ -7,7 +8,7 @@ import { getDomain } from "tldts";
 import { canonicalEvidenceBundleSchema, ERGOVERITAS_HOMEPAGE, ergoVeritasProductionPages } from "@certscore/contracts";
 import { parseCanonicalEvidenceArtifact } from "@certscore/contracts/dist/canonical-evidence-artifact.js";
 import {
-  guardedPublicFetch,
+  readFullSiteDiscoveryDocument,
   localKlaroFixtureOrigin,
   projectFullSiteInventory,
 } from "@certscore/scan-core";
@@ -20,13 +21,15 @@ import {
   robotsAllows,
   robotsDisallowAll,
   getCrawlerProductToken,
-  getCrawlerUserAgent,
+  FULL_SITE_DISCOVERY_REQUEST_TIMEOUT_MS,
+  readFixedScannerTargetFromScanConfig,
   type CrawlDiscoveryDiagnostic,
   type FullSitePolicy,
   type RobotsPolicy,
 } from "@website-signal-risk-scanner/shared";
 import {
   query,
+  queryOne,
   withWriteTransaction,
   readFullSiteArtifactBytes,
   reserveFullSiteDispatches,
@@ -60,44 +63,8 @@ function scopedFixtureOrigin(scanId: string) {
 }
 
 export async function fetchDiscoveryDocument(url: string, maxBytes: number) {
-  const response = await guardedPublicFetch(
-    url,
-    {
-      headers: { "User-Agent": getCrawlerUserAgent() },
-      signal: AbortSignal.timeout(10000),
-      redirect: "manual",
-    },
-    { maxRedirects: 0, returnRedirectResponse: true },
-  );
-  const status = response.status;
-  if (status >= 300) {
-    await response.body?.cancel();
-    return {
-      status,
-      text: "",
-      retryAfter: response.headers.get("retry-after"),
-    };
-  }
-  const reader = response.body?.getReader();
-  let bytes = 0;
-  const chunks: Uint8Array[] = [];
-  if (reader)
-    try {
-      for (;;) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        bytes += value.byteLength;
-        if (bytes > maxBytes) throw new Error("discovery_byte_limit");
-        chunks.push(value);
-      }
-    } finally {
-      await reader.cancel().catch(() => {});
-    }
-  return {
-    status,
-    text: Buffer.concat(chunks).toString("utf8"),
-    retryAfter: null,
-  };
+  const document = await readFullSiteDiscoveryDocument(url, maxBytes, AbortSignal.timeout(FULL_SITE_DISCOVERY_REQUEST_TIMEOUT_MS));
+  return { status: document.status, text: document.body.toString("utf8"), retryAfter: document.retryAfter };
 }
 export function sitemapEntries(xml: string) {
   if (/<!DOCTYPE|<!ENTITY/i.test(xml))
@@ -139,7 +106,7 @@ export function discoveryDiagnostic(
 
 function discoveryFetchFailure(error: unknown): CrawlDiscoveryDiagnostic["reason"] {
   const e = error as { name?: string; code?: string; message?: string } | null;
-  if (e?.code === "unsafe_target_blocked") return "network_guard";
+  if (e?.code === "unsafe_target_blocked" || error instanceof FixedRouteDiscoveryVerificationError) return "network_guard";
   if (e?.name === "TimeoutError" || e?.name === "AbortError") return "timeout";
   if (e?.message === "discovery_byte_limit") return "byte_limit";
   return "fetch_failed";
@@ -416,10 +383,20 @@ async function initializeHomepage(
 }
 export async function discoverSitemaps(
   c: FullSiteCrawlRow,
-  fetchDocument = fetchDiscoveryDocument,
+  fetchDocument?: typeof fetchDiscoveryDocument,
 ) {
   const diagnostics: CrawlDiscoveryDiagnostic[] = [];
   try {
+    if (!fetchDocument) {
+      const scan = await queryOne<{ scan_config_json: Record<string, unknown> | null }>(
+        "select scan_config_json from scans where id=$1", [c.scan_id],
+      );
+      if (!scan) throw new Error("Missing scan for crawl discovery.");
+      const target = readFixedScannerTargetFromScanConfig(scan.scan_config_json);
+      const geo = scan.scan_config_json?.requestedGeo as { provider?: string } | undefined;
+      if (!target && geo?.provider === "fixed-proxy") throw new Error("Missing fixed scanner route for crawl discovery.");
+      fetchDocument = target ? fixedRouteDiscoveryFetcher(target) : fetchDiscoveryDocument;
+    }
     await discoverSitemapsWithDiagnostics(c, fetchDocument, diagnostics);
   } catch (error) {
     if (!(error instanceof Error && ["robots_unavailable_or_blocked", "robots_delay_exceeds_crawl_budget"].includes(error.message)))
@@ -448,6 +425,7 @@ async function discoverSitemapsWithDiagnostics(
       policy.discoveryBytes,
     ).catch((error) => {
       diagnostics.push(discoveryDiagnostic("robots", robotsUrl, discoveryFetchFailure(error)));
+      if (error instanceof FixedRouteDiscoveryVerificationError) throw error;
       throw new Error("robots_unavailable_or_blocked");
     });
     if (
@@ -543,6 +521,7 @@ async function discoverSitemapsWithDiagnostics(
       document = await fetchDocument(url, policy.discoveryBytes);
     } catch (error) {
       diagnostics.push(discoveryDiagnostic("sitemap", url, discoveryFetchFailure(error)));
+      if (error instanceof FixedRouteDiscoveryVerificationError) throw error;
       continue;
     }
     if (document.status === 429) {
@@ -650,6 +629,7 @@ export async function sweepFullSiteCrawls() {
       await discoverSitemaps(c);
     } catch (error) {
       const reason =
+        error instanceof FixedRouteDiscoveryVerificationError ? "fixed_scanner_egress_unverified" :
         error instanceof Error &&
         [
           "robots_unavailable_or_blocked",
