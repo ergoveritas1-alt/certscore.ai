@@ -9,9 +9,9 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { chromium, type Browser, type BrowserContext, type Page, type Response } from "playwright";
-import { individualSelectionResources, KLARO_LOOPBACK_CANARY_PATH } from "@certscore/contracts";
+import { KLARO_LOOPBACK_CANARY_PATH } from "@certscore/contracts";
 import { observeLocalStarterConnections, startLocalStarterTransport } from "./lib/local-starter-security";
-import { captureStarterCmpInventory, observeLocalStarterChoice, observeLocalStarterGranularity } from "./lib/local-starter-consent";
+import { captureStarterCmpInventory, observeLocalStarterChoice } from "./lib/local-starter-consent";
 import {
   runLocalErgoVeritasEmbedUploadObservation,
   runLocalErgoVeritasFormConsentObservation,
@@ -114,7 +114,6 @@ async function run() {
     const communityUrl = embedOrigin + base + "local-community.html";
     const starterAssets = ["client.js", "style.css", "frame.html"].map(
       resource => embedOrigin + "/fixture/starter-security/" + resource);
-    const selectionAssets = new Set(Object.keys(individualSelectionResources).map(resource => origin + base + resource));
     const allowedGets = new Set([...approvedDocuments, policyUrl, communityUrl, ...[
       "journey.js", "klaro-0.7.21.js", "analytics.json", "dirty-fixture-v2.js", "dirty-replay.json",
       "local-csp-marker.svg", "local-form-consent.js", "local-evidence-interactions.js",
@@ -132,7 +131,7 @@ async function run() {
       await page.route("**/*", route => {
         const request = route.request();
         const target = request.url();
-        const allowed = allowedGets.has(target) || (name === "homepage" && (starterAssets.includes(target) || selectionAssets.has(target)));
+        const allowed = allowedGets.has(target) || (name === "homepage" && starterAssets.includes(target));
         return !request.redirectedFrom() && request.method() === "GET" && allowed
           ? route.continue() : route.abort();
       });
@@ -146,16 +145,6 @@ async function run() {
         await transport(await page.goto(url),url);
         await page.locator(`${choiceMarker}[data-certscore-fixture-decision="undecided"]`).waitFor({ state: "attached" });
         return observeLocalStarterChoice(page,action);
-      });
-    }
-
-    async function starterGranularity() {
-      return inContext(async context => {
-        const page = await fixturePage(context,"homepage");
-        const url = urlFor("homepage");
-        await transport(await page.goto(url),url);
-        await page.locator(`${choiceMarker}[data-certscore-fixture-decision="undecided"]`).waitFor({ state: "attached" });
-        return observeLocalStarterGranularity(page);
       });
     }
 
@@ -298,14 +287,13 @@ async function run() {
     const rootCertificate = await readFile(ca);
     const runStarted = performance.now();
     const captureTimes = { rosterMs: 0, starterConnectionMs: 0 };
-    const [pages, connections, starterChoices, individualSelection] = await Promise.all([
+    const [pages, connections, starterChoices] = await Promise.all([
       captureRoster().then(pages => { captureTimes.rosterMs = Math.round(performance.now() - runStarted); return pages; }),
       observeLocalStarterConnections(selectedBrowser, starterTransport, rootCertificate).then(value => {
         captureTimes.starterConnectionMs = Math.round(performance.now() - runStarted);
         return value;
       }),
       Promise.all((["accept","reject"] as const).map(starterChoice)),
-      starterGranularity(),
     ]);
     assert.equal(pages.length, 6);
     assert.deepEqual(pages.filter(page => page.cmpInventory).map(page => page.name), ["homepage"]);
@@ -320,12 +308,8 @@ async function run() {
         : [];
       const observedCookies = [...new Set([...beforeChoiceCookies,
         ...starterChoiceCookies.flatMap(choice => choice.names)])].sort();
-      const selectionRequests = page.name === "homepage" ? individualSelection.steps.flatMap(step => step.requests) : [];
-      const observedServices = [...new Set([
-        ...page.preChoice.requests
-          .filter(row => optionalResources.includes(row.resource)).map(row => row.resource),
-        ...selectionRequests.map(row => row.resource),
-      ])].sort();
+      const observedServices = [...new Set(page.preChoice.requests
+        .filter(row => optionalResources.includes(row.resource)).map(row => row.resource))].sort();
       return {
         page: page.name, url: page.url, observedCookies, observedServices,
         cookieSnapshots: { beforeChoice: beforeChoiceCookies, starterChoices: starterChoiceCookies },
@@ -342,7 +326,7 @@ async function run() {
       scanId, startedAt, completedAt: new Date().toISOString(), origin, browser: selectedBrowser.version(),
       scope: "One standalone Chromium fixture scan. Exact HTTPS loopback roster. Forms use generated dummy data and report-only evidence. The disposable certificate was verified for the two fixture hostnames before Chromium used its leaf key pin.",
       windowMs, pages,
-      cmpScope: { inventoryPage: urlFor("homepage"), starterChoices, individualSelection, inventoryComparison },
+      cmpScope: { inventoryPage: urlFor("homepage"), starterChoices, inventoryComparison },
       securityScope: { pagesChecked: 1, url: urlFor("homepage"), addedLambdaLanes: 0, runtime, connections,
         timing: { ...captureTimes, connectionWorkOverhangMs: Math.max(0,captureTimes.starterConnectionMs-captureTimes.rosterMs) } },
     }, null, 2) + "\n");

@@ -37,14 +37,10 @@ const selectionVendorEvents = {
   "selection-advertising-impression.json": "meta-selection",
 };
 const journeyScriptUrl = document.currentScript?.src;
-const selection = loopbackFixture && document.body.dataset.fixtureIndividualSelection;
 const localFormsHost = location.protocol === "https:" && /^forms-[a-f0-9]{8}\.fixture\.test$/.test(location.hostname);
 const localFormsHomepage = localFormsHost && location.pathname === "/";
-const starterGranularity = (localFormsHomepage || selection && location.pathname === "/") &&
+const starterGranularity = (localFormsHomepage || loopbackFixture && location.pathname === "/") &&
   document.body.dataset.fixtureStarterCmpGranularity === "true";
-const sharedRejectRoster = loopbackFixture &&
-  document.body.dataset.fixtureSharedRejectRoster === "true";
-const hasIndependentServices = starterGranularity || sharedRejectRoster;
 const localServiceIds = [service, performanceService, advertising];
 const dirtySettings = loopbackFixture &&
   document.body.dataset.fixturePage === "dirty" && document.body.dataset.fixtureCompleteness === "true";
@@ -78,15 +74,15 @@ window.klaroConfig = {
         description: "Choose whether to allow simulated analytics on this test site.",
         learnMore: "Cookie settings"
       },
-      purposes: { analytics: "Analytics", ...(selection || hasIndependentServices ? { advertising: "Advertising" } : {}),
+      purposes: { analytics: "Analytics", ...(starterGranularity ? { advertising: "Advertising" } : {}),
         ...(dirtySettings ? { tracking: "Optional tracking" } : {}) }
     }
   },
   services: [
     { name: service, title: starterGranularity ? "Pageview analytics" : "Simulated analytics", purposes: ["analytics"],
       ...(discloseAnalyticsEndpoint ? { description: `Request endpoint ${analyticsResource}` } : {}) },
-    ...(hasIndependentServices ? [{ name: performanceService, title: "Performance analytics", purposes: ["analytics"] }] : []),
-    ...(selection || hasIndependentServices ? [{ name: advertising, title: "Simulated advertising", purposes: ["advertising"] }] : []),
+    ...(starterGranularity ? [{ name: performanceService, title: "Performance analytics", purposes: ["analytics"] }] : []),
+    ...(starterGranularity ? [{ name: advertising, title: "Simulated advertising", purposes: ["advertising"] }] : []),
     ...(dirtySettings ? [
       { name: "clarity-replay", title: "Clarity replay (_clck)", purposes: ["tracking"], ...describeCookieControl("_clck") },
       { name: "fullstory-replay", title: "FullStory replay (fs_uid)", purposes: ["tracking"], ...describeCookieControl("fs_uid") },
@@ -136,16 +132,14 @@ document.addEventListener("DOMContentLoaded", () => {
             ...(serviceChoices[service] ? ["selection-analytics-pageview.json"] : []),
             ...(serviceChoices[performanceService] ? ["selection-analytics-engagement.json"] : []),
           ];
-          // This canary intentionally leaks an ad impression for any partial
-          // analytics opt-in, even when Advertising was explicitly left off.
-          if (serviceChoices[advertising] || active.length && selection !== "quiet") active.push("selection-advertising-impression.json");
+          if (serviceChoices[advertising]) active.push("selection-advertising-impression.json");
           setTimeout(() => {
             for (const resource of active) {
               window.__certscoreReplayVendor?.(selectionVendorEvents[resource]);
               void fetch(new URL(resource, journeyScriptUrl), { cache: "no-store", redirect: "error" })
                 .then(response => response.json()).catch(() => {});
             }
-          }, selection ? 400 : 180);
+          }, loopbackFixture ? 400 : 180);
         }
       }
     } });
@@ -217,7 +211,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const consent = manager.getConsent(service);
     let decision = typeof savedChoice !== "boolean" ? "undecided"
       : consent === savedChoice ? consent ? "accepted" : "denied" : "unknown";
-    if (hasIndependentServices && saved) {
+    if (starterGranularity && saved) {
       const choices = localServiceIds.map(name => saved[name]);
       const verified = localServiceIds.every(name => typeof saved[name] === "boolean" && manager.getConsent(name) === saved[name]);
       decision = !verified ? "unknown" : choices.every(Boolean) ? "accepted" : choices.some(Boolean) ? "mixed" : "denied";
@@ -278,16 +272,6 @@ document.addEventListener("DOMContentLoaded", () => {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ fixture: true, events: [{ type: "view", id: "synthetic-checkout" }] })
         }).catch(() => {});
-      }
-      if (selection && !starterGranularity && decision === "accepted" && saved?.[advertising] === false && manager.getConsent(advertising) === false) {
-        const endpoints = ["selection-analytics-pageview.json", "selection-analytics-engagement.json"];
-        if (selection === "observe-advertising") endpoints.push("selection-advertising-impression.json");
-        setTimeout(() => {
-          for (const endpoint of endpoints) {
-            window.__certscoreReplayVendor?.(selectionVendorEvents[endpoint]);
-            void fetch(new URL(endpoint, journeyScriptUrl), { cache: "no-store", redirect: "error" }).then(response => response.json()).catch(() => {});
-          }
-        }, 400);
       }
       previousDecision = decision;
     }

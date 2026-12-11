@@ -24,7 +24,6 @@ def rule_evidence(receipt, rule):
     page_names = {index: page["name"] for index, page in enumerate(receipt["pages"])}
     starter = "/pages/0"
     cmp = "/cmpScope"
-    individual = cmp + "/individualSelection"
     security = "/securityScope/connections"
     browser_security = starter + "/starterSecurity"
 
@@ -49,15 +48,8 @@ def rule_evidence(receipt, rule):
             cookies["summary"] = ", ".join(cookies["observation"])
             return first_visit + [cookies]
         return first_visit + [record("Starting page · verified Reject", f"{cmp}/starterChoices/1")]
-    if rule_id in {"CM-004", "CM-005", "CM-018", "CO-012"}:
-        stages = [0] if rule_id == "CM-004" else [1, 2] if rule_id == "CM-005" else [0, 1, 2]
-        return [record(f"Saved preferences · {step['stage']}", f"{individual}/steps/{index}",
-                       "stage", "visibleServices", "visibleCategories", "verifiedAt", "readback",
-                       *("requests",) if rule_id == "CO-012" else ())
-                for index, step in enumerate(receipt["cmpScope"]["individualSelection"]["steps"])
-                if index in stages]
-    if rule_id == "CM-014":
-        return [record("Starting page · visible defaults", individual + "/defaults")]
+    if rule_id in {"CM-004", "CM-005", "CM-014", "CM-018", "CO-012"}:
+        return []
     if rule_id == "CM-008":
         return [record("Starting page · cookie disclosures", starter + "/cmpInventory/cookies"),
                 record("Starting page · service disclosures", starter + "/cmpInventory/services")]

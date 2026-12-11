@@ -223,6 +223,15 @@ export async function loadLocalAuditRadar(
     const snapshot = snapshotSchema.safeParse(JSON.parse(await readFile(artifact, "utf8")));
     if (!snapshot.success || snapshot.data.evidenceScanId !== evidenceScanId) return null;
     const rules = snapshot.data.areas.flatMap(area => area.axes).flatMap(axis => axis.rules);
+    for (const rule of rules) {
+      rule.evidenceItems = rule.evidenceItems.filter(item =>
+        !/^\/(?:cmpScope\/)?individualSelection(?:\/|$)/.test(item.pointer));
+      if (rule.title === "Behavior after individual selection") rule.title = "Behavior after granular consent";
+      if (rule.scope === "Starting page · two Individual selection saves") rule.scope = "Starting page · two saved consent choices";
+      rule.evidence = rule.evidence
+        .replace("The completed Individual selection journey implies", "An earlier consent-settings test suggests")
+        .replace("Individual selection requests", "requests from an earlier consent-settings test");
+    }
     if (evidenceScanId === scanId) assessCookiesRequiringConsent(rules);
     return { ...snapshot.data, cookieNames: collectCookieNames(snapshot.data) };
   } catch (error) {

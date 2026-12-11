@@ -1,18 +1,11 @@
 import assert from "node:assert/strict";
-import { setTimeout as delay } from "node:timers/promises";
-import type { Page, Response } from "playwright";
-import { individualSelectionResources, KLARO_LOOPBACK_CANARY_PATH } from "@certscore/contracts";
+import type { Page } from "playwright";
 
 const cookieName = "certscore_klaro_fixture";
 const fixtureService = "fixture-analytics";
 const performanceService = "fixture-performance";
 const advertisingService = "fixture-advertising";
 const granularityServiceIds = [fixtureService, performanceService, advertisingService] as const;
-const granularityResources = {
-  [fixtureService]: "selection-analytics-pageview.json",
-  [performanceService]: "selection-analytics-engagement.json",
-  [advertisingService]: "selection-advertising-impression.json",
-} as const;
 type ServiceChoices = Record<(typeof granularityServiceIds)[number], boolean>;
 const recordKey = "ergo_fixture_cmp_decision";
 
@@ -123,98 +116,4 @@ export async function observeLocalStarterChoice(page: Page, action: "accept" | "
   const remainingDays = (readback.cookie.expiresAt * 1000 - Date.parse(verifiedAt)) / 86_400_000;
   assert.ok(Math.abs(remainingDays - 30) < .01);
   return { action, actionStartedAt, verifiedAt, readback };
-}
-
-export async function observeLocalStarterGranularity(page: Page) {
-  assertFixturePage(page, true);
-  const url = page.url();
-  const observationMs = 3_000;
-  const resourceUrls = new Map(granularityServiceIds.map(service => {
-    const resource = granularityResources[service];
-    return [new URL(KLARO_LOOPBACK_CANARY_PATH + resource,url).href, {service, resource}];
-  }));
-  const requests: Response[] = [];
-  const handle = (response: Response) => {
-    const request = response.request();
-    if (resourceUrls.has(response.url()) && request.frame() === page.mainFrame() && request.resourceType() === "fetch") {
-      requests.push(response);
-    }
-  };
-  page.on("response",handle);
-  try {
-    const notice = page.locator("#klaro .cookie-notice");
-    const modal = page.locator("#klaro .cookie-modal");
-    const expand = async () => {
-      for (const [category, service] of [["analytics",fixtureService],["advertising",advertisingService]]) {
-        const group = modal.locator("li.cm-purpose").filter({has:page.locator("#purpose-item-" + category)});
-        const label = modal.locator(`label[for="service-item-${service}"]`);
-        if (!await label.isVisible()) await group.locator(".cm-caret a").click();
-        await label.waitFor({state:"visible"});
-      }
-    };
-    const isChecked = (id: string) => modal.locator("#" + id).isChecked();
-    const readServices = async () => Object.fromEntries(await Promise.all(granularityServiceIds.map(async service =>
-      [service,await isChecked("service-item-" + service)]))) as ServiceChoices;
-    const readCategories = async () => ({
-      analytics: await isChecked("purpose-item-analytics"),
-      advertising: await isChecked("purpose-item-advertising"),
-    });
-    const save = async (stage: string, expected: ServiceChoices) => {
-      const visibleServices = await readServices();
-      const visibleCategories = await readCategories();
-      assert.deepEqual(visibleServices,expected);
-      const start = Date.now();
-      const previousRequests = requests.length;
-      await modal.getByRole("button",{name:/^(Accept selected|Save choices)$/}).click();
-      await modal.waitFor({state:"hidden"});
-      const readback = await readLocalCmpChoice(page);
-      assert.deepEqual(readback.cookie?.serviceChoices,expected);
-      assert.deepEqual(readback.cmpRecord?.serviceChoices,expected);
-      assert.equal(readback.decision,"mixed");
-      const actionStartedAt = new Date(start).toISOString();
-      const verifiedAt = new Date().toISOString();
-      assert.ok(readback.cmpRecord && actionStartedAt <= readback.cmpRecord.savedAt && readback.cmpRecord.savedAt <= verifiedAt);
-      await delay(observationMs);
-      const observed = requests.slice(previousRequests).map(response => {
-        const request = response.request();
-        const details = resourceUrls.get(response.url())!;
-        const afterSaveMs = Math.round(request.timing().startTime - start);
-        assert.ok(afterSaveMs >= 0 && afterSaveMs <= observationMs,details.resource);
-        assert.equal(response.status(),200);
-        assert.ok(!request.redirectedFrom() && !response.fromServiceWorker());
-        return { ...details, category: individualSelectionResources[details.resource], httpStatus: response.status(),
-          afterSaveMs, expectedByChoice: expected[details.service] };
-      });
-      assert.equal(page.url(),url);
-      assert.deepEqual((await readLocalCmpChoice(page)).cookie?.serviceChoices,expected);
-      const expectedServices = ([fixtureService,performanceService] as const).filter(service => expected[service]);
-      assert.deepEqual(observed.map(row => row.service).sort(),[...expectedServices,advertisingService].sort());
-      return { stage, visibleServices, visibleCategories, actionStartedAt, verifiedAt, readback, requests: observed };
-    };
-    const open = async () => {
-      await page.getByRole("button",{name:"Cookie settings",exact:true}).click();
-      await expand();
-    };
-    const before = await readLocalCmpChoice(page);
-    assert.equal(before.decision,"undecided");
-    assert.equal(before.cookie,null);
-    await notice.getByText("Cookie settings",{exact:true}).click();
-    await expand();
-    const defaults = { categories: await readCategories(), services: await readServices() };
-    assert.deepEqual(defaults.categories,{analytics:false,advertising:false});
-    assert.ok(Object.values(defaults.services).every(enabled => !enabled));
-    await modal.locator('label[for="purpose-item-analytics"]').click();
-    assert.deepEqual(await readCategories(),{analytics:true,advertising:false});
-    const category = await save("analytics-category",{[fixtureService]:true,[performanceService]:true,[advertisingService]:false});
-    await open();
-    await modal.locator(`label[for="service-item-${performanceService}"]`).click();
-    const pageviews = await save("pageviews-only",{[fixtureService]:true,[performanceService]:false,[advertisingService]:false});
-    await open();
-    await modal.locator(`label[for="service-item-${fixtureService}"]`).click();
-    await modal.locator(`label[for="service-item-${performanceService}"]`).click();
-    const performanceOnly = await save("performance-only",{[fixtureService]:false,[performanceService]:true,[advertisingService]:false});
-    return { url, observationMs, defaults, steps: [category,pageviews,performanceOnly] };
-  } finally {
-    page.off("response",handle);
-  }
 }

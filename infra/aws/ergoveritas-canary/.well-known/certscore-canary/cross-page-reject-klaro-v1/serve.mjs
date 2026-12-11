@@ -148,9 +148,9 @@ if (process.argv[2] === "--render-cmp-details-live") {
   process.argv.find(arg => arg.startsWith("--cross-origin-collector="))?.split("=")[1],
   process.argv.includes("--iframe-analytics"), process.argv.includes("--worker-analytics"), process.argv.includes("--cross-origin-iframe"),
   process.argv.includes("--mixed-return-analytics"), process.argv.includes("--return-storage-evidence"),
-  process.argv.includes("--retained-cookie-withdrawal-storage"), process.argv.includes("--mixed-nested-iframe"), process.argv.includes("--individual-selection"), process.argv.includes("--selection-quiet"));
+  process.argv.includes("--retained-cookie-withdrawal-storage"), process.argv.includes("--mixed-nested-iframe"));
 
-async function serve(port, stress, dirtyLive, rejectOverride, withdrawal, localStorage, cookieExpiry, collectorPort, iframeAnalytics, workerAnalytics, crossOriginIframe, mixedReturnAnalytics, returnStorageEvidence, retainedCookieWithdrawalStorage, nestedIframe, individualSelection, selectionQuiet) {
+async function serve(port, stress, dirtyLive, rejectOverride, withdrawal, localStorage, cookieExpiry, collectorPort, iframeAnalytics, workerAnalytics, crossOriginIframe, mixedReturnAnalytics, returnStorageEvidence, retainedCookieWithdrawalStorage, nestedIframe) {
 const localEvidence = process.argv.includes("--evidence-fixtures")
   ? (await import("./local-evidence-fixtures.mjs")).createEvidenceFixtures(base, renderPage, csp)
   : null;
@@ -173,7 +173,7 @@ const vendorReplay = trustedLocalHttps && process.env.CERTSCORE_LOCAL_KLARO_VEND
   : null;
 const vendorReplaySources = [...new Set(Object.values(vendorReplay ?? {}).map(url => new URL(url).origin))];
 const dirtyWithdrawalFailure = process.argv.includes("--dirty-withdrawal-failure");
-if (dirtyWithdrawalFailure && (!threePageAudit || !individualSelection || (protocol !== "http" && !trustedLocalHttps))) {
+if (dirtyWithdrawalFailure && (!threePageAudit || (protocol !== "http" && !trustedLocalHttps))) {
   throw new Error("The withdrawal failure requires the three-page loopback fixture");
 }
 const renewalLifetimeSeconds = process.argv.includes("--cmp-expiry-renewal") ? 10 : null;
@@ -182,7 +182,7 @@ const monthLifetimes = [
   ["--cmp-seven-month-lifetime", 7],
 ].filter(([flag]) => process.argv.includes(flag));
 const lifetimeMonths = monthLifetimes[0]?.[1];
-if ((renewalLifetimeSeconds || lifetimeMonths) && (!threePageAudit || !individualSelection || (protocol !== "http" && !trustedLocalHttps))) {
+if ((renewalLifetimeSeconds || lifetimeMonths) && (!threePageAudit || (protocol !== "http" && !trustedLocalHttps))) {
   throw new Error("CMP lifetime overrides require the three-page loopback CMP fixture");
 }
 if (monthLifetimes.length > 1 || (renewalLifetimeSeconds && lifetimeMonths)) throw new Error("Choose one CMP lifetime override");
@@ -259,7 +259,7 @@ if (collectorOrigin) {
     }
   }).listen(collectorNumber, "127.0.0.1");
 }
-const includeDirtySignals = dirtyLive || individualSelection;
+const includeDirtySignals = dirtyLive || threePageAudit;
 const configureStorage = html => localStorage ? html.replace("<body ", '<body data-fixture-local-storage="true" ')
   : cookieExpiry ? html.replace("<body ", '<body data-fixture-cookie-expiry="true" ') : html;
 listenServer.on("request", async (request, response) => {
@@ -316,13 +316,10 @@ listenServer.on("request", async (request, response) => {
     if (typeof body === "string" && siteNotice && contentType.startsWith("text/html")) {
       body = addSiteFooter(body);
       if (replayPage && !collectorOrigin) body = body.replace("connect-src 'self'", connect);
-      if (threePageAudit && individualSelection && url.pathname === base + "reject.html") {
-        body = body.replace("<body ", '<body data-fixture-shared-reject-roster="true" ');
-      }
       if (dirtyWithdrawalFailure && url.pathname === base + "dirty.html" && !url.search) {
         body = body.replace("<body ", '<body data-fixture-dirty-withdrawal-failure="true" ');
       }
-      if (trustedLocalHttps && individualSelection && !url.search && [base + "clean.html", base + "dirty.html"].includes(url.pathname)) {
+      if (trustedLocalHttps && !url.search && [base + "clean.html", base + "dirty.html"].includes(url.pathname)) {
         body = body.replace("<body ", '<body data-fixture-settings-endpoints="true" ');
       }
       if (threePageAudit && ["/", base + "clean.html", base + "dirty.html"].includes(url.pathname)) {
@@ -418,12 +415,9 @@ listenServer.on("request", async (request, response) => {
       ? notice.replace("homepage consent cookie is configured for 30 days", `homepage consent cookie is configured for ${homepageLifetime}`)
       : notice);
   }
-  if ((withdrawal || rejectOverride || localStorage || cookieExpiry || collectorOrigin || individualSelection || cmpDetails || localEvidence) && url.pathname === "/") {
+  if ((withdrawal || rejectOverride || localStorage || cookieExpiry || collectorOrigin || cmpDetails || localEvidence) && url.pathname === "/") {
     let html = renderPage("homepage").replace(/\b(src|href)="([^"/]+)"/g, (_, attribute, file) => `${attribute}="${base}${file}"`);
-    const independentServices = threePageAudit && individualSelection;
-    if (individualSelection) {
-      html = html.replace("<body ", `<body data-fixture-individual-selection="${selectionQuiet ? "quiet" : "observe-advertising"}" `);
-    }
+    const independentServices = threePageAudit;
     if (independentServices) html = html.replace("<body ", '<body data-fixture-starter-cmp-granularity="true" ');
     if (independentServices && (protocol === "http" || trustedLocalHttps)) {
       html = html.replace("<body ", '<body data-fixture-completeness="true" ');
@@ -480,12 +474,12 @@ listenServer.on("request", async (request, response) => {
   if (dirtyWithdrawalFailure && file === "replay.json") {
     return send(200, "application/json", JSON.stringify({ fixture: true, event: "post_withdrawal_replay" }));
   }
-  if ((individualSelection || starterCmpGranularity && noticeEmbedOrigin) &&
+  if ((threePageAudit || starterCmpGranularity && noticeEmbedOrigin) &&
       ["selection-analytics-pageview.json", "selection-analytics-engagement.json",
         "selection-advertising-impression.json"].includes(file)) {
     return send(200, "application/json", JSON.stringify({ fixture: true }));
   }
-  if ((withdrawal || individualSelection) && file === "journey.js") {
+  if ((withdrawal || threePageAudit) && file === "journey.js") {
     return send(200, assets[file][0], assets[file][1] + `
       document.addEventListener("DOMContentLoaded", () => {
         if (document.body.dataset.fixturePage !== "dirty") return;
@@ -503,7 +497,7 @@ listenServer.on("request", async (request, response) => {
       });
     `);
   }
-  if (individualSelection && file === dirtyScript) {
+  if (threePageAudit && file === dirtyScript) {
     const [type, script] = dirtyAssets[file];
     // This fixture is served over loopback HTTP. Keep Secure on the HTTPS canary.
     return send(200, type, protocol === "http" ? script.toString().replace("; Secure; SameSite=Lax", "; SameSite=Lax") : script);
@@ -515,7 +509,7 @@ listenServer.on("request", async (request, response) => {
   const decorate = html => formFixture ? localEvidence.addForm(page, html, embedOrigin,
     Boolean(tlsKey && localEvidence.embedOriginFor(request.headers.host, port))) : html;
   if (includeDirtySignals && page === "dirty") {
-    let html = threePageAudit && individualSelection && (protocol === "http" || trustedLocalHttps)
+    let html = threePageAudit && (protocol === "http" || trustedLocalHttps)
       ? renderDirtyLive().replace("<body ", '<body data-fixture-completeness="true" ')
       : renderDirtyLive();
     if (threePageAudit) {

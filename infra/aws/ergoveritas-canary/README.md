@@ -155,7 +155,7 @@ An ErgoVeritas homepage site scan with a limit of three selects the
 homepage, A Dirty and A Clean.
 
 To seed the three-page scope on loopback, start the Klaro fixture with
-`--three-page-audit --cmp-details --evidence-fixtures --individual-selection --dirty-live`.
+`--three-page-audit --cmp-details --evidence-fixtures --dirty-live`.
 The homepage serves the CMP, privacy notice and starter security headers.
 A Dirty and A Clean serve contrasting tracking and dummy contact forms.
 Use the separate trusted HTTPS fixture for browser HSTS, certificate and TLS
