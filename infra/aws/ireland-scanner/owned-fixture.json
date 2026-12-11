@@ -9,6 +9,11 @@
     "ExpiresAt": {
       "Type": "String",
       "AllowedPattern": "[0-9]{10}"
+    },
+    "FixtureFunctionName": {
+      "Type": "String",
+      "Default": "certscore-ireland-owned-fixture",
+      "AllowedPattern": "certscore-ireland-owned-fixture(-[a-z0-9]{1,12})?"
     }
   },
   "Resources": {
@@ -37,7 +42,9 @@
     "Logs": {
       "Type": "AWS::Logs::LogGroup",
       "Properties": {
-        "LogGroupName": "/aws/lambda/certscore-ireland-owned-fixture",
+        "LogGroupName": {
+          "Fn::Sub": "/aws/lambda/${FixtureFunctionName}"
+        },
         "RetentionInDays": 7
       }
     },
@@ -45,7 +52,9 @@
       "Type": "AWS::Lambda::Function",
       "DependsOn": "Logs",
       "Properties": {
-        "FunctionName": "certscore-ireland-owned-fixture",
+        "FunctionName": {
+          "Ref": "FixtureFunctionName"
+        },
         "Runtime": "python3.13",
         "Handler": "index.handler",
         "Role": {
