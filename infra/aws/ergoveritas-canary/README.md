@@ -143,74 +143,19 @@ runs/month. The one-time static publication and
 checksum verification are estimated below $0.05. No service, recurring scan,
 browser lane or model call is added.
 
-## Cross-page Reject canary
+## Historical Cross-page Reject receipts
 
-The versioned `.well-known/certscore-canary/cross-page-reject-v1/` fixture has two
-audited pages and a shared Reject page. Each journey starts in a fresh browser
-context, visits the audited page before any choice, clicks Reject once on
-`reject.html`, and returns to a fresh document at the original audited URL.
+The development web app can display previously saved receipts at
+`http://localhost:3000/dev-fixtures/cross-page-reject`. The scanner no
+longer runs this journey or schedules later visits after Reject or withdrawal.
 
-| Journey | Initial audited visit | Return after Reject |
-| --- | --- | --- |
-| Dirty → Reject → Dirty | One simulated analytics response, fixture storage present | One simulated analytics response, fixture storage present |
-| Clean → Reject → Clean | One simulated analytics response, fixture storage present | Zero simulated analytics responses, fixture storage absent |
+## Three-page Klaro fixture
 
-The signal is a static same-origin response. The pages send no visitor
-identifier and use no third-party analytics. Both returning pages should read
-Reject and hide the prompt. A late request from the Reject document must stay
-out of the audited page’s activity.
+An ErgoVeritas homepage site scan with a limit of three selects the
+homepage, A Dirty and A Clean.
 
-The pilot observes each audited-page visit for five seconds after readback.
-It allows up to three seconds to confirm Reject, then observes page B for two
-seconds. Each navigation has up to four seconds, within the 28-second overall
-journey budget. Saved receipts retain the windows they actually used.
-
-Receipts can record the stage and reason for an early stop, the disposition
-of a dispatched Reject, and verified evidence from a partial return. The
-report also shows temporary prompt and decision transitions, including when
-A receives the Reject cookie and reads back Accept or an undecided state.
-
-The loopback tests exercise separately scoped cross-origin requests, iframes,
-worker contexts, IndexedDB, Cache Storage, and storage removals. Worker
-requests without document proof remain unattributed. Service workers are
-blocked. The published canary uses the same exact-route and resource guards.
-
-Run the same assets on loopback and generate the report preview data from the
-repository root:
-
-```sh
-CERTSCORE_CROSS_PAGE_REJECT_PILOT_RECEIPT=artifacts/cross-page-reject-localhost/return-to-a-receipt.json \
-CERTSCORE_CROSS_PAGE_REJECT_EXCEPTION_RECEIPT=artifacts/cross-page-reject-localhost/exception-receipts.json \
-TSX_TSCONFIG_PATH=tsconfig.base.json \
-node --import tsx --test apps/v2-dag-lambda/src/cross-page-reject-pilot.test.ts
-```
-
-The development web app renders that receipt at
-`http://localhost:3000/dev-fixtures/cross-page-reject`. To replay a combined
-live receipt saved as `ergoveritas-live-receipt.json` in the same artifact
-directory, use `?source=live`.
-Use `?source=exceptions` for the selected exception and extended-coverage cases.
-
-The [scoped static publisher](../../../scripts/deploy-ergoveritas-canary-bundle.sh)
-accepts `--cross-page-reject-only` for a dry run. Its apply mode creates only the
-five versioned canary objects and verifies their public content hashes.
-
-For an approved live calibration run, follow the
-[contact and approval policy](../../../docs/certscore-v2/scan-quality-calibration-program.md).
-Run the [one-journey command](../../../scripts/run-ergoveritas-cross-page-reject-canary.ts)
-once with `dirty` and once with `clean`, serially, with the canary gate enabled
-for each local process. It requires the canonical two-target selection saved as
-`ergoveritas-selection.json` in the artifact directory. The command writes a
-unique synthetic receipt. The pilot is dispatched directly, and its evidence
-is score-neutral.
-
-An ErgoVeritas homepage site scan with a page limit of three selects the
-homepage, A Dirty and A Clean. Supporting visits such as the page used to
-Reject and the linked privacy notice are evidence for those audited pages.
-Robots rules still apply.
-
-To seed the same three-page scope on loopback, start the Klaro fixture with
-`--three-page-audit --cmp-details --evidence-fixtures --individual-selection --dirty-live`.
+To seed the three-page scope on loopback, start the Klaro fixture with
+`--three-page-audit --cmp-details --evidence-fixtures --dirty-live`.
 The homepage serves the CMP, privacy notice and starter security headers.
 A Dirty and A Clean serve contrasting tracking and dummy contact forms.
 Use the separate trusted HTTPS fixture for browser HSTS, certificate and TLS
@@ -228,9 +173,3 @@ For a local simulated scan of the live read-only audit bundle, set
 pin the production HTML and add exact collector paths to the local copy's
 connection policy. Chromium supplies synthetic responses. A normal live
 scan captures production behavior with its original connection policy.
-
-Set `CERTSCORE_LOCAL_LIVE_AUDIT_REJECT=1` in that local simulator to include
-the existing cross-page Reject check for the three exact audit URLs. The
-check verifies the link to the second page, Reject there, and the return
-to the audited page. Treat a missing journey receipt as a failed canary
-verification.

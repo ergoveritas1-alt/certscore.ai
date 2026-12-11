@@ -200,6 +200,7 @@ export const individualSelectionAssessmentSchema = z.discriminatedUnion("status"
 export type IndividualSelectionAssessment = z.infer<typeof individualSelectionAssessmentSchema>;
 
 const siteAssessmentObject = z.object({
+  // Decode historical exports. Current report projections omit this field.
   individualSelection: individualSelectionAssessmentSchema.optional(),
   scope: z.literal("full_site"),
   gdprEprivacyScore: score,

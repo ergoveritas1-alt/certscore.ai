@@ -11,6 +11,7 @@ import { PendingScanDetailView } from "../../../../components/scans/pending-scan
 import { ScanProgressReportVisible } from "../../../../components/scans/scan-progress-report-visible";
 import { NoGoBrowserExtensionRecovery } from "../../../../components/scans/no-go-browser-extension-recovery";
 import { ShadowScanReport } from "../../../../components/scans/report-lab/shadow-scan-report";
+import { PrivateScanAuditResults } from "../../../../components/scans/private-scan-audit-results";
 import { ReportGuestShareProvider } from "../../../../components/scans/report-lab/shadow-report-actions";
 import { isPublicAccountCreationEnabled } from "../../../../server/access-control";
 import {
@@ -19,10 +20,11 @@ import {
 } from "../../../../components/scans/report-lab/shadow-report-data";
 import { buildTerminalRuntimeVisitReport, buildVerifiedTimelineReportModel } from "../../../../server/scans/verified-timeline-report-model";
 import { absoluteUrl } from "../../../../lib/seo";
-import { getDashboardContext } from "../../../../server/auth";
+import { getDashboardContext, getFreshCurrentUser } from "../../../../server/auth";
 import { isPlatformAdminEmail } from "../../../../server/admin/platform-admin";
 import { canManageCompanyLogo } from "../../../../server/company/policy";
 import { loadPersistedScanReportProjection } from "../../../../server/scans/scan-report-projection";
+import { canViewSharedScanAudit } from "../../../_server/scan-audit/private-audit-reviewer";
 import {
   getOrganizationScanStatusProjection,
   getPublicScanStatusProjection,
@@ -61,6 +63,7 @@ async function renderSharedReport(
   scanId: string,
   reviewFocus: string | string[] | undefined,
   signedIn: boolean,
+  showPrivateAudit = false,
 ) {
   if (!signedIn) {
     return <ReportGuestShareProvider allowCreateAccount={isPublicAccountCreationEnabled()}>
@@ -74,7 +77,9 @@ async function renderSharedReport(
   const canExportPdf = Boolean(organizationId &&
     canManageCompanyLogo({ isPlatformAdmin, membershipRole: viewer.membership?.role ?? null }) &&
     (isPlatformAdmin || await getOrganizationScanStatusProjection({ organizationId, scanId })));
-  return <ShadowScanReport header={<SignedInReportHeader />} canExportPdf={canExportPdf} reviewFocus={reviewFocus} report={{ ...report, fullSite: undefined }} variant="timeline" />;
+  return <ShadowScanReport header={<SignedInReportHeader />} canExportPdf={canExportPdf} reviewFocus={reviewFocus}
+    report={{ ...report, fullSite: undefined }} variant="timeline"
+    afterDetailedEvidence={showPrivateAudit ? <PrivateScanAuditResults report={report} /> : undefined} />;
 }
 
 function legacyReportHref(scanId: string, searchParams: Record<string, string | string[] | undefined>) {
@@ -103,8 +108,9 @@ async function pendingReport(
   statusProjection: NonNullable<Awaited<ReturnType<typeof getPublicScanStatusProjection>>>,
   waitingForProjection: boolean,
   signedIn: boolean,
+  showPrivateAudit: boolean,
 ) {
-  return scanPage(signedIn, <PendingScanDetailView
+  return scanPage(signedIn, <><PendingScanDetailView
     fullSite={(await readFullSiteOptions()).allowed ? statusProjection.fullSite : undefined}
     createdAt={statusProjection.createdAt}
     domainHostname={statusProjection.domainHostname}
@@ -115,7 +121,7 @@ async function pendingReport(
     scanId={statusProjection.id}
     startedAt={statusProjection.startedAt}
     status={waitingForProjection ? "processing" : statusProjection.status}
-  />);
+  />{showPrivateAudit && <PrivateScanAuditResults pending />}</>);
 }
 
 export async function generateMetadata({ params, searchParams }: PublicScanDetailPageProps): Promise<Metadata> {
@@ -156,6 +162,8 @@ export default async function PublicScanDetailPage({ params, searchParams }: Pub
   if (process.env.NODE_ENV !== "production" && scanId === SHADOW_REPORT_SCAN_ID) {
     return <ShadowScanReport header={viewer.signedIn ? <SignedInReportHeader /> : undefined} reviewFocus={resolvedSearchParams.reviewFocus} report={SHADOW_REPORT} variant="timeline" />;
   }
+  const user = viewer.signedIn ? await getFreshCurrentUser() : null;
+  const showPrivateAudit = Boolean(user && await canViewSharedScanAudit(scanId, user.email));
 
   const projectionStartedAt = performance.now();
   const readyReport = await loadReadyReport(scanId);
@@ -172,7 +180,7 @@ export default async function PublicScanDetailPage({ params, searchParams }: Pub
       sourceHash: readyReport.snapshot?.report_projection_source_hash ?? null,
     });
     if (viewer.signedIn && report.fullSite && (await readFullSiteOptions()).allowed) redirect(`/app/scans/${scanId}${typeof resolvedSearchParams.reviewFocus === "string" ? `?reviewFocus=${encodeURIComponent(resolvedSearchParams.reviewFocus)}` : ""}`);
-    return renderSharedReport(report, scanId, resolvedSearchParams.reviewFocus, viewer.signedIn);
+    return renderSharedReport(report, scanId, resolvedSearchParams.reviewFocus, viewer.signedIn, showPrivateAudit);
   }
 
   const statusStartedAt = performance.now();
@@ -184,7 +192,8 @@ export default async function PublicScanDetailPage({ params, searchParams }: Pub
   const pending = isPendingScanStatus(statusProjection.status);
   const terminalReport = buildTerminalRuntimeVisitReport(statusProjection);
   if (terminalReport) {
-    if (viewer.signedIn) return <ShadowScanReport header={<SignedInReportHeader />} report={terminalReport} variant="timeline" />;
+    if (viewer.signedIn) return <ShadowScanReport header={<SignedInReportHeader />} report={terminalReport} variant="timeline"
+      afterDetailedEvidence={showPrivateAudit ? <PrivateScanAuditResults report={terminalReport} /> : undefined} />;
     return renderSharedReport(terminalReport, scanId, resolvedSearchParams.reviewFocus, false);
   }
 
@@ -194,12 +203,13 @@ export default async function PublicScanDetailPage({ params, searchParams }: Pub
       <h1 className="text-2xl font-semibold text-slate-950">Scan ended without a report</h1>
       <NoGoBrowserExtensionRecovery guidance={statusProjection.browserGuidance} />
       <Link href="/#homepage-scan" className="mt-4 inline-block text-sky-800 underline">Start another scan</Link>
+      {showPrivateAudit && <PrivateScanAuditResults />}
     </>);
   }
 
   const waitingForReportProjection = completed && statusProjection.reportProjectionRequired && !statusProjection.reportReady;
   if (pending || waitingForReportProjection) {
-    return pendingReport(statusProjection, waitingForReportProjection, viewer.signedIn);
+    return pendingReport(statusProjection, waitingForReportProjection, viewer.signedIn, showPrivateAudit);
   }
 
   // Terminal failed/no-go records retain the established legacy handling.
@@ -213,7 +223,7 @@ export default async function PublicScanDetailPage({ params, searchParams }: Pub
       )
     : null;
   if (!persistedReportProjection) {
-    return pendingReport(statusProjection, true, viewer.signedIn);
+    return pendingReport(statusProjection, true, viewer.signedIn, showPrivateAudit);
   }
 
   const report = await buildVerifiedTimelineReportModel(persistedReportProjection);
@@ -224,5 +234,5 @@ export default async function PublicScanDetailPage({ params, searchParams }: Pub
     statusLoadMs,
   });
   if (viewer.signedIn && report.fullSite && (await readFullSiteOptions()).allowed) redirect(`/app/scans/${scanId}${typeof resolvedSearchParams.reviewFocus === "string" ? `?reviewFocus=${encodeURIComponent(resolvedSearchParams.reviewFocus)}` : ""}`);
-  return renderSharedReport(report, scanId, resolvedSearchParams.reviewFocus, viewer.signedIn);
+  return renderSharedReport(report, scanId, resolvedSearchParams.reviewFocus, viewer.signedIn, showPrivateAudit);
 }

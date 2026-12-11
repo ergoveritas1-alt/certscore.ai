@@ -1,3 +1,5 @@
+import { CALIFORNIA_OPT_OUT_ACTIVITY_ID } from "@certscore/contracts";
+import { withoutSaleSharingOptOutVisit } from "../../lib/scans/report-framework-scope";
 import { getVerifiedScanLocation } from "../../lib/scans/scan-from";
 import { reportScanExecution } from "../../lib/scans/report-scan-execution";
 import { startingPageCrossPageRejectCaliforniaVisits } from "./cross-page-reject-california";
@@ -367,7 +369,8 @@ export function buildCanonicalReportExport(scanRecord: ScanDetailResponse, fullS
     checklistRows: canonical.checklistRows, unifiedFindings: canonical.ownerUnifiedFindings,
     withdrawalPages: startingPageWithdrawal ? [startingPageWithdrawal] : [] },
     startingPageCrossPageRejectCaliforniaVisits(scanRecord, californiaReview?.documentUrl));
-  const findings = canonical.ownerUnifiedFindings as Array<Record<string, unknown>>;
+  const reportFindings = canonical.ownerUnifiedFindings.filter(finding => finding.unifiedFindingId !== CALIFORNIA_OPT_OUT_ACTIVITY_ID);
+  const findings = reportFindings as Array<Record<string, unknown>>;
   const siteIntegrity = selectSiteIntegrityFinding(canonical.ownerUnifiedFindings);
   const normalizedConcerns = canonical.normalizedConcerns as Array<Record<string, unknown>>;
   const focus = resolveReportReviewFocus(requestedFocus, scanRecord.scan.scanFromValue);
@@ -465,23 +468,21 @@ export function buildCanonicalReportExport(scanRecord: ScanDetailResponse, fullS
       : null,
     projection: {
       artifactVersion: canonical.artifactVersion,
-      normalizedConcerns: canonical.normalizedConcerns,
-      unifiedFindings: canonical.ownerUnifiedFindings,
-      topFindingIds: canonical.topFindingIds,
+      normalizedConcerns: canonical.normalizedConcerns.filter(concern => concern.suggestedUnifiedFindingId !== CALIFORNIA_OPT_OUT_ACTIVITY_ID),
+      unifiedFindings: reportFindings,
+      topFindingIds: canonical.topFindingIds.filter(id => id !== CALIFORNIA_OPT_OUT_ACTIVITY_ID),
       checklist: canonical.checklistRows,
       checklistPresentation: canonical.checklistPresentation ?? null,
       evidenceIndex: canonical.evidenceIndex ?? null,
       scoreAssessmentInput: canonical.legacyScoreAssessmentInput,
     },
-    consentControlAssessment: assessment,
+    consentControlAssessment: assessment?.californiaPrivacyReview
+      ? { ...assessment, californiaPrivacyReview: withoutSaleSharingOptOutVisit(assessment.californiaPrivacyReview) }
+      : assessment,
     limitations: [
       {
         code: "bounded_observation_scope",
         detail: "Observations cover the retained pages, origin and capture windows. Missing evidence does not establish absence.",
-      },
-      {
-        code: "privacy_opt_out_execution_not_tested",
-        detail: "Sale/sharing opt-out execution is assessed only where a supported, verified bounded observation is retained. Missing observation does not establish a working or broken opt-out.",
       },
       ...(assessment?.limitations ?? []).map((limitation) => ({
         code: limitation.code,

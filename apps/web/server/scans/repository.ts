@@ -17,8 +17,7 @@ import { isMissingComplianceChangeEventsTable } from "../changes/legacy-change-e
 import { parsePlatformAdminEmails } from "../admin/platform-admin-core";
 import { getDomain } from "tldts";
 import { randomUUID } from "node:crypto";
-import { GetObjectCommand, S3Client } from "@aws-sdk/client-s3";
-import { ERGOVERITAS_HOMEPAGE, ergoVeritasProductionGrantKey, isErgoVeritasProductionScanId, readErgoVeritasProductionGrant } from "@certscore/contracts";
+import { isErgoVeritasProductionScanId } from "@certscore/contracts";
 import { bindRuntimeGraphDispatchToScan } from "./runtime-evidence-graph-dispatch";
 
 export type ScanDetailQueryRow = {
@@ -1013,27 +1012,6 @@ export async function loadPriorScanAccelerationCandidate(input: {
   };
 }
 
-async function readErgoVeritasCrawlGrant(input: QueuedFullScanInsert, region: string) {
-  const id = input.scanConfigJson?.clientRequestId;
-  const queue = process.env.CERTSCORE_V2_DAG_LAMBDA_RESULT_QUEUE_URL;
-  if (!isErgoVeritasProductionScanId(id) ||
-    !queue || !["us-west-1", "eu-west-1", "eu-central-1"].includes(region)) return;
-  const account = /^\/(\d{12})\/certscore-v2-dag-local-production-results$/.exec(new URL(queue).pathname)?.[1];
-  if (!account) return;
-  try {
-    const result = await new S3Client({ region, maxAttempts: 1 }).send(new GetObjectCommand({
-      Bucket: `certscore-v2-dag-local-artifacts-${region}-${account}`,
-      Key: ergoVeritasProductionGrantKey("v2-dag-lambda/local", id),
-    }), { abortSignal: AbortSignal.timeout(2_000) });
-    if (!result.Body || !result.ContentLength || result.ContentLength > 2_048) return;
-    const grant = readErgoVeritasProductionGrant(JSON.parse(await result.Body.transformToString()), id, region);
-    if (grant?.organizationId === input.organizationId && grant.userId === input.submittedByUserId) return grant;
-  } catch (error) {
-    if (error instanceof Error && ["NoSuchKey", "NotFound"].includes(error.name)) return;
-    throw error;
-  }
-}
-
 export async function createQueuedFullScan(input: QueuedFullScanInsert): Promise<{ id: string }> {
   let crawl: ReturnType<typeof validateFullSiteRequest> = { fullSite: false };
   if ((input.scanConfigJson?.fullSite !== undefined && input.scanConfigJson.fullSite !== false) || input.scanConfigJson?.crawlOptions !== undefined) {
@@ -1045,13 +1023,10 @@ export async function createQueuedFullScan(input: QueuedFullScanInsert): Promise
   const validatedConfig: Record<string, unknown> = crawl.fullSite ? {...input.scanConfigJson,...crawl} : {...input.scanConfigJson};
   if (!crawl.fullSite) delete validatedConfig.crawlOptions;
   else validatedConfig.hostname = new URL(String(validatedConfig.normalizedUrl)).hostname;
-  const execution = validatedConfig.execution as { v2DagLambda?: { awsRegion?: string } } | undefined;
-  const productionCanaryRequested = isErgoVeritasProductionScanId(validatedConfig.clientRequestId);
-  const productionGrant = productionCanaryRequested && crawl.fullSite && crawl.crawlOptions.maxPages === 6 &&
-    validatedConfig.normalizedUrl === ERGOVERITAS_HOMEPAGE && process.env.NODE_ENV === "production"
-    ? await readErgoVeritasCrawlGrant(input, execution?.v2DagLambda?.awsRegion ?? "") : undefined;
-  if (productionCanaryRequested && !productionGrant) throw new Error("The production consent canary grant does not match this scan.");
-  const scanId = productionGrant?.scanId ?? randomUUID();
+  if (isErgoVeritasProductionScanId(validatedConfig.clientRequestId)) {
+    throw new Error("The production consent canary has been retired.");
+  }
+  const scanId = randomUUID();
   const scanConfig = bindRuntimeGraphDispatchToScan({ scanId, scanConfig: validatedConfig, environment: process.env });
   const insert = async (run: typeof queryOne) => run<{ id: string }>(
     `insert into scans (
@@ -1091,7 +1066,7 @@ export async function createQueuedFullScan(input: QueuedFullScanInsert): Promise
     const intent = execution?.v2DagLambda as Record<string, unknown>;
     if (intent?.orchestrationMode !== "sharded") throw new Error("This scan option requires the sharded Lambda runtime.");
     await insertFullSiteCrawl(client,{ scanId, userId: input.submittedByUserId!, requested: crawl.crawlOptions,
-      policy: { ...fullSitePolicy(process.env), ...(productionGrant ? { ergoVeritasProductionJourneys: true } : {}) },
+      policy: fullSitePolicy(process.env),
       region: String(intent.awsRegion), url: String(scanConfig.normalizedUrl),
       siteKey: getDomain(String(scanConfig.hostname)) ?? String(scanConfig.hostname) });
     return inserted;

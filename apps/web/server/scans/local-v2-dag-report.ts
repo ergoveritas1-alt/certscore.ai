@@ -22,7 +22,6 @@ import { checkOutdatedTransferDisclosure, OUTDATED_TRANSFER_DISCLOSURE_POLICY } 
 import { POLICY_SUPPLEMENT_DISPOSITION, TRANSFER_FRAMEWORK_REASON, type TransferFrameworkAssessment } from "../../../../packages/certscore-contracts/src/audit-policy-provenance";
 import { projectPrivacyAuditEvidenceForMaterialization } from "./privacy-audit-projection";
 import { projectCaliforniaPrivacyReview } from "./california-privacy-review-projection";
-import { projectOptOutLaneOutcome } from "./opt-out-lane-projection";
 import { projectCaliforniaObservedScoreBasis } from "./california-observed-score-basis";
 import { isConsentControlInteractionEligible } from "@certscore/contracts";
 import { readGpcActivityComparison } from "../../lib/scans/gpc-activity-comparison";
@@ -6922,9 +6921,6 @@ export function buildMaterializedLocalV2Detail(
       postAcceptPacketPointer?.sha256 && canonicalDocumentUrl
       ? projectStandardWithdrawal(bundle.postAcceptEvidence, bundle.scanId, scanRecord.scan.id,
         canonicalDocumentUrl, postAcceptReportProjection) : undefined,
-    individualSelection: !localV2NoGo && bundle.scanId === scanRecord.scan.id && bundle.resourceInventoryContext &&
-      bundle.individualSelection?.url === canonicalDocumentUrl &&
-      options.policyTextEvidenceContext?.sourceBundle.verificationStatus === "verified" ? bundle.individualSelection : undefined,
     retainedCookieRetention: retention ? { ...retention, sourceHash: retentionSource?.sha256 } : undefined,
     auditNavigationBlock: diagnosticSourceHash && scanRecord.events.filter(e => e.eventType === "v2_lambda_result.received").length === 1 &&
       getLocalV2DagLambdaArtifactPointer(scanRecord, "scanArtifactUri")?.sha256 === diagnosticSourceHash
@@ -6991,9 +6987,6 @@ export function buildMaterializedLocalV2Detail(
       : undefined,
     ...postAcceptRuntimeProjection,
     ...buildGpcResponseRuntimeProjection(bundle),
-    saleSharingOptOutLaneOutcome: bundle.scanId === scanRecord.scan.id &&
-      options.policyTextEvidenceContext?.sourceBundle.verificationStatus === "verified"
-      ? projectOptOutLaneOutcome(bundle) : undefined,
     scanLaneRuns: bundle.scanLaneRuns,
     local_v2_dag_scan_core_duration_ms: durationMsFromTimestamps(bundle.startedAt, bundle.completedAt),
     wc01ProductionProjection: {

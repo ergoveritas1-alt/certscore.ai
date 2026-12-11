@@ -6,7 +6,6 @@ import type { CanonicalReportExport } from "./report-export";
 
 const receiptSchema = z.object({ scanId: z.string().uuid(), status: z.literal("completed") });
 const fixtures = new Map([
-  ["individual-selection", { receipt: "klaro-individual-selection-localhost-full-site-receipt.json", port: 3583 }],
   ["mixed-nested-iframe", { receipt: "klaro-mixed-nested-iframe-localhost-full-site-receipt.json", port: 3526 }],
   ["mixed-cross-origin-iframe", { receipt: "klaro-mixed-cross-origin-iframe-localhost-full-site-receipt.json", port: 3508 }],
   ["worker", { receipt: "klaro-worker-localhost-full-site-receipt.json", port: 3504 }],

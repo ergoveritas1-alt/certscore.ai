@@ -1,5 +1,5 @@
 import { setTimeout as delay } from "node:timers/promises";
-import type { BrowserContext, Frame, Page, Request, Response } from "playwright";
+import type { Frame, Page, Request, Response } from "playwright";
 import { individualSelectionResources, isKlaroLoopbackCanaryPage, KLARO_LOOPBACK_CANARY_PATH, localDirtyCookieNames,
   localDirtyCookieServiceIds, type PostAcceptWithdrawal } from "@certscore/contracts";
 import { readWithinActionBoundary, requireWithinActionBoundary } from "./action-operation-boundary.js";
@@ -25,7 +25,6 @@ type FixtureWindow = Window & {
   }[];
 };
 
-type SavedState = Awaited<ReturnType<BrowserContext["storageState"]>>;
 type AnalyticsSettingsEntry = { documentUrl: string; endpointUrl: string; serviceId: "fixture-analytics"; label: string; description: string };
 type DirtySettingsInventory = {
   documentUrl: string;
@@ -41,7 +40,7 @@ export function unavailableLocalKlaroWithdrawal(url: string, reason: string) {
 }
 
 export async function observeLocalKlaroWithdrawal(page: Page, url: string, signal?: AbortSignal,
-  onSavedState?: (state: SavedState) => void, liveCanaryScanId?: string, onStarterReady?: () => void) {
+  liveCanaryScanId?: string, onStarterReady?: () => void) {
   const fixtureOrigin = localKlaroFixtureOrigin();
   const starterFixture = onStarterReady !== undefined && url.startsWith("https:") && isLocalKlaroFixtureHomepage(url);
   if (!starterFixture && !isScopedLiveKlaroChoiceVisit(url, liveCanaryScanId) &&
@@ -269,11 +268,6 @@ export async function observeLocalKlaroWithdrawal(page: Page, url: string, signa
         status = "completed";
         reason = undefined;
       }
-      if (status === "completed" && onSavedState) {
-        const state = await requireWithinActionBoundary(() => page.context().storageState(),
-          Date.now() + 250, captureSignal).catch(() => undefined);
-        if (state && !captureSignal.aborted && page.url() === url) onSavedState(state);
-      }
     }
   } catch {
     if (navigation.signal.aborted) reason = "document_changed";
@@ -332,7 +326,7 @@ export type LocalKlaroWithdrawal = Awaited<ReturnType<typeof observeLocalKlaroWi
 
 export async function observeStarterKlaroWithdrawal(page: Page, url: string, signal: AbortSignal,
   onReady: () => void): Promise<PostAcceptWithdrawal> {
-  const result = await observeLocalKlaroWithdrawal(page, url, signal, undefined, undefined, onReady);
+  const result = await observeLocalKlaroWithdrawal(page, url, signal, undefined, onReady);
   const time = (value?: number) => value === undefined ? undefined : Math.floor(value);
   const reason: PostAcceptWithdrawal["reason"] = result.status === "completed" ? undefined
     : result.extensionReason ? "capture_truncated"

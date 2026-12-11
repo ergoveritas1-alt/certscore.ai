@@ -22,9 +22,7 @@ test("planner schedules CMP accept/reject paths from baseline controls", () => {
     "reject_all_flow",
     "accept_all_flow",
   ]);
-  assert.ok(plan.skippedScenarios.some((item) =>
-    item.scenario === "privacy_opt_out_flow" && item.skipReason === "privacy_control_not_observed"
-  ));
+  assert.ok(!plan.skippedScenarios.some(item => item.scenario === "privacy_opt_out_flow"));
   assert.ok(plan.skippedScenarios.some((item) =>
     item.scenario === "form_collection_probe" && item.skipReason === "profile_not_enabled"
   ));
@@ -143,7 +141,7 @@ test("planner schedules CMP probes when runtime evidence has a visible preferenc
   ));
 });
 
-test("planner schedules privacy opt-out and replay probes when eligible", () => {
+test("planner preserves replay probes and omits sale/sharing action visits", () => {
   const plan = buildConsentScenarioPlan({
     baseline: {
       bannerLikelyPresent: false,
@@ -156,16 +154,12 @@ test("planner schedules privacy opt-out and replay probes when eligible", () => 
     policyPrivacyControlUrlCount: 1,
   });
 
-  assert.ok(plan.plannedScenarios.some((item) =>
-    item.scenario === "privacy_opt_out_flow" &&
-    item.actionType === "do_not_sell_share" &&
-    item.targetUrl === "https://example.test/privacy"
-  ));
+  assert.ok(!plan.plannedScenarios.some(item => item.scenario === "privacy_opt_out_flow"));
   assert.ok(plan.plannedScenarios.some((item) => item.scenario === "form_collection_probe"));
   assert.ok(plan.plannedScenarios.some((item) => item.scenario === "accessibility_probe"));
 });
 
-test("planner schedules URL-seeded privacy opt-out in normal consent mode", () => {
+test("planner omits sale/sharing action visits even with an exact URL", () => {
   const plan = buildConsentScenarioPlan({
     baseline: {
       bannerLikelyPresent: false,
@@ -178,15 +172,10 @@ test("planner schedules URL-seeded privacy opt-out in normal consent mode", () =
     policyPrivacyControlUrlCount: 1,
   });
 
-  assert.ok(plan.plannedScenarios.some((item) =>
-    item.scenario === "privacy_opt_out_flow" &&
-    item.actionType === "do_not_sell_share" &&
-    item.targetUrl === "https://example.test/privacy" &&
-    item.reasonCodes.includes("privacy_control_url_observed")
-  ));
+  assert.ok(!plan.plannedScenarios.some(item => item.scenario === "privacy_opt_out_flow"));
 });
 
-test("planner prefers privacy-control URLs over generic privacy policy URLs", () => {
+test("planner omits sale/sharing action visits even with several policy links", () => {
   const plan = buildConsentScenarioPlan({
     baseline: {
       bannerLikelyPresent: false,
@@ -203,14 +192,10 @@ test("planner prefers privacy-control URLs over generic privacy policy URLs", ()
     policyPrivacyControlUrlCount: 3,
   });
 
-  assert.ok(plan.plannedScenarios.some((item) =>
-    item.scenario === "privacy_opt_out_flow" &&
-    item.actionType === "do_not_sell_share" &&
-    item.targetUrl === "https://example.test/privacy-choices"
-  ));
+  assert.ok(!plan.plannedScenarios.some(item => item.scenario === "privacy_opt_out_flow"));
 });
 
-test("planner skips privacy opt-out when only weak privacy text is observed", () => {
+test("planner omits sale/sharing action visits with only privacy-policy text", () => {
   const plan = buildConsentScenarioPlan({
     baseline: {
       bannerLikelyPresent: false,
@@ -221,16 +206,10 @@ test("planner skips privacy opt-out when only weak privacy text is observed", ()
     policyPlanningStatus: "policy_surface_unavailable",
   });
 
-  assert.ok(plan.skippedScenarios.some((item) =>
-    item.scenario === "privacy_opt_out_flow" &&
-    item.skipReason === "privacy_control_not_observed" &&
-    item.reasonCodes.includes("baseline_privacy_choice_text_observed") &&
-    item.reasonCodes.includes("privacy_control_candidate_not_observed")
-  ));
   assert.equal(plan.plannedScenarios.some((item) => item.scenario === "privacy_opt_out_flow"), false);
 });
 
-test("planner schedules privacy opt-out from a concrete baseline control", () => {
+test("planner omits sale/sharing action visits even with a visible control", () => {
   const plan = buildConsentScenarioPlan({
     baseline: {
       bannerLikelyPresent: false,
@@ -248,11 +227,7 @@ test("planner schedules privacy opt-out from a concrete baseline control", () =>
     policyPlanningStatus: "policy_surface_unavailable",
   });
 
-  assert.ok(plan.plannedScenarios.some((item) =>
-    item.scenario === "privacy_opt_out_flow" &&
-    item.actionType === "do_not_sell_share" &&
-    item.reasonCodes.includes("baseline_privacy_choice_control_observed")
-  ));
+  assert.ok(!plan.plannedScenarios.some(item => item.scenario === "privacy_opt_out_flow"));
 });
 
 test("planner respects capture replay auxiliary probe selection", () => {

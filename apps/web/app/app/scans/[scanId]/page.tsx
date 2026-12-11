@@ -12,10 +12,11 @@ import { headers } from "next/headers";
 import { PendingScanStartedEvent } from "../../../../components/analytics/data-layer-events";
 import { PendingScanDetailView } from "../../../../components/scans/pending-scan-detail-view";
 import { ShadowScanReport } from "../../../../components/scans/report-lab/shadow-scan-report";
-import { EvidenceSectionHeader } from "../../../../components/scans/evidence-section-header";
 import { LocalAuditSpiderGraphs } from "../../../../components/scans/local-audit-spider-graphs";
+import { PrivateScanAuditResults } from "../../../../components/scans/private-scan-audit-results";
 import { loadLocalAuditRadar } from "../../../../server/scans/local-audit-radar";
-import { assessInitialConsentPreferences, isKlaroLoopbackCanaryPage, localIndividualSelectionSchema } from "@certscore/contracts";
+import { canViewPrivateScanAudit } from "../../../_server/scan-audit/private-audit-reviewer";
+import { isKlaroLoopbackCanaryPage } from "@certscore/contracts";
 import { buildTerminalRuntimeVisitReport, buildTimelineReportWithDeferredPolicyDisclosure, buildVerifiedTimelineReportModel } from "../../../../server/scans/verified-timeline-report-model";
 import { ScanProgressReportVisible } from "../../../../components/scans/scan-progress-report-visible";
 import { isPlatformAdminEmail } from "../../../../server/admin/platform-admin";
@@ -58,8 +59,10 @@ export default async function ScanDetailPage({ params, searchParams }: ScanDetai
       : getOrganizationScanStatusProjection({ organizationId: organization.id, scanId })
   );
   if (!statusProjection) notFound();
+  const showPrivateAudit = await canViewPrivateScanAudit(user.email);
   const terminalReport = buildTerminalRuntimeVisitReport(statusProjection);
-  if (terminalReport) return <ShadowScanReport mode="authenticated" report={terminalReport} variant="timeline" />;
+  if (terminalReport) return <ShadowScanReport mode="authenticated" report={terminalReport} variant="timeline"
+    afterDetailedEvidence={showPrivateAudit ? <PrivateScanAuditResults report={terminalReport} /> : undefined} />;
   const reportCacheScope = `${organization.id}:${user.id}:${statusProjection.reportGeneration ?? ""}`;
 
   const fullSiteNotice = statusProjection.fullSite && (await readFullSiteOptions()).allowed
@@ -86,6 +89,7 @@ export default async function ScanDetailPage({ params, searchParams }: ScanDetai
           startedAt={statusProjection.startedAt}
           status={waitingForReportProjection ? "processing" : statusProjection.status}
         />
+        {showPrivateAudit && <PrivateScanAuditResults pending />}
       </FullSiteReportContinuity>
     );
   }
@@ -125,6 +129,7 @@ export default async function ScanDetailPage({ params, searchParams }: ScanDetai
           startedAt={statusProjection.startedAt}
           status="processing"
         />
+        {showPrivateAudit && <PrivateScanAuditResults pending />}
       </FullSiteReportContinuity>
     );
   }
@@ -172,13 +177,12 @@ export default async function ScanDetailPage({ params, searchParams }: ScanDetai
   const scopedReport = reportWithLocalEvidence.resultDisposition === "no_go" ? reportWithLocalEvidence : {
     ...reportWithLocalEvidence, rejectJourneys, fullSite: fullSiteAllowed && !selected ? reportWithLocalEvidence.fullSite : undefined,
   };
-  const initialSelection = localIndividualSelectionSchema.safeParse(persistedReportProjection.runtimeArtifacts?.individualSelection).data;
-  const initialPreferences = !selected && scopedReport.fullSite && startingUrl && initialSelection?.url === startingUrl
-    ? initialSelection.initialPreferences : undefined;
-  const initialPreferenceAssessment = initialPreferences ? assessInitialConsentPreferences(initialPreferences) : undefined;
-  const auditRadar = process.env.NODE_ENV === "development" && !selected && scopedReport.resultDisposition !== "no_go"
-    ? await loadLocalAuditRadar(scanId, (await headers()).get("host"), initialPreferences)
+  const auditRadar = showPrivateAudit && process.env.NODE_ENV === "development" && !selected && scopedReport.resultDisposition !== "no_go"
+    ? await loadLocalAuditRadar(scanId, (await headers()).get("host"))
     : null;
+  const privateAudit = !showPrivateAudit ? undefined : auditRadar
+    ? <LocalAuditSpiderGraphs snapshot={auditRadar} reportScanId={scanId} />
+    : <PrivateScanAuditResults report={report} />;
 
   const content = (
     <FullSiteReportContinuity scanId={scanId} cacheScope={reportCacheScope}>
@@ -186,16 +190,7 @@ export default async function ScanDetailPage({ params, searchParams }: ScanDetai
       <ScanProgressReportVisible scanId={scanId} />
       {canaryNotice}
       <ShadowScanReport
-        afterDetailedEvidence={auditRadar ? <LocalAuditSpiderGraphs snapshot={auditRadar} reportScanId={scanId} /> : undefined}
-        individualSelectionEvidence={initialPreferenceAssessment ? <details id="individual-selection" data-evidence-no-auto-open="" className="border-b border-r border-zinc-200 p-5">
-          <EvidenceSectionHeader title="Individual selection" recap="Starting page · Choices before consent" />
-          <p className="mt-3 text-sm font-medium">CM-014 · No preselection · {initialPreferenceAssessment.result}</p>
-          <dl className="mt-3 grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 text-sm">
-            {initialPreferenceAssessment.rows.map(({ label, state }) => <div key={label} className="contents">
-              <dt>{label}</dt><dd className="font-medium">{state}</dd>
-            </div>)}
-          </dl>
-        </details> : undefined}
+        afterDetailedEvidence={privateAudit}
         canExportPdf={canManageCompanyLogo({ isPlatformAdmin, membershipRole: membership.role })}
         reviewFocus={requestedFocus}
         fullSiteNotice={fullSiteNotice}

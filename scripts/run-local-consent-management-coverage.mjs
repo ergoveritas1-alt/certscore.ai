@@ -18,7 +18,7 @@ async function observe({ url }, variant) {
   const context = await browser.newContext({ serviceWorkers: "block" });
   const page = await context.newPage();
   page.setDefaultTimeout(4_000);
-  const approved = new Set(["", "return.html", "privacy.html", "fixture.js", "klaro.js", ...serviceFiles]
+  const approved = new Set(["", "privacy.html", "fixture.js", "klaro.js", ...serviceFiles]
     .map(path => new URL(path, url).href));
   await context.route("**/*", route => {
     const request = route.request();
@@ -46,28 +46,6 @@ async function observe({ url }, variant) {
     const choice = cookie && JSON.parse(decodeURIComponent(cookie.value));
     return { choice, expiresAt: cookie?.expires ?? null, record };
   };
-  const choose = async desired => {
-    const current = await choices();
-    for (const name of categories) {
-      if (current[name] !== desired[name]) await options.locator(`label[for="purpose-item-${name}"]`).click();
-    }
-    const beforeSave = await choices();
-    assert.deepEqual(beforeSave, desired);
-    const saveStartedAt = Date.now();
-    await options.getByRole("button", { name: /^(Accept selected|Save choices)$/ }).click();
-    await options.waitFor({ state: "hidden" });
-    const result = await saved();
-    const saveFinishedAt = Date.now();
-    assert.deepEqual(result.choice, desired);
-    if (variant === "A_clean") {
-      assert.deepEqual(result.record.choice, desired);
-      const timestamp = Date.parse(result.record.savedAt);
-      assert.ok(timestamp >= saveStartedAt && timestamp <= saveFinishedAt);
-    } else {
-      assert.equal(result.record, null);
-    }
-    return { beforeSave, saveStartedAt, saveFinishedAt, ...result };
-  };
   try {
     await go("");
     await notice.waitFor();
@@ -93,17 +71,7 @@ async function observe({ url }, variant) {
     assert.deepEqual(disclosureRows.map(row => row.cookie), ["fixture_demo_analytics", "fixture_demo_advertising"]);
     const completeDisclosure = disclosureRows.every(row => Object.values(row).every(Boolean));
     assert.equal(completeDisclosure, variant === "A_clean");
-    const selection = [
-      await choose({ analytics: true, advertising: false }),
-    ];
-    await page.getByRole("button", { name: "Manage consent", exact: true }).click();
-    selection.push(await choose({ analytics: false, advertising: true }));
-    const persisted = await saved();
-    await go("return.html");
-    const returnChoice = await saved();
-    assert.deepEqual(returnChoice, persisted);
-
-    // Start an independent accept inventory and reject journey.
+    // Collect the same-page Accept inventory and verify the same-page Reject.
     await context.clearCookies();
     requests.clear();
     await go("");
@@ -128,25 +96,11 @@ async function observe({ url }, variant) {
     await notice.waitFor({ state: "hidden" });
     const rejected = await saved();
     assert.deepEqual(rejected.choice, { analytics: false, advertising: false });
-    const returns = [];
-    const returnObservationMs = 750;
-    for (const path of ["return.html", ""]) {
-      requests.clear();
-      await go(path);
-      await delay(returnObservationMs);
-      const choice = await saved();
-      const promptHidden = !(await notice.isVisible());
-      const optionalRequests = [...requests].sort();
-      assert.deepEqual(choice, rejected);
-      assert.equal(promptHidden, true);
-      assert.deepEqual(optionalRequests, variant === "A_clean" ? [] : ["unlisted.json"]);
-      returns.push({ path, ...choice, promptHidden, optionalRequests, observationMs: returnObservationMs });
-    }
     return {
       variant, firstLayer: { bannerObserved: true, rejectControlObserved: true, privacyStatus: policy.status(), choiceCookieAbsentOnPrivacyPage: true },
-      defaults, selection, returnChoice, disclosures: { completeDisclosure, rows: disclosureRows },
+      defaults, disclosures: { completeDisclosure, rows: disclosureRows },
       inventory: { detectedCookies, cookieEvidence, detectedServices, detectedRequests, unmatchedCookies, unmatchedServices },
-      rejected, returns,
+      rejected,
     };
   } finally {
     await context.close();

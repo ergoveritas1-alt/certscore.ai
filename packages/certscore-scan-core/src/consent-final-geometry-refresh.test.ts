@@ -186,6 +186,7 @@ test("settled Osano controls use one bounded refresh and retain only verified ma
     {state: "interactive", mode: "pair_short_budget", outcome: "retained"},
     {state: "interactive", mode: "pair_changed_reject", outcome: "retained"},
     {state: "complete", mode: "short_buttons_settled_frames", outcome: "retained"},
+    {state: "complete", mode: "short_buttons_inventory_churn", outcome: "retained"},
     {state: "complete", mode: "short_buttons_capture_churn", outcome: "document_changed"},
     {state: "complete", mode: "short_buttons_wrong_inventory_loader", outcome: "invalid_capture"},
     {state: "interactive", mode: "pair_changed_loader", outcome: "document_changed"},
@@ -235,6 +236,7 @@ test("settled Osano controls use one bounded refresh and retain only verified ma
     }
     f.dependencies.moduleDeadlineAtMs = f.now() + (mode === "budget" ? 649 : extendedWait ? 9_500 : 900);
     const waits: number[] = [];
+    let inventoryReads = 0;
     const refresh = createFinalConsentGeometryRefresh({...f.dependencies,
       ...(shortButtons ? {
         async waitForOsanoFramesToSettle() {
@@ -244,6 +246,11 @@ test("settled Osano controls use one bounded refresh and retain only verified ma
         },
         async readFreshInventory(timeoutMs: number) {
           assert.ok(timeoutMs <= 450);
+          inventoryReads++;
+          if (mode === "short_buttons_inventory_churn" && inventoryReads === 1) {
+            f.state.frames = [...f.state.frames, {}];
+            f.state.frameRevision++;
+          }
           f.setNow(f.now() + 100);
           return {...observation, observedAtMs: f.now() - f.dependencies.scanStartedAtMs,
             documentIdentity: mode === "short_buttons_wrong_inventory_loader"
@@ -257,7 +264,7 @@ test("settled Osano controls use one bounded refresh and retain only verified ma
       },
       async capture({timeoutMs}) {
         f.counts.capture++;
-        assert.equal(timeoutMs, shortButtons ? 1_000 : extendedWait ? 1_100 : state === "interactive" ? 400 : 650);
+        assert.equal(timeoutMs, shortButtons ? 1_100 - inventoryReads * 100 : extendedWait ? 1_100 : state === "interactive" ? 400 : 650);
         f.setNow(f.now() + (mode === "late" ? timeoutMs : 100));
         const fresh = structuredClone(geometry);
         fresh.capturedAt = new Date(f.now()).toISOString();
@@ -295,6 +302,7 @@ test("settled Osano controls use one bounded refresh and retain only verified ma
     assert.equal(f.counts.capture, attempted && mode !== "pair_changed_loader" &&
       mode !== "short_buttons_wrong_inventory_loader" ? 1 : 0);
     assert.equal(Boolean(result.inventory), shortButtons && outcome === "retained");
+    if (mode === "short_buttons_inventory_churn") assert.equal(inventoryReads, 2);
     assert.equal(f.counts.commit, outcome === "retained" ? 1 : 0);
     assert.equal((await refresh(f.input)).outcome, "already_considered");
     assert.deepEqual(f.input, before);

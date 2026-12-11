@@ -98,8 +98,8 @@ export function GpcInventoryContributors() {
   </details>;
 }
 
-export function ConsentTrackingSummary({ tiles: initialTiles, requestDetails, crawl, siteOverview, showCrossPageStatus, rejectJourneys, withdrawal, laterRejectReturns, laterWithdrawalReturns, initialTile }: {
-  tiles: ConsentTrackingTile[]; crawl?: boolean; siteOverview?: boolean; showCrossPageStatus?: boolean; requestDetails?: ReportRequestDetail[]; rejectJourneys?: RejectJourneyReport; withdrawal?: WithdrawalAssessment; initialTile?: ConsentTrackingTile["id"];
+export function ConsentTrackingSummary({ tiles: initialTiles, requestDetails, crawl, siteOverview, rejectJourneys, withdrawal, laterRejectReturns, laterWithdrawalReturns, initialTile }: {
+  tiles: ConsentTrackingTile[]; crawl?: boolean; siteOverview?: boolean; requestDetails?: ReportRequestDetail[]; rejectJourneys?: RejectJourneyReport; withdrawal?: WithdrawalAssessment; initialTile?: ConsentTrackingTile["id"];
   laterRejectReturns?: LocalRejectReturn[];
   laterWithdrawalReturns?: LocalKlaroRejectReturn[];
 }) {
@@ -117,7 +117,7 @@ export function ConsentTrackingSummary({ tiles: initialTiles, requestDetails, cr
   const withdrawalCount = incompleteWithdrawal ? observedWithdrawalCount || null : withdrawal?.itemCount ?? null;
   const withdrawalReversed = withdrawal?.pages.some(withdrawalReversal) === true;
   const canOpen = (tile: ConsentTrackingTile) => {
-    if ((tile.id === "reject" && (journey || showCrossPageStatus || laterRejectReturns?.length)) ||
+    if ((tile.id === "reject" && (journey || laterRejectReturns?.length)) ||
         (tile.id === "accept" && (withdrawal || laterWithdrawalReturns?.length))) return true;
     if (!crawl && tile.id === "gpc" && (tile.gpcSignal || tile.gpcWindow)) return true;
     if (crawl && tile.id === "gpc" && tile.evidence === "gpc" &&
@@ -155,7 +155,7 @@ export function ConsentTrackingSummary({ tiles: initialTiles, requestDetails, cr
         const expandable = canOpen(tile);
         const gpcWindow = !crawl && tile.id === "gpc" ? tile.gpcWindow : undefined;
         const rejectPair = tile.id === "reject" ? journey : undefined;
-        const showRejectPair = tile.id === "reject" && (rejectPair || showCrossPageStatus);
+        const showRejectPair = !!rejectPair;
         const acceptPair = tile.id === "accept" ? withdrawal : undefined;
         const count = gpcWindow
           ? gpcWindow.activity.advertisingMarketing.gpcRequests + gpcWindow.activity.analyticsReplay.gpcRequests
@@ -259,7 +259,6 @@ export function ConsentTrackingSummary({ tiles: initialTiles, requestDetails, cr
           {splitReject.results.length === 1 && navigation ? <button type="button" className="font-medium text-sky-800 hover:underline"
             onClick={() => navigation.navigate("resources", "all", "reject-cross-page")}>View cross-page timeline and resources ↓</button> : null}
         </>}
-        {active.id === "reject" && showCrossPageStatus && !splitReject && <p>This scan saved no cross-page Reject check for this view. Whether Reject was still saved on return is unknown.</p>}
         {active.id === "reject" && !!laterRejectReturns?.length && <LaterRejectReturnEvidence receipts={laterRejectReturns} />}
       </> : null}
     </div>

@@ -1,3 +1,4 @@
+import { withoutSaleSharingOptOutVisit } from "./report-framework-scope";
 import { CALIFORNIA_POLICY_DATE_FINDING, CALIFORNIA_CHOICE_FRICTION_FINDING, CALIFORNIA_COLLECTION_NOTICE_FINDING, CALIFORNIA_SENSITIVE_TRANSMISSION_FINDING } from "@certscore/contracts";
 import { CALIFORNIA_POST_REJECT_FINDING, verifiedCaliforniaPostRejectFinding } from "./california-post-reject-policy";
 import { CALIFORNIA_AGENT_REGISTRATION_ID, californiaAgentRegistrationProjectionSchema } from "@certscore/contracts";
@@ -106,9 +107,8 @@ export function projectCaliforniaRegulatoryPriorities(findings: UnifiedFindingDi
           ...projection.disclosureInspection.documents.map(document => `${document.evidenceRef}: ${document.inspectedChars} characters inspected · SHA-256 ${document.textSha256}`),
         ] : []),
         ...projection.controls.map(row => `${row.label}: ${row.destinationStatus}${row.httpStatus ? ` ${row.httpStatus}` : ""}`),
-        ...(projection.optOutObservation?.evidence.requests ?? []).map(row => `${row.vendor} (${row.hostname}): HTTP ${row.httpStatus}, ${row.msAfterConfirmation} ms after recorded opt-out`),
       ],
-      evidenceJson: { findingId: finding.unifiedFindingId, californiaPrivacyReview: projection,
+      evidenceJson: { findingId: finding.unifiedFindingId, californiaPrivacyReview: withoutSaleSharingOptOutVisit(projection),
         ...(combined?{combinedGpcAssessment:finding.details.gpcAssessment,
           combinedGpcFacts:finding.details.gpcAssessment?.contractVersion==="certscore.gpc-response-assessment.v3"
             ? [{label:"Opt-out inspection",value:`Rendered named links and buttons on ${projection.documentUrl}`},

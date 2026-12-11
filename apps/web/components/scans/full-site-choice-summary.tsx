@@ -7,12 +7,12 @@ import { ConsentTrackingSummary } from "./consent-tracking-summary";
 import type { ReportInventoryMetric } from "./report-inventory-summary";
 import type { RejectJourneyReport } from "../../lib/scans/cross-page-reject-summary";
 
-export function FullSiteChoiceSummary({ focus, inventory, coverage, activity, rejectCoverage, openPage, forms, formsLimited, optOut, preliminary, rejectJourneys, withdrawal, laterRejectReturns, laterWithdrawalReturns }: {
+export function FullSiteChoiceSummary({ focus, inventory, coverage, activity, rejectCoverage, openPage, forms, formsLimited, preliminary, rejectJourneys, withdrawal, laterRejectReturns, laterWithdrawalReturns }: {
   focus?: ReportReviewFocus; inventory?: NetworkInventoryOverview; coverage?: FullSiteScore["choiceCoverage"];
   activity?: FullSiteScore["choiceActivity"];
   rejectCoverage?: FullSiteScore["rejectCoverage"];
   openPage?: (pageId: string) => void;
-  forms?: number; formsLimited?: boolean; optOut?: ConsentTrackingTile;
+  forms?: number; formsLimited?: boolean;
   preliminary?: ReportInventoryMetric[];
   rejectJourneys?: RejectJourneyReport;
   withdrawal?: FullSiteScore["withdrawalAfterAccept"];
@@ -60,9 +60,9 @@ export function FullSiteChoiceSummary({ focus, inventory, coverage, activity, re
     notes: preliminary.flatMap(metric => metric.note ? [metric.note] : []),
   } : { ...before, breakdown, metrics, services: inventory?.nonEssentialServiceNames };
   return <div className="space-y-2">
-    <ConsentTrackingSummary crawl siteOverview showCrossPageStatus={Boolean(coverage)} rejectJourneys={rejectJourneys} withdrawal={withdrawal} laterRejectReturns={laterRejectReturns}
+    <ConsentTrackingSummary crawl siteOverview rejectJourneys={rejectJourneys} withdrawal={withdrawal} laterRejectReturns={laterRejectReturns}
       laterWithdrawalReturns={laterWithdrawalReturns} tiles={[baseline, ...actions,
-    ...(ca ? [gpc, formTile, optOut ?? tile("opt-out", "After Opt-out")] : [
+    ...(ca ? [gpc, formTile] : [
       { ...tile("services", "Services pre-consent", inventory?.identifiedServices), services: inventory?.identifiedServiceNames },
       { ...tile("storage", "Cookies & storage", inventory?.distinctStorage), breakdown: counts?.storage }, formTile])]} />
     {coverage && <p className="text-xs text-slate-600">

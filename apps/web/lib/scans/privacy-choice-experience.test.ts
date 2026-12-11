@@ -22,7 +22,7 @@ test('canonical GPC facts stay separate from explicit opt-out and optional inter
   const result = buildPrivacyChoiceExperience(input);
   assert.equal(result.facts[0]!.value,'Verified on this page');
   assert.equal(result.facts[1]!.value,'Not observable in this result');
-  assert.equal(result.facts[3]!.value,'No verified action result');
+  assert.ok(!result.facts.some(fact => fact.label === 'Explicit opt-out test'));
   assert.equal(result.hasFindings,false);
   assert.match(result.packageText,/VERIFICATION FOLLOW-UP — NOT A NEW FAILURE FINDING/);
   assert.doesNotMatch(result.packageText,/implement GPP|install GPP|deduction|points|compliant/i);
@@ -64,7 +64,7 @@ test('copy context strips target credentials, query values and fragments', () =>
   assert.match(text,/Target: https:\/\/example.test\/path/);
   assert.doesNotMatch(text,/user:secret|raw@example.test|#private/);
 });
-test('explicit opt-out reports completion, unconfirmed and missing results independently', () => {
+test('GPC exports omit even verified historical sale/sharing actions', () => {
   const f=californiaCoverageFixture();
   const review=projectCaliforniaPrivacyReview(f.bundle,CA_FIXTURE_SOURCE,CA_FIXTURE_URL,f.policyEvidence)!;
   const evidence=saleSharingOptOutEvidenceSchema.parse({contractVersion:'certscore.sale-sharing-opt-out-evidence.v1',policyVersion:'bounded_sale_sharing_opt_out.v1',scanId:f.bundle.scanId,parentDispatchSha256:'a'.repeat(64),targetUrl:CA_FIXTURE_URL,documentToken:'choice-loader',startedAt:'2026-10-17T12:00:00.000Z',completedAt:'2026-10-17T12:00:01.500Z',status:'complete',recipeVersion:'fixture.v1',provider:'OneTrust',actionCount:2,submitted:true,registration:'confirmed',confirmedAt:'2026-10-17T12:00:00.500Z',before:{sectionId:8,sale:2,sharing:2},after:{sectionId:8,sale:1,sharing:1},observationWindowMs:500,captureComplete:true,truncated:false,requests:[{hostname:'www.facebook.com',vendor:'Meta',purpose:'advertising',httpStatus:204,msAfterConfirmation:300}],limitations:[]});
@@ -72,13 +72,7 @@ test('explicit opt-out reports completion, unconfirmed and missing results indep
   bind();review.optOutEffectiveness='bounded_observation';
   const input={scan:{id:f.bundle.scanId,url:CA_FIXTURE_URL,origin:'US California',createdAt:'2026-11-05'},californiaPrivacyReview:californiaPrivacyReviewSchema.parse(review)} as PrivacyChoiceExperienceInput;
   const result=buildPrivacyChoiceExperience(input);
-  assert.equal(result.facts[3]!.value,'Choice recorded; bounded activity captured');
-  assert.match(result.facts[3]!.detail,/1 advertising-classified responses retained during 500 ms/);
-  assert.match(result.packageText,/Meta — www.facebook.com; HTTP 204; \+300 ms after confirmation; classified response; collection not established/);
+  assert.ok(!result.facts.some(fact => fact.label === 'Explicit opt-out test'));
+  assert.doesNotMatch(result.packageText, /EXPLICIT OPT-OUT|www\.facebook\.com/);
   assert.equal(result.hasFindings,false);
-  evidence.status='limited';evidence.registration='unconfirmed';evidence.confirmedAt=null;evidence.after=null;evidence.captureComplete=false;evidence.observationWindowMs=0;evidence.requests=[];
-  review.optOutEffectiveness='not_assessed';bind();input.californiaPrivacyReview=californiaPrivacyReviewSchema.parse(review);
-  assert.equal(buildPrivacyChoiceExperience(input).facts[3]!.value,'Action submitted; choice unconfirmed');
-  input.scan.id='other-scan';
-  assert.equal(buildPrivacyChoiceExperience(input).facts[3]!.value,'No verified action result');
 });

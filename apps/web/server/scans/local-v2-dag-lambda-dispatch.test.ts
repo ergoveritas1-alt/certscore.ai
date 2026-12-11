@@ -163,8 +163,8 @@ test("all regional scan sources use the six-worker profile despite legacy option
     for (const scanFrom of ["eu_de", "eu_ie", "california"] as const) for (const source of ["manual-dashboard", "api_v2", "mac-mini-bot"]) {
       const config = buildLambdaScanConfig({ orchestrationMode: "sharded", saleSharingEnabled: true, scanFrom, source });
       const intent = config.execution?.v2DagLambda as Record<string, unknown>;
-      assert.equal(intent.saleSharingOptOutEnabled, true);
-      assert.equal(intent.saleSharingOptOutRolloutMode, "all_eligible");
+      assert.equal(intent.saleSharingOptOutEnabled, undefined);
+      assert.equal(intent.saleSharingOptOutRolloutMode, undefined);
       const payload = buildLocalV2DagLambdaDispatchPayload({ scanConfig: config, scanId: `${scanFrom}-${source}` });
       assert.equal(payload.saleSharingOptOut, undefined);
       assert.equal(payload.privacyCaptureProfile, "presence_only_six_workers.v1");
@@ -717,7 +717,7 @@ test("presence-only dispatch rejects a trusted canary override and ignores scan-
   }finally{if(previous===undefined)delete process.env.CERTSCORE_SALE_SHARING_OPT_OUT_ENABLED;else process.env.CERTSCORE_SALE_SHARING_OPT_OUT_ENABLED=previous;}
 });
 
-test('conditional opt-out opt-in preserves the exact Accept and Reject dispatch configurations',()=>{
+test('retired opt-out flags preserve the exact Accept and Reject dispatch configurations',()=>{
  const keys=['CERTSCORE_CONDITIONAL_SALE_SHARING_OPT_OUT_ENABLED','CERTSCORE_SALE_SHARING_OPT_OUT_ENABLED'];const previous=keys.map(k=>process.env[k]);
  try{
   delete process.env.CERTSCORE_CONDITIONAL_SALE_SHARING_OPT_OUT_ENABLED;process.env.CERTSCORE_SALE_SHARING_OPT_OUT_ENABLED='1';
@@ -727,11 +727,11 @@ test('conditional opt-out opt-in preserves the exact Accept and Reject dispatch 
   assert.ok(original.postAcceptObservation);assert.ok(original.postRefusalObservation);
   process.env.CERTSCORE_CONDITIONAL_SALE_SHARING_OPT_OUT_ENABLED='1';
   const conditional=buildLocalV2DagLambdaDispatchPayload({scanConfig:config,scanId:'conditional-scan'});
-  assert.equal(conditional.privacyCaptureProfile,'conditional_opt_out_seven_workers.v1');
+  assert.equal(conditional.privacyCaptureProfile,'presence_only_six_workers.v1');
   assert.deepEqual(conditional.postAcceptObservation,original.postAcceptObservation);
   assert.deepEqual(conditional.postRefusalObservation,original.postRefusalObservation);
   assert.deepEqual(conditional.gpcObservation,original.gpcObservation);
-  assert.equal(conditional.saleSharingOptOut?.exactTargetUrl,original.targetUrl);
+  assert.equal(conditional.saleSharingOptOut,undefined);
   process.env.CERTSCORE_SALE_SHARING_OPT_OUT_ENABLED='0';
   assert.equal(buildLocalV2DagLambdaDispatchPayload({scanConfig:config,scanId:'conditional-scan'}).privacyCaptureProfile,'presence_only_six_workers.v1');
  }finally{keys.forEach((k,i)=>{if(previous[i]===undefined)delete process.env[k];else process.env[k]=previous[i];});}

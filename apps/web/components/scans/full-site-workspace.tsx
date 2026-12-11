@@ -20,7 +20,6 @@ import { FullSiteExecutiveSummary } from "./full-site-executive-summary";
 import type { ExecutiveRuntimeCard } from "../../lib/scans/executive-runtime-cards";
 import { preliminarySiteInventoryMetrics } from "./preliminary-site-inventory-metrics";
 import { FullSiteChoiceSummary } from "./full-site-choice-summary";
-import type { ConsentTrackingTile } from "../../lib/scans/consent-tracking-overview";
 import { SitePriorityReview } from "./site-priority-review";
 import type { ShadowFinding } from "./report-lab/shadow-report-data";
 import { CopyJsonButton } from "./copy-json-button";
@@ -132,7 +131,6 @@ export function FullSiteWorkspace({
   executiveActions,
   homepageTimeline,
   journeyInventory,
-  homepageOptOut,
   rejectJourneys,
   evidenceDirectory,
   homepageVerdict,
@@ -164,7 +162,6 @@ export function FullSiteWorkspace({
   executiveActions?: ReactNode;
   homepageTimeline?: ReactNode;
   journeyInventory?: FullSiteJourneyInventory;
-  homepageOptOut?: ConsentTrackingTile;
   rejectJourneys?: import("../../lib/scans/cross-page-reject-summary").RejectJourneyReport;
   evidenceDirectory?: ReactNode;
   homepageVerdict?: string;
@@ -575,8 +572,7 @@ export function FullSiteWorkspace({
     rejectJourneys={rejectJourneys} withdrawal={overview?.score?.withdrawalAfterAccept} laterRejectReturns={overview?.score?.laterRejectReturns}
     laterWithdrawalReturns={overview?.score?.laterWithdrawalReturns}
     activity={overview?.score?.choiceActivity} rejectCoverage={overview?.score?.rejectCoverage} openPage={openPage} forms={formCount}
-    formsLimited={formsLimited || siteAfterAcceptLimited || Boolean(overview?.score?.choiceCoverage && overview.score.additionalAcceptForms == null)}
-    optOut={homepageOptOut && { ...homepageOptOut, evidence: undefined, caption: homepageOptOut.count == null ? undefined : "Starting page" }} />;
+    formsLimited={formsLimited || siteAfterAcceptLimited || Boolean(overview?.score?.choiceCoverage && overview.score.additionalAcceptForms == null)} />;
   const homePriorities = homepageFindings.map(finding => ({ ...finding, pages: homepageUrl ? [{ id: scanId, url: homepageUrl, homepage: true }] : [] }));
   const cachedPriorities = overview?.score?.priorityReview;
   const priorityFindings = mergeHomepagePriorityFindings(cachedPriorities, homePriorities).map(finding => {

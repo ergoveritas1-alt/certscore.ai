@@ -8,6 +8,7 @@ import { TableScrollHint } from "./compact-scroll-hint";
 import { CopyJsonButton } from "./copy-json-button";
 import { InventoryTypeGlyph } from "./inventory-type-icon";
 import { ReportScoreDoughnut } from "./report-score-doughnut";
+import { AuditResultsSection } from "./audit-results-section";
 
 type Area = LocalAuditRadarSnapshot["areas"][number];
 type Rule = Area["axes"][number]["rules"][number];
@@ -462,21 +463,11 @@ export function LocalAuditSpiderGraphs({ snapshot, reportScanId }: {
   snapshot: LocalAuditRadarSnapshot;
   reportScanId: string;
 }) {
-  const separateCapture = reportScanId !== snapshot.evidenceScanId;
   const formatEvidenceText = makeEvidenceFormatter(snapshot.cookieNames ?? []);
+  const summary = reportScanId !== snapshot.evidenceScanId ? "Local preview using a separate saved six-page ErgoVeritas localhost scan."
+    : `Evidence from this localhost scan · ${snapshot.pageCount ?? 6} pages`;
 
-  return <section id="audit-spider-graphs" aria-labelledby="audit-spider-graphs-title" className="scroll-mt-6 border-t border-zinc-200 bg-white py-5">
-    <details open data-evidence-no-auto-open="" className="group/graphs">
-      <summary className="flex cursor-pointer list-none items-start justify-between gap-3 rounded focus-visible:outline-2 focus-visible:outline-sky-700 [&::-webkit-details-marker]:hidden">
-        <div>
-          <h2 id="audit-spider-graphs-title" className="text-xl font-semibold">Audit results and evidence</h2>
-          <p className="mt-1 text-sm text-slate-600">
-            {separateCapture ? "Local preview using a separate saved six-page ErgoVeritas localhost scan."
-              : `Evidence from this localhost scan · ${snapshot.pageCount ?? 6} pages`}
-          </p>
-        </div>
-        <span aria-hidden="true" className="mr-1 mt-2.5 size-2 shrink-0 rotate-45 border-b border-r border-slate-500 group-open/graphs:rotate-[225deg]" />
-      </summary>
+  return <AuditResultsSection summary={summary}>
       {snapshot.focusedCriterionIds ? <div className="mt-3 space-y-3">
         {snapshot.areas.map(area => <article key={area.name} className="rounded-xl border border-slate-200 p-3 sm:p-4">
           <h3 className="font-semibold">{area.name}</h3>
@@ -505,6 +496,5 @@ export function LocalAuditSpiderGraphs({ snapshot, reportScanId }: {
         </article>)}
       </div>
       </>}
-    </details>
-  </section>;
+  </AuditResultsSection>;
 }

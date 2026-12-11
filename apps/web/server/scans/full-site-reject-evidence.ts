@@ -7,7 +7,14 @@ import { loadFullSiteGraphContext } from "./full-site-graph";
 import { projectCrossPageRejectCaliforniaEvidence } from "./cross-page-reject-california";
 import type { ScanDetailResponse } from "./get-scan-by-id";
 
-type ScopePage = { id: string; url: string; status: string; source: string };
+type ScopePage = {
+  id: string;
+  url: string;
+  status: string;
+  source: string;
+  hasLaterRejectReturn?: boolean;
+  hasLaterWithdrawalReturn?: boolean;
+};
 
 export function presentRejectJourney(journey: FullSiteCrossPageReject): FullSiteCrossPageReject {
   if (journey.result.status !== "observed") return journey;
@@ -16,9 +23,21 @@ export function presentRejectJourney(journey: FullSiteCrossPageReject): FullSite
 }
 
 export async function loadReportScopePages(scanId: string): Promise<ScopePage[]> {
-  const { rows } = await query<{ id: string; target_url: string; status: string; source: string }>(
-    "select id,target_url,status,source from full_site_pages where scan_id=$1 and status='completed' order by (source='homepage') desc,created_at,id", [scanId]);
-  return rows.map(({ id, target_url, status, source }) => ({ id, url: crawlDisplayUrl(target_url), status, source }));
+  const { rows } = await query<{
+    id: string; target_url: string; status: string; source: string;
+    has_later_reject_return: boolean; has_later_withdrawal_return: boolean;
+  }>(
+    `select p.id,p.target_url,p.status,p.source,
+            c.policy_json #> '{fullSiteScore,score,laterRejectReturns,0}' is not null as has_later_reject_return,
+            c.policy_json #> '{fullSiteScore,score,laterWithdrawalReturns,0}' is not null as has_later_withdrawal_return
+       from full_site_pages p left join full_site_crawls c on c.scan_id=p.scan_id
+      where p.scan_id=$1 and p.status='completed'
+      order by (p.source='homepage') desc,p.created_at,p.id`, [scanId]);
+  return rows.map(row => ({
+    id: row.id, url: crawlDisplayUrl(row.target_url), status: row.status, source: row.source,
+    ...(row.has_later_reject_return ? { hasLaterRejectReturn: true } : {}),
+    ...(row.has_later_withdrawal_return ? { hasLaterWithdrawalReturn: true } : {}),
+  }));
 }
 
 export async function loadVerifiedRejectJourneys(input: {

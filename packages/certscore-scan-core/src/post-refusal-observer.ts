@@ -1,5 +1,4 @@
 import { captureKlaroBaseline, type KlaroBaseline } from "./klaro-consent-state.js";
-import { ergoVeritasKlaroAuditRejectTarget, ergoVeritasKlaroRejectTarget, isErgoVeritasCrossPageRejectPair } from "@certscore/contracts";
 import { dispatchWorkerDiscoveredConsentControl } from "./cmp-action-control-proof.js";
 import { takePreparedConsentActionPage, type PreparedConsentActionPage, type DeferredConsentProof } from "./consent-action-browser";
 import { COOKIE_SCRIPT_REJECT_ROLE_SELECTOR } from "./cookiescript-reject-selector.js";
@@ -93,9 +92,7 @@ import {
   type ConsentControlGeometryArtifact,
   type ConsentControlCandidateEvidence,
 } from "./consent-control-geometry.js";
-import { installPublicNetworkGuardRoute, isLocalErgoVeritasHomepageReject, isScopedLocalOneTrustRejectReturn, isScopedLiveKlaroChoiceVisit, localKlaroFixtureOrigin, localLiveKlaroAuditRejectEnabled, localLiveKlaroEnabled } from "./public-network-guard.js";
-import { isLocalKlaroRejectReturnPage } from "@certscore/contracts";
-import { localCrossPageRejectTarget } from "./public-network-guard.js";
+import { installPublicNetworkGuardRoute } from "./public-network-guard.js";
 import { installWebBotAuthRoute } from "./web-bot-auth-routing.js";
 import { diagnoseCmpActionCoverage } from "./cmp-action-coverage.js";
 import {
@@ -280,21 +277,6 @@ export interface PostRefusalObserverInput {
   browserMode?: "headless" | "headed";
   browser?: Browser;
   preparedActionPage?: PreparedConsentActionPage;
-  /** Synthetic pilot. The same context owns both visits to A and the only click on B. */
-  crossPageRejectJourney?: {
-    auditedUrl: string;
-    localScopeScanId?: string;
-    navigationTimeoutMs: number;
-    isolateLoopbackIframe?: boolean;
-    beforeRejectNavigation(context: BrowserContext, page: Page, signal: AbortSignal): Promise<boolean>;
-    beforeRejectAction(page: Page, signal: AbortSignal): Promise<boolean>;
-    afterRejectObservation(page: Page, packet: PostRefusalEvidencePacket, signal?: AbortSignal): Promise<void>;
-  };
-  /** In-memory handoff after a confirmed local fixture Reject. */
-  onLocalRejectReturnState?: (state: Awaited<ReturnType<BrowserContext["storageState"]>>) => void;
-  localLiveKlaroChoiceScanId?: string;
-  localOneTrustRejectScanId?: string;
-  localKlaroRejectExpiryComparison?: boolean;
   deferredProof?: DeferredConsentProof<RejectFirstLayerProof>;
   signal?: AbortSignal;
   /** Legacy preparation notification; it does not establish input dispatch. */
@@ -447,33 +429,7 @@ type RefusalConfirmationState = {
 export async function runPostRefusalObserver(
   input: PostRefusalObserverInput,
 ): Promise<PostRefusalEvidencePacket> {
-  if (input.onLocalRejectReturnState) {
-    const loopback = input.interactionAuthorization.kind === "loopback" &&
-      isLocalKlaroRejectReturnPage(input.url, input.localKlaroRejectExpiryComparison) &&
-      new URL(input.url).origin === localKlaroFixtureOrigin();
-    const live = input.interactionAuthorization.kind === "scan_target" &&
-      input.interactionAuthorization.normalizedUrl === input.url &&
-      isScopedLiveKlaroChoiceVisit(input.url, input.localLiveKlaroChoiceScanId);
-    const oneTrust = input.interactionAuthorization.kind === "loopback" &&
-      isScopedLocalOneTrustRejectReturn(input.url, input.localOneTrustRejectScanId);
-    if ((!loopback && !live && !oneTrust) || input.crawlPageExactUrl !== input.url ||
-        input.crossPageRejectJourney || input.browser || input.preparedActionPage) {
-      throw new Error("later_reject_return_requires_exact_fixture");
-    }
-  }
   const prepared = input.preparedFirstLayer;
-  const ownedCrossPageCanary = input.crossPageRejectJourney && input.interactionAuthorization.kind === "scan_target" &&
-    (localCrossPageRejectTarget(input.crossPageRejectJourney.localScopeScanId, input.crossPageRejectJourney.auditedUrl) === input.url ||
-      process.env.CERTSCORE_ERGOVERITAS_CROSS_PAGE_REJECT_CANARY === "1" &&
-      isErgoVeritasCrossPageRejectPair(input.crossPageRejectJourney.auditedUrl, input.url) ||
-      localLiveKlaroEnabled() && ergoVeritasKlaroRejectTarget(input.crossPageRejectJourney.auditedUrl) === input.url ||
-      localLiveKlaroAuditRejectEnabled() && ergoVeritasKlaroAuditRejectTarget(input.crossPageRejectJourney.auditedUrl) === input.url ||
-      isLocalErgoVeritasHomepageReject(input.crossPageRejectJourney.auditedUrl, input.url, input.parentScanId));
-  if (input.crossPageRejectJourney && (input.interactionAuthorization.kind !== "loopback" && !ownedCrossPageCanary ||
-      input.productionProjectable || prepared || input.preparedActionPage || input.firstLayerProof ||
-      input.deferredProof || input.browser || input.crawlPageExactUrl || input.runtimeGraph)) {
-    throw new Error("cross_page_reject_requires_authorized_isolated_pilot");
-  }
   const preClickTiming = prepared && {} as Partial<Record<
     "proofAcceptedAtMs" | "navigationStartedAtMs" | "resolverStartedAtMs" | "resolverFinishedAtMs" |
     "initialStorageAtMs" | "actionabilityFinishedAtMs" | "confirmationBaselineAtMs" |
@@ -822,12 +778,6 @@ export async function runPostRefusalObserver(
       const launch = chromiumLaunchOptions({
         headless: input.browserMode !== "headed",
       });
-      if (input.crossPageRejectJourney) launch.args = [
-        ...(launch.args ?? []), "--disable-background-networking", "--no-proxy-server",
-        ...(input.crossPageRejectJourney.isolateLoopbackIframe ? ["--site-per-process"] : []),
-        ...(input.crossPageRejectJourney.isolateLoopbackIframe && input.interactionAuthorization.kind === "loopback"
-          ? ["--host-resolver-rules=MAP localhost 127.0.0.1"] : []),
-      ];
       browser = await operation(() => chromium.launch(launch), value => value.close());
       ownsBrowser = true;
     }
@@ -842,15 +792,9 @@ export async function runPostRefusalObserver(
       if (prepared) throw new Error("Reject worker received two browser preparation paths.");
       ({ context, page } = takePreparedConsentActionPage(input.preparedActionPage, needsPublicNetworkGuard, "reject"));
     } else {
-      context = await operation(() => browser!.newContext({ ...browserContextConfiguration, ignoreHTTPSErrors: false,
-        ...(input.crossPageRejectJourney || input.localOneTrustRejectScanId ? { serviceWorkers: "block" as const } : {}),
-      }), value => value.close());
+      context = await operation(() => browser!.newContext({ ...browserContextConfiguration, ignoreHTTPSErrors: false }), value => value.close());
       await operation(() => installWebBotAuthRoute(context!));
-      if (ownedCrossPageCanary) {
-        await operation(() => installPublicNetworkGuardRoute(context!, {
-          env: { CERTSCORE_PUBLIC_NETWORK_GUARD_FORCE: "true" }, signal: effectiveSignal,
-        }));
-      } else if (needsPublicNetworkGuard) await operation(() => installPublicNetworkGuardRoute(context!));
+      if (needsPublicNetworkGuard) await operation(() => installPublicNetworkGuardRoute(context!));
       if (prepared) await operation(() => context!.route("**/*", holdBlank));
       page = await operation(() => context!.newPage(), value => value.close());
     }
@@ -1069,26 +1013,13 @@ export async function runPostRefusalObserver(
         blankSetupStartedAtMs,blankReadyAtMs,proofCheckedAtMs}));
     }
 
-    if (input.crossPageRejectJourney && !await input.crossPageRejectJourney.beforeRejectNavigation(context, page, effectiveSignal)) {
-      return finalize({ resolverFound: false, resolverReason: "cross_page_reject_baseline_or_link_unavailable",
-        registration: unconfirmedRegistration("not_attempted", "cross_page_reject_baseline_or_link_unavailable") });
-    }
     const navigationStartedAtMs = Date.now();
     let navigationResponse: import("playwright").Response | null = null;
     if (preClickTiming) preClickTiming.navigationStartedAtMs = navigationStartedAtMs;
     try {
-      const navigationTimeoutMs = remainingResultBudgetMs(input.crossPageRejectJourney?.navigationTimeoutMs ?? 15_000);
+      const navigationTimeoutMs = remainingResultBudgetMs(15_000);
       if (navigationTimeoutMs <= 0 || effectiveSignal?.aborted) throw effectiveSignal?.reason ?? new Error("Navigation budget exhausted.");
       navigationResponse = await page.goto(observationTargetUrl, { waitUntil: "commit", timeout: navigationTimeoutMs });
-      if (input.crossPageRejectJourney && (!navigationResponse?.ok() || navigationResponse.url() !== input.url ||
-        navigationResponse.fromServiceWorker() || navigationResponse.request().redirectedFrom())) {
-        return finalize({ resolverFound: false, resolverReason: "cross_page_reject_document_unverified",
-          registration: unconfirmedRegistration("not_attempted", "cross_page_reject_document_unverified") });
-      }
-      if (input.crossPageRejectJourney && !await input.crossPageRejectJourney.beforeRejectAction(page, effectiveSignal)) {
-        return finalize({ resolverFound: false, resolverReason: "cross_page_reject_preflight_stopped",
-          registration: unconfirmedRegistration("not_attempted", "cross_page_reject_preflight_stopped") });
-      }
       const redirectResolution = interactionDiagnostics.navigation.redirectResolution;
       interactionDiagnostics.navigation = {
         outcome: "completed",
@@ -1119,7 +1050,7 @@ export async function runPostRefusalObserver(
       };
       if (!recovery.recovered) {
         if (
-          !input.crossPageRejectJourney && !effectiveSignal?.aborted && remainingResultBudgetMs(1_000) > 0 &&
+          !effectiveSignal?.aborted && remainingResultBudgetMs(1_000) > 0 &&
           ownsBrowser &&
           input.browserMode !== "headed" &&
           shouldRetryNavigationWithHeaded(error)
@@ -2449,15 +2380,6 @@ export async function runPostRefusalObserver(
         : {}),
       observations,
     });
-    if (input.crossPageRejectJourney) {
-      await input.crossPageRejectJourney.afterRejectObservation(page, packet, baseSignal);
-    }
-    if (input.onLocalRejectReturnState && context && packet.refusalRegistration.refusalExercised &&
-        packet.refusalRegistration.status === "confirmed" && page.url() === input.url && !sourceDocumentChanged) {
-      const state = await readWithinActionBoundary(() => context!.storageState(), undefined,
-        Math.min(resultBudgetDeadlineAtMs ?? Infinity, Date.now() + 750), baseSignal).catch(() => undefined);
-      if (state) input.onLocalRejectReturnState(state);
-    }
     return packet;
   } catch (error) {
     if (!(error instanceof ActionOperationStopped) || (prepared && !firstLayerProof)) throw error;

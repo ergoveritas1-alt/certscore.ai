@@ -101,8 +101,6 @@ import {
   runLocalV2DagLambdaShardedArtifactChain,
   runCmpPreferencesArtifactChain,
   retainCmpPreferencesPacket,
-  retainSaleSharingOptOutPacket,
-  authorizeSaleSharingCanaryStage,
   sendLocalV2DagLambdaResultMessage,
   serializeCanonicalEvidenceBundle,
   unwrapLocalV2DagLambdaDispatchEvent,
@@ -2495,7 +2493,6 @@ async function runCoordinatorFixture(input: {
   conditionalOptOut?: boolean;
   redHatOptOut?: boolean;
   redHatGate?: ReturnType<typeof redHatCanaryFixture> | null;
-  productionGate?: Parameters<typeof authorizeSaleSharingCanaryStage>[2];
   boundOptOutControls?: boolean;
   conditionalDeadlineMs?: number;
   bothActions?: boolean;
@@ -2914,11 +2911,6 @@ async function runCoordinatorFixture(input: {
       lambdaClient,
       s3Client,
       s3GetClient,
-      ...(input.redHatOptOut?{canary:{redHat:input.redHatGate??{grant:null}}}:{}),
-      ...(input.productionGate?{canary:input.productionGate}:{}),
-      ...(canaryCampaign?{canary:{campaign:canaryCampaign,runtime:{buildGitSha:canaryAuthorization!.buildGitSha,functionVersion:"42",region:"us-west-1",memoryMb:3008},ledger:{
-        async read(key:string){return key.endsWith("/dispatch.json")?{authorization:canaryAuthorization}:null;},async create(){},
-      }}}:{}),
     });
     const bundle = parseCanonicalEvidenceArtifact(await readFile(path.join(artifactRoot, "CanonicalEvidenceBundle.json"))) as Record<string, any>;
     return { actionCalls, workerCalls, workerPayloads, payload, artifactRoot, bundle, result, uploads, clickReserves, workerStartedMs, workerVerifiedReceipts };
@@ -6156,110 +6148,15 @@ test("handler retains the bounded network guard reason in internal failure diagn
 });
 
 
-test("sale/sharing opt-out authorization cannot reuse a different scan, target, or unsharded run",()=>{
-  const config={policyVersion:"bounded_sale_sharing_opt_out.v1",enabled:true,scanId:"scan-local-1",exactTargetUrl:"https://example.com/"};
-  for(const patch of [{scanId:"different"},{exactTargetUrl:"https://example.com/other"}])assert.throws(()=>parseLocalV2DagLambdaDispatchPayload(validPayload({orchestrationMode:"sharded",saleSharingOptOut:{...config,...patch}})));
-  assert.throws(()=>parseLocalV2DagLambdaDispatchPayload(validPayload({orchestrationMode:"single",saleSharingOptOut:config})));
-  const parent=parseLocalV2DagLambdaDispatchPayload(validPayload({orchestrationMode:"sharded",saleSharingOptOut:config}));
-  assert.deepEqual(parent.saleSharingOptOut,config);
-});
-for(const optOut of ["complete","hang","wrong_hash","wrong_target","redirected","policy_downgrade","bad_redirect"] as const) for(const enabled of [true,false]) {
-  test(`sale/sharing opt-out barrier verifies original bytes without tail wait: ${optOut}, enabled=${enabled}`,async()=>{
-    const oldFlag=process.env.CERTSCORE_SALE_SHARING_OPT_OUT_ENABLED,oldBucket=process.env.CERTSCORE_V2_DAG_LAMBDA_ARTIFACT_BUCKET;
-    process.env.CERTSCORE_SALE_SHARING_OPT_OUT_ENABLED=enabled?"1":"0";process.env.CERTSCORE_V2_DAG_LAMBDA_ARTIFACT_BUCKET="test-bucket";
-    let root:string|undefined;
-    try {
-      const scanId=`opt-out-${optOut}-${enabled}`,start=Date.now();
-      if(["redirected","policy_downgrade","bad_redirect"].includes(optOut)){
-        await assert.rejects(runCoordinatorFixture({scanId,optOut,action:"none",dispatchDelayMs:1000,consentBundle:coordinatorConsentBundle(scanId,{inspectionCompleted:true,acceptControlObserved:false})}));
-        return; // Unscoped v2 now stops at authorization, before any lane dispatch.
-      }
-      const result=await runCoordinatorFixture({scanId,optOut,action:"none",dispatchDelayMs:1000,consentBundle:coordinatorConsentBundle(scanId,{inspectionCompleted:true,acceptControlObserved:false})});root=result.artifactRoot;
-      assert.ok(Date.now()-start<1500,"No extra action tail wait");
-      assert.equal(result.workerCalls.includes("sale_sharing_opt_out"),enabled);
-      const joined=optOut==="complete"||optOut==="redirected";
-      assert.equal(Boolean(result.bundle.saleSharingOptOut),enabled&&joined);
-      assert.equal(result.bundle.saleSharingOptOutLaneOutcome?.status,!enabled?undefined:joined?"joined":"limited");
-      if(enabled&&optOut==="redirected")assert.equal(result.bundle.saleSharingOptOut?.evidence.actionTargetUrl,"https://www.example.com/");
-      assert.equal(result.bundle.runtimeCoverage.coverageStatus,"usable");
-    } finally {
-      if(oldFlag===undefined)delete process.env.CERTSCORE_SALE_SHARING_OPT_OUT_ENABLED;else process.env.CERTSCORE_SALE_SHARING_OPT_OUT_ENABLED=oldFlag;
-      if(oldBucket===undefined)delete process.env.CERTSCORE_V2_DAG_LAMBDA_ARTIFACT_BUCKET;else process.env.CERTSCORE_V2_DAG_LAMBDA_ARTIFACT_BUCKET=oldBucket;
-      if(root)await rm(root,{recursive:true,force:true});
-    }
-  });
-}
-
-test("sale/sharing retention rejects an oversized valid v2 packet before filesystem or S3 writes",async()=>{
-  const root=await mkdtemp(path.join(os.tmpdir(),"optout-size-cap-"));
-  const artifactRoot=path.join(root,"must-not-be-created");let uploads=0;
-  try{
-    const policyVersion="bounded_sale_sharing_opt_out.v2-apex-www",redirectAuthorization={version:"sale_sharing_apex_www.v1",alternateTargetUrl:"https://www.example.com/"};
-    const payload=parseLocalV2DagLambdaDispatchPayload(validPayload({orchestrationMode:"worker",workerLane:"sale_sharing_opt_out",parentDispatchSha256:"e".repeat(64),
-      saleSharingOptOut:{policyVersion,enabled:true,scanId:"scan-local-1",exactTargetUrl:"https://example.com/",redirectAuthorization}}));
-    const packet={contractVersion:"certscore.sale-sharing-opt-out-evidence.v2",policyVersion,scanId:payload.scanId,parentDispatchSha256:payload.parentDispatchSha256,targetUrl:payload.targetUrl,
-      redirectAuthorization,actionTargetUrl:payload.targetUrl,tlsValidated:true,redirectProof:null,documentToken:"loader",
-      startedAt:"2026-10-23T00:00:00Z",confirmedAt:"2026-10-23T00:00:01Z",completedAt:"2026-10-23T00:00:02Z",status:"complete",recipeVersion:"test",provider:"OneTrust",
-      actionCount:1,submitted:true,registration:"confirmed",before:{sectionId:8,sale:2,sharing:2},after:{sectionId:8,sale:1,sharing:1},observationWindowMs:500,captureComplete:true,truncated:false,limitations:[],
-      requests:Array.from({length:32},()=>({hostname:"ads.example.com",vendor:"Example",purpose:"advertising",httpStatus:204,msAfterConfirmation:300,
-        collectionEvidence:{contractVersion:"canonical_advertising_collection.v1",endpointSha256:"a".repeat(64),registryVersion:"test",ruleIds:Array.from({length:16},(_,i)=>`${i}-${"r".repeat(190)}`)}}))};
-    await assert.rejects(retainSaleSharingOptOutPacket(payload,packet,{artifactRoot,s3Client:{async send(){uploads++;return {$metadata:{}};}}}),/sale_sharing_packet_metadata_invalid/);
-    assert.equal(uploads,0);
-    await assert.rejects(readFile(path.join(artifactRoot,"SaleSharingOptOutEvidencePacket.json")),{code:"ENOENT"});
-  }finally{await rm(root,{recursive:true,force:true});}
+test("legacy sale/sharing options are ignored and worker jobs are rejected", () => {
+  const saleSharingOptOut = { policyVersion: "bounded_sale_sharing_opt_out.v1", enabled: true, scanId: "scan-local-1", exactTargetUrl: "https://example.com/" };
+  const parent = parseLocalV2DagLambdaDispatchPayload(validPayload({ orchestrationMode: "sharded", saleSharingOptOut }));
+  assert.equal(parent.saleSharingOptOut, undefined);
+  assert.throws(() => parseLocalV2DagLambdaDispatchPayload(validPayload({
+    orchestrationMode: "worker", workerLane: "sale_sharing_opt_out", saleSharingOptOut,
+  })), /sale_sharing_opt_out_worker_retired/);
 });
 
-test("sale/sharing worker retains a terminal packet through cleanup within its existing five-second cap",{timeout:7000},async()=>{
-  const root=await mkdtemp(path.join(os.tmpdir(),"optout-artifact-reserve-"));
-  // Public literal avoids DNS in this injected, no-network timing fixture.
-  let publications=0;
-  try {
-    const result=await handler(validPayload({orchestrationMode:"worker",workerLane:"sale_sharing_opt_out",targetUrl:"https://8.8.8.8/",hostname:"8.8.8.8",parentDispatchSha256:"e".repeat(64),
-      saleSharingOptOut:{policyVersion:"bounded_sale_sharing_opt_out.v1",enabled:true,scanId:"scan-local-1",exactTargetUrl:"https://8.8.8.8/"}}),{
-      workspaceRoot:root,
-      runArtifactChain:async(_payload,options)=>{
-        await new Promise(resolve=>setTimeout(resolve,2800));
-        options.onScanCoreComplete?.();
-        // A terminal capture's cleanup/upload previously raced the four-second
-        // artifact deadline even though the worker still had approved reserve.
-        await new Promise(resolve=>setTimeout(resolve,1350));
-        options.artifactSignal?.throwIfAborted();
-        return {artifactPointers:{saleSharingOptOutPacketUri:"s3://test-bucket/verified.json"},artifactMetadata:{saleSharingOptOutPacketUri:{sha256:"a".repeat(64),sizeBytes:100}},phaseTimings:[]};
-      },sqsClient:{async send(){publications++;return {$metadata:{}};}},
-    });
-    assert.equal(result.status,"completed");
-    assert.equal(result.workerLane,"sale_sharing_opt_out");
-    assert.equal(result.artifactPointers?.saleSharingOptOutPacketUri,"s3://test-bucket/verified.json");
-    assert.equal(publications,0,"Worker never independently publishes a customer report");
-  } finally {await rm(root,{recursive:true,force:true});}
-});
-
-
-test("retired sale/sharing exact-route coordinator dispatch fails closed even for a valid prior grant", async () => {
-  const scanId = "retired-exact-route";
-  await assert.rejects(runCoordinatorFixture({
-    scanId, optOut: "complete", routeCase: "valid", action: "none", dispatchDelayMs: 1_000,
-    consentBundle: coordinatorConsentBundle(scanId, {inspectionCompleted: true, acceptControlObserved: false}),
-  }), /sale_sharing_route_not_supported_for_new_scan/);
-});
-
-test("sale/sharing exact-route retention preserves hashed bytes and rejects a mismatched parent before writes",async()=>{
-  const root=await mkdtemp(path.join(os.tmpdir(),"exact-route-retention-")),oldBucket=process.env.CERTSCORE_V2_DAG_LAMBDA_ARTIFACT_BUCKET;
-  process.env.CERTSCORE_V2_DAG_LAMBDA_ARTIFACT_BUCKET="test-bucket";let uploads=0;
-  try{
-    const packet=exactRouteEvidenceFixture();
-    const payload=parseLocalV2DagLambdaDispatchPayload(validPayload({scanId:packet.scanId,callbackCorrelationId:packet.scanId,targetUrl:packet.targetUrl,hostname:"jaguar.com",orchestrationMode:"worker",workerLane:"sale_sharing_opt_out",parentDispatchSha256:packet.parentDispatchSha256,
-      saleSharingOptOut:{policyVersion:SALE_SHARING_EXACT_ROUTE_POLICY,enabled:true,scanId:packet.scanId,exactTargetUrl:packet.targetUrl,exactRouteAuthorization:packet.exactRouteAuthorization}}));
-    const s3Client={async send(command:any){uploads++;const bytes=Buffer.from(command.input.Body);assert.deepEqual(JSON.parse(bytes.toString()).exactRouteProof,packet.exactRouteProof);assert.equal(command.input.Metadata.sha256,createHash("sha256").update(bytes).digest("hex"));return {$metadata:{}};}};
-    const result=await retainSaleSharingOptOutPacket(payload,packet,{artifactRoot:root,s3Client});
-    const saved=await readFile(path.join(root,"SaleSharingOptOutEvidencePacket.json"));
-    assert.equal(result.artifactMetadata?.saleSharingOptOutPacketUri?.sizeBytes,saved.length);
-    assert.equal(result.artifactMetadata?.saleSharingOptOutPacketUri?.sha256,createHash("sha256").update(saved).digest("hex"));
-    assert.notEqual(postRefusalParentDispatchSha256(payload),postRefusalParentDispatchSha256({...payload,saleSharingOptOut:undefined}),"grant is included in parent hash");
-    await assert.rejects(retainSaleSharingOptOutPacket(payload,{...packet,parentDispatchSha256:"f".repeat(64)},{artifactRoot:path.join(root,"rejected"),s3Client}),/sale_sharing_packet_binding_mismatch/);
-    assert.equal(uploads,1);
-  }finally{if(oldBucket===undefined)delete process.env.CERTSCORE_V2_DAG_LAMBDA_ARTIFACT_BUCKET;else process.env.CERTSCORE_V2_DAG_LAMBDA_ARTIFACT_BUCKET=oldBucket;await rm(root,{recursive:true,force:true});}
-});
 
 test("presence-only profile blocks optional injection and preserves independent GPC and parent binding", async () => {
   const previous=process.env.CERTSCORE_CMP_PREFERENCE_INSPECTION_ENABLED;
@@ -6377,102 +6274,25 @@ test("GPC product coordinator derives one packet from existing original-byte rea
   }
 });
 
-test('conditional opt-out preserves both actions, shares one verified source read and never waits at publication',async()=>{
+test('retired opt-out intent preserves GPC and both same-page actions',async()=>{
  const keys=['CERTSCORE_SALE_SHARING_OPT_OUT_ENABLED',POST_ACCEPT_WORKER_FEATURE_FLAG,POST_REFUSAL_REJECT_WORKER_FEATURE_FLAG,'CERTSCORE_V2_DAG_LAMBDA_ARTIFACT_BUCKET'];const previous=keys.map(k=>process.env[k]);keys.forEach(k=>{process.env[k]=k.endsWith('ARTIFACT_BUCKET')?'test-bucket':'1';});
- try{for(const mode of ['confirmed','complete','wrong_hash','wrong_target','hang','unsupported','deadline'] as const){
+ try{for(const mode of ['confirmed','unsupported'] as const){
   const scanId=`conditional-${mode}`,baseline=gpcRuntimeFixture({enabled:false,url:'https://example.com/'}),gpc=gpcRuntimeFixture({enabled:true,url:'https://example.com/'});baseline.scanId=gpc.scanId=scanId;baseline.domSnapshots=[{...runtimeSnapshotFixture(),url:baseline.url}];
   const consent=conditionalConsentFixture(scanId);if(mode==='unsupported')consent.consentUiObservations[0]!.controls[0]!.tagName='a';
   const reads:string[]=[];
-  const result=await runCoordinatorFixture({scanId,conditionalOptOut:true,boundOptOutControls:mode==='confirmed',conditionalDeadlineMs:mode==='deadline'?1:60_000,optOut:mode==='unsupported'||mode==='deadline'?'complete':mode,bothActions:true,action:'completed',dispatchDelayMs:0,consentBundle:consent,gpcPair:{baseline,gpc},onRead:key=>reads.push(key)});
+  const result=await runCoordinatorFixture({scanId,conditionalOptOut:true,boundOptOutControls:mode==='confirmed',conditionalDeadlineMs:60_000,optOut:mode==='unsupported'?'complete':mode,bothActions:true,action:'completed',dispatchDelayMs:0,consentBundle:consent,gpcPair:{baseline,gpc},onRead:key=>reads.push(key)});
   try{
-   const dispatched=!['unsupported','deadline'].includes(mode);
-   assert.deepEqual([...result.workerCalls].sort(),[...PRESENCE_ONLY_WORKER_LANES,...(dispatched?['sale_sharing_opt_out']:[])].sort());
-   assert.ok(result.bundle.postAcceptEvidence);assert.ok(result.bundle.postRefusalLaneOutcome);assert.ok(result.bundle.gpcResponseAssessment);
-   assert.equal(reads.filter(key=>key.endsWith('/consent_proof/CanonicalEvidenceBundle.json')).length,1);
-   const manifest=JSON.parse(await readFile(path.join(result.artifactRoot,'LocalV2DagLambdaManifest.json'),'utf8'));
-   assert.equal(manifest.conditionalOptOutDecision.version,'conditional_opt_out_dispatch.v3');
-   assert.equal(manifest.conditionalOptOutDecision.status,dispatched?'dispatched':'skipped');
-   assert.equal(manifest.conditionalOptOutDecision.reason,mode==='deadline'?'insufficient_remaining_time':mode==='unsupported'?'unsupported_or_unverified_control':'supported_control');
-   if(mode==='confirmed'){assert.equal(result.bundle.saleSharingOptOut.evidence.registration,'confirmed');assert.equal(result.bundle.saleSharingOptOut.evidence.controlPolicy,'explicit_opt_out_controls.v1');}
-   assert.equal(manifest.conditionalOptOutDecision.controlObserved,true);
-   assert.equal(manifest.conditionalOptOutDecision.supportedRoute,mode!=='unsupported');
-   if(dispatched)assert.ok(manifest.conditionalOptOutDecision.remainingTimeMs>=5000);
-   if(mode==='complete')assert.equal(result.bundle.saleSharingOptOut.evidence.status,'unsupported');
-   else if(mode!=='confirmed')assert.equal(result.bundle.saleSharingOptOut,undefined);
-   assert.equal(result.uploads.filter(p=>p.endsWith('/LocalV2DagLambdaManifest.json')).length,1);
+   assert.deepEqual([...result.workerCalls].sort(), [...PRESENCE_ONLY_WORKER_LANES].sort());
+   assert.ok(result.bundle.postAcceptEvidence);
+   assert.ok(result.bundle.postRefusalLaneOutcome);
+   assert.ok(result.bundle.gpcResponseAssessment);
+   assert.equal(reads.filter(key => key.endsWith('/consent_proof/CanonicalEvidenceBundle.json')).length, 1);
+   assert.equal(result.bundle.saleSharingOptOut, undefined);
+   assert.equal(result.bundle.saleSharingOptOutLaneOutcome, undefined);
   }finally{await rm(result.artifactRoot,{recursive:true,force:true});}
  }}finally{keys.forEach((k,i)=>{if(previous[i]===undefined)delete process.env[k];else process.env[k]=previous[i];});}
 });
 
-
-test('Retired Red Hat opt-out grants cannot dispatch or change independent Accept and Reject',async()=>{
- const keys=['CERTSCORE_REDHAT_OPT_OUT_RELOAD_ENABLED','CERTSCORE_SALE_SHARING_OPT_OUT_ENABLED',POST_ACCEPT_WORKER_FEATURE_FLAG,POST_REFUSAL_REJECT_WORKER_FEATURE_FLAG,'CERTSCORE_V2_DAG_LAMBDA_ARTIFACT_BUCKET'];
- const previous=keys.map(k=>process.env[k]);keys.forEach(k=>{process.env[k]=k.endsWith('ARTIFACT_BUCKET')?'test-bucket':'1';});
- try{for(const mode of ['disabled','no-grant','approved','stalled'] as const){
-  process.env.CERTSCORE_REDHAT_OPT_OUT_RELOAD_ENABLED=mode==='disabled'?'0':'1';
-  const scanId=`redhat-coordinator-${mode}`,consent=conditionalConsentFixture(scanId);consent.consentUiObservations[0]!.documentUrl='https://www.redhat.com/en';
-  const baseline=gpcRuntimeFixture({enabled:false,url:'https://redhat.com/'}),gpc=gpcRuntimeFixture({enabled:true,url:'https://redhat.com/'});baseline.scanId=gpc.scanId=scanId;baseline.domSnapshots=[{...runtimeSnapshotFixture(),url:baseline.url}];
-  const reads:string[]=[];
-  const gate=redHatCanaryFixture(scanId);
-  if(mode==='stalled')gate.ledger.read=()=>new Promise(()=>{});
-  const result=await runCoordinatorFixture({scanId,gpcPair:{baseline,gpc},redHatOptOut:true,redHatGate:mode==='no-grant'?null:gate,conditionalOptOut:true,optOut:'complete',bothActions:true,action:'completed',dispatchDelayMs:0,consentBundle:consent,onRead:key=>reads.push(key)});
-  try{
-   assert.equal(result.workerCalls.filter(l=>l==='sale_sharing_opt_out').length,0);
-   assert.deepEqual(result.actionCalls.sort(),['accept_observation','reject_observation']);
-   for(const p of result.workerPayloads.filter(p=>['accept_observation','reject_observation'].includes(p.workerLane)))assert.equal(p.parentDispatchSha256,postRefusalParentDispatchSha256(result.payload));
-   assert.equal(reads.filter(k=>k.endsWith('/consent_proof/CanonicalEvidenceBundle.json')).length,1);
-   const manifest=JSON.parse(await readFile(path.join(result.artifactRoot,'LocalV2DagLambdaManifest.json'),'utf8'));
-   assert.equal(result.bundle.saleSharingOptOut,undefined);
-   assert.equal(result.bundle.saleSharingOptOutLaneOutcome,undefined);
-   assert.equal(manifest.executedSaleSharingOptOut,undefined);
-   assert.equal(manifest.conditionalOptOutDecision.status,'skipped');
-   assert.equal(manifest.conditionalOptOutDecision.reason,'unsupported_or_unverified_control');
-   assert.equal(gate.claims.size,0);
-   assert.equal(result.uploads.filter(p=>p.endsWith('/LocalV2DagLambdaManifest.json')).length,1);
-  }finally{await rm(result.artifactRoot,{recursive:true,force:true});}
- }}finally{keys.forEach((k,i)=>{if(previous[i]===undefined)delete process.env[k];else process.env[k]=previous[i];});}
-});
-
-
-test('Retired Red Hat worker is blocked while historical packets still enforce source and parent binding',async()=>{
- const packet=structuredClone(redHatPacketFixture),root=await mkdtemp(path.join(os.tmpdir(),'redhat-retention-'));
- const keys=['CERTSCORE_REDHAT_OPT_OUT_RELOAD_ENABLED','CERTSCORE_V2_DAG_LAMBDA_ARTIFACT_BUCKET'],prior=keys.map(k=>process.env[k]);let uploads=0;
- const payload=parseLocalV2DagLambdaDispatchPayload(validPayload({scanId:packet.scanId,callbackCorrelationId:packet.scanId,targetUrl:packet.targetUrl,hostname:'redhat.com',awsRegion:'us-west-1',functionName:'certscore-redhat-fixture:42',privacyCaptureProfile:CONDITIONAL_OPT_OUT_CAPTURE_PROFILE,orchestrationMode:'worker',workerLane:'sale_sharing_opt_out',parentDispatchSha256:packet.parentDispatchSha256,
-  saleSharingOptOut:{policyVersion:packet.policyVersion,enabled:true,scanId:packet.scanId,exactTargetUrl:packet.targetUrl,redHatAuthorization:packet.redHatChoice.source}}));
- try{
-  delete process.env.CERTSCORE_REDHAT_OPT_OUT_RELOAD_ENABLED;
-  await assert.rejects(authorizeSaleSharingCanaryStage(payload,'worker'),/sale_sharing_route_not_supported_for_new_scan/);
-  process.env.CERTSCORE_REDHAT_OPT_OUT_RELOAD_ENABLED='1';process.env.CERTSCORE_V2_DAG_LAMBDA_ARTIFACT_BUCKET='test-bucket';
-  const gate=redHatCanaryFixture(packet.scanId);
-  await gate.ledger.create(`v2-dag-lambda/local/redhat-opt-out-canary/${packet.scanId}/coordinator.json`,{grant:gate.grant,parentDispatchSha256:packet.parentDispatchSha256,source:packet.redHatChoice.source});
-  await assert.rejects(authorizeSaleSharingCanaryStage(payload,'worker',{redHat:gate}),/sale_sharing_route_not_supported_for_new_scan/);
-  const s3Client={async send(){uploads++;return {};}};
-  await retainSaleSharingOptOutPacket(payload,packet,{artifactRoot:root,s3Client});
-  for(const changed of [{...packet,parentDispatchSha256:'f'.repeat(64)},{...packet,redHatChoice:{...packet.redHatChoice,source:{...packet.redHatChoice.source,sourceSha256:'f'.repeat(64)}}}]){
-   await assert.rejects(retainSaleSharingOptOutPacket(payload,changed,{artifactRoot:root,s3Client}),/sale_sharing_packet_binding_mismatch/);
-  }
-  assert.equal(uploads,1);
- }finally{keys.forEach((k,i)=>{if(prior[i]===undefined)delete process.env[k];else process.env[k]=prior[i];});await rm(root,{recursive:true,force:true});}
-});
-
-
-test('ordinary Red Hat scans retain independent consent without site-specific opt-out claims',async()=>{
- const keys=['CERTSCORE_REVIEWED_OPT_OUT_ROLLOUT_ENABLED','CERTSCORE_REDHAT_OPT_OUT_RELOAD_ENABLED','CERTSCORE_SALE_SHARING_OPT_OUT_ENABLED',POST_ACCEPT_WORKER_FEATURE_FLAG,POST_REFUSAL_REJECT_WORKER_FEATURE_FLAG,'CERTSCORE_V2_DAG_LAMBDA_ARTIFACT_BUCKET'];
- const old=keys.map(k=>process.env[k]);for(const k of keys)process.env[k]=k.endsWith('ARTIFACT_BUCKET')?'test-bucket':'1';
- try {
-  const scanId='redhat-production-integration',consent=conditionalConsentFixture(scanId);consent.consentUiObservations[0]!.documentUrl='https://www.redhat.com/en';
-  const baseline=gpcRuntimeFixture({enabled:false,url:'https://redhat.com/'}),gpc=gpcRuntimeFixture({enabled:true,url:'https://redhat.com/'});baseline.scanId=gpc.scanId=scanId;baseline.domSnapshots=[{...runtimeSnapshotFixture(),url:baseline.url}];
-  const gate=redHatCanaryFixture(scanId);gate.approval.value=null;
-  const productionGate={ledger:gate.ledger,runtime:gate.runtime};
-  const result=await runCoordinatorFixture({scanId,gpcPair:{baseline,gpc},redHatOptOut:true,redHatGate:null,productionGate,conditionalOptOut:true,optOut:'complete',bothActions:true,action:'completed',dispatchDelayMs:0,consentBundle:consent});
-  try {
-   assert.equal(result.workerCalls.filter(l=>l==='sale_sharing_opt_out').length,0);assert.deepEqual(result.actionCalls.sort(),['accept_observation','reject_observation']);
-   assert.equal(gate.claims.size,0);
-   assert.equal(result.bundle.saleSharingOptOut,undefined);
-   assert.equal(result.uploads.filter(p=>p.endsWith('/LocalV2DagLambdaManifest.json')).length,1);
-  } finally {await rm(result.artifactRoot,{recursive:true,force:true});}
- } finally {keys.forEach((k,i)=>{if(old[i]===undefined)delete process.env[k];else process.env[k]=old[i];});}
-});
 
 test("runtime CMS metadata survives a later lightweight snapshot without replacing terminal evidence", async () => {
   const id = "runtime-cms-metadata-redirect";

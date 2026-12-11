@@ -227,8 +227,6 @@ export interface PostAcceptObserverInput {
   localKlaroStarterWithdrawal?: boolean;
   onWithdrawalReady?: () => void;
   withdrawalDeadlineAtMs?: number;
-  /** Transfer saved state in memory after a completed loopback withdrawal. */
-  onLocalKlaroWithdrawalState?: (state: Awaited<ReturnType<BrowserContext["storageState"]>>) => void;
   localLiveKlaroChoiceScanId?: string;
   /** Bounded operational diagnostics; never consent evidence. */
   onDiagnosticStage?: (stage: string) => void;
@@ -1414,9 +1412,13 @@ export async function runPostAcceptObserver(
             : undefined,
         );
         if (retryExactBoundControl) sourceFrameBinding.assertCurrent();
+        // Keep the selector lookup capped at 600 ms. Osano also needs time
+        // for a fresh confirmation baseline and proof after a button replacement.
+        const boundRecoveryBudgetMs = exactOsanoRecipe === selectedRecipe ? 1_200 : 600;
         const recoveryDeadline = Math.min(
           Math.max(resolverStartedAtMs + actionSearchTimeoutMs, actionReadinessDeadline),
-          retryExactBoundControl ? Math.min(firstLayerProof!.expiresAtMs, resultBudgetDeadlineAtMs ?? Infinity, Date.now() + 600) : Infinity,
+          retryExactBoundControl ? Math.min(firstLayerProof!.expiresAtMs, resultBudgetDeadlineAtMs ?? Infinity,
+            Date.now() + boundRecoveryBudgetMs) : Infinity,
         );
         const remainingRecoveryBudgetMs = () => Math.max(0, recoveryDeadline - Date.now());
         if (remainingRecoveryBudgetMs() === 0) {
@@ -2128,8 +2130,7 @@ export async function runPostAcceptObserver(
           return acceptPacket;
         }
       }
-      input.onLocalKlaroWithdrawal(await observeLocalKlaroWithdrawal(page, input.url, effectiveSignal,
-        input.onLocalKlaroWithdrawalState, liveCanaryScanId));
+      input.onLocalKlaroWithdrawal(await observeLocalKlaroWithdrawal(page, input.url, effectiveSignal, liveCanaryScanId));
     }
     if (!input.observeWithdrawal || !page) return acceptPacket;
     const finishWithdrawal = (withdrawal: NonNullable<PostAcceptEvidencePacket["withdrawal"]>) =>

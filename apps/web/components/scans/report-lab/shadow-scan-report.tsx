@@ -111,7 +111,7 @@ import {
 } from "./shadow-report-data";
 
 type ShadowScanReportProps = {
-  individualSelectionEvidence?: ReactNode;
+
   crawlPageId?: string;
   journeyInventory?: FullSiteJourneyInventory;
   afterDetailedEvidence?: ReactNode;
@@ -1277,11 +1277,7 @@ async function ReportPhaseEvidenceWithPolicyDisclosure({ report, phaseInventorie
     initialFallback={<RuntimeInventoryTable report={report} heading="Services & Resources" />} />;
 }
 
-function IndividualSelectionEvidenceLink() {
-  return <a href="#individual-selection" className="report-evidence-link">View Individual selection evidence</a>;
-}
-
-function TimelineVariant({ report, phaseInventories, allowRestrictedScanOptions, crawlPageId, defaultScanFrom, mode, individualSelectionEvidence, afterDetailedEvidence }: Pick<ShadowScanReportProps, "allowRestrictedScanOptions" | "crawlPageId" | "defaultScanFrom" | "mode" | "phaseInventories" | "individualSelectionEvidence" | "afterDetailedEvidence"> & { report: ShadowReportData }) {
+function TimelineVariant({ report, phaseInventories, allowRestrictedScanOptions, crawlPageId, defaultScanFrom, mode, afterDetailedEvidence }: Pick<ShadowScanReportProps, "allowRestrictedScanOptions" | "crawlPageId" | "defaultScanFrom" | "mode" | "phaseInventories" | "afterDetailedEvidence"> & { report: ShadowReportData }) {
   if (report.fullSite) return <HomepageTimelineVariant report={report} allowRestrictedScanOptions={allowRestrictedScanOptions} defaultScanFrom={defaultScanFrom} mode={mode} />;
   const priorityReview = report.findings.map(finding => ({ ...finding, pages: [{ id: crawlPageId ?? report.scan.id, url: report.scan.url, homepage: true }] }));
   return <ReportInventoryNavigation><div className="mx-auto max-w-[1500px] px-4 py-4 text-zinc-900 sm:px-6" data-single-page-report>
@@ -1312,10 +1308,10 @@ function TimelineVariant({ report, phaseInventories, allowRestrictedScanOptions,
       </section>
     }>
       <ReportPhaseEvidenceWithPolicyDisclosure report={report} phaseInventories={phaseInventories} />
-    </Suspense> : <ReportPhaseEvidence report={report} relatedEvidence={individualSelectionEvidence && <IndividualSelectionEvidenceLink />} initialFallback={<RuntimeInventoryTable report={report} heading="Services & Resources" />} />}
+    </Suspense> : <ReportPhaseEvidence report={report} initialFallback={<RuntimeInventoryTable report={report} heading="Services & Resources" />} />}
     <CollectionSurfacesTable afterAcceptLimited={report.afterAcceptFormsLimited} rows={report.collectionTableRows ?? []} historicalNotice={report.historicalPrivacyNotice} loading={false} pagesWithoutInventory={report.collectionCoverage?.pagesWithoutInventory ?? 1} limitedPages={report.collectionCoverage?.limitedPages ?? 0} />
     <FormDestinationEvidence projection={report.formDestinations} warning={report.formDestinationWarning} />
-    <EvidenceDirectory compact report={report} individualSelectionEvidence={individualSelectionEvidence} hasResourceInventory={Boolean(phaseInventories || report.resourceInventory || report.inventory.length)} />
+    <EvidenceDirectory compact report={report} hasResourceInventory={Boolean(phaseInventories || report.resourceInventory || report.inventory.length)} />
     {afterDetailedEvidence}
   </div></ReportInventoryNavigation>;
 }
@@ -1581,7 +1577,7 @@ export function GpcEvidenceIndexCard({ projection, california = false, requestDe
   );
 }
 
-export function EvidenceDirectory({ report, compact = false, additionalEvidence, individualSelectionEvidence, hasResourceInventory = false }: { report: ShadowReportData; compact?: boolean; additionalEvidence?: ReactNode; individualSelectionEvidence?: ReactNode; hasResourceInventory?: boolean }) {
+export function EvidenceDirectory({ report, compact = false, additionalEvidence, hasResourceInventory = false }: { report: ShadowReportData; compact?: boolean; additionalEvidence?: ReactNode; hasResourceInventory?: boolean }) {
   report = scopeReportPresentation(report);
   const focus = report.reviewFocus ?? resolveReportReviewFocus(undefined, report.scan.originCode);
   const technology = describeSiteTechnology(report.siteMetadata?.observation);
@@ -1670,7 +1666,6 @@ export function EvidenceDirectory({ report, compact = false, additionalEvidence,
               ) : null}
               <EvidenceIndexRows rows={consentRows} sharedEvidence={consentLinks} />
             </details>
-            {individualSelectionEvidence}
             {compact && report.fullSite ? <SitewideEvidenceCard /> : <details className="group/tracking border-b border-r border-zinc-200 p-5">
               <EvidenceSectionHeader title={EVIDENCE_SECTION_TITLES.tracking} recap={evidenceSectionRecap(trackingRows)} badge={<EvidenceHeaderStatus rows={trackingRows} />} />
               <AdTechRequestDetails rows={sameSiteMeasurement} />
@@ -1767,7 +1762,6 @@ export function EvidenceDirectory({ report, compact = false, additionalEvidence,
 }
 
 function VariantBody({
-  individualSelectionEvidence,
   allowRestrictedScanOptions,
   crawlPageId,
   defaultScanFrom,
@@ -1780,7 +1774,6 @@ function VariantBody({
   if (variant === "triage") return <TriageVariant report={report} />;
   if (variant === "timeline") return (
     <TimelineVariant
-      individualSelectionEvidence={individualSelectionEvidence}
       allowRestrictedScanOptions={allowRestrictedScanOptions}
       crawlPageId={crawlPageId}
       defaultScanFrom={defaultScanFrom}
@@ -1796,7 +1789,6 @@ function VariantBody({
 }
 
 export function ShadowScanReport({
-  individualSelectionEvidence,
   header,
   canExportPdf = false,
   crawlPageId,
@@ -1827,11 +1819,11 @@ export function ShadowScanReport({
           ? <NoGoBrowserExtensionRecovery guidance={report.browserGuidance} />
           : <p className="mt-5 font-medium">{report.noGo.recommendedNextAction}</p>}
       </section>
+      {afterDetailedEvidence}
     </main>
   ) : (
     <>
       <VariantBody
-        individualSelectionEvidence={individualSelectionEvidence}
         allowRestrictedScanOptions={allowRestrictedScanOptions}
         crawlPageId={crawlPageId}
         defaultScanFrom={defaultScanFrom}
@@ -1847,7 +1839,7 @@ export function ShadowScanReport({
 
   const homepageRejectJourney = report.resultDisposition !== "no_go"
     ? report.rejectJourneys?.results.find(journey => journey.auditedUrl === report.scan.url) : undefined;
-  const body = report.resultDisposition !== "no_go" && report.fullSite ? <FullSiteWorkspace localScanOrigin={report.scan.execution ? report.scan.origin : undefined} journeyInventory={journeyInventory} rejectJourneys={report.rejectJourneys} homepageOptOut={focus === "ccpa_cpra" ? buildConsentTrackingOverview(report, focus).find(tile => tile.id === "opt-out") : undefined} californiaAssessment={report.californiaPrivacyReview} californiaScore={report.californiaScore} reviewFocus={focus} afterAcceptForms={report.collectionTableRows?.filter(isAfterAcceptForm)} afterAcceptFormsLimited={report.afterAcceptFormsLimited} formDestinationEvidence={<FormDestinationEvidence projection={report.formDestinations} warning={report.formDestinationWarning} />} homepageRuntimeCards={report.executiveRuntimeCards} executiveActions={<ShadowReportShareMenu key="report-actions" fullSite reportUrl={report.scan.reportUrl ?? SHADOW_REPORT_SOURCE_URL} scanId={report.scan.id} siteLabel={report.scan.host} />} homepageTimeline={<ReportPageEventTimeline key="homepage-timeline" relatedEvidence={individualSelectionEvidence && <IndividualSelectionEvidenceLink />} siteJourney={journeyInventory?.journey} journeyControls={journeyInventory?.links} withdrawal={report.withdrawal} events={report.timeline} accept={report.actionTimelines?.accept} reject={report.actionTimelines?.reject} gpc={report.gpcTimeline} rejectJourneys={homepageRejectJourney ? { results: [homepageRejectJourney], missing: 0, inventory: journeyInventory ? undefined : report.rejectJourneys?.inventory } : undefined} />} executiveSnapshot={<SignalSnapshot key="homepage-snapshot" siteOverview report={report} />} evidenceDirectory={<><EvidenceDirectory compact report={report} individualSelectionEvidence={individualSelectionEvidence} />{afterDetailedEvidence}</>} homepageVerdict={report.verdict} homepageHighlightLinks={report.assessmentHighlightLinks} homepageHighlightExpansion={report.assessmentHighlightExpansion} initialNotice={fullSiteNotice} scanId={report.scan.id} requested={report.fullSite} homepageGraph={report.runtimeEvidenceGraph} homepageFindings={report.findings} homepageUrl={report.scan.url} siteMetadata={report.siteMetadata} identity={<ReportIdentity compact enhancedActions workspaceIdentity report={report} />} identityWithoutSharing={<ReportIdentity compact enhancedActions workspaceIdentity hideShare report={report} />} scanNext={<ReportScanNext allowRestrictedScanOptions={allowRestrictedScanOptions} defaultScanFrom={defaultScanFrom} mode={mode} report={report} />}>{homepageContent}</FullSiteWorkspace> : homepageContent;
+  const body = report.resultDisposition !== "no_go" && report.fullSite ? <FullSiteWorkspace localScanOrigin={report.scan.execution ? report.scan.origin : undefined} journeyInventory={journeyInventory} rejectJourneys={report.rejectJourneys} californiaAssessment={report.californiaPrivacyReview} californiaScore={report.californiaScore} reviewFocus={focus} afterAcceptForms={report.collectionTableRows?.filter(isAfterAcceptForm)} afterAcceptFormsLimited={report.afterAcceptFormsLimited} formDestinationEvidence={<FormDestinationEvidence projection={report.formDestinations} warning={report.formDestinationWarning} />} homepageRuntimeCards={report.executiveRuntimeCards} executiveActions={<ShadowReportShareMenu key="report-actions" fullSite reportUrl={report.scan.reportUrl ?? SHADOW_REPORT_SOURCE_URL} scanId={report.scan.id} siteLabel={report.scan.host} />} homepageTimeline={<ReportPageEventTimeline key="homepage-timeline" siteJourney={journeyInventory?.journey} journeyControls={journeyInventory?.links} withdrawal={report.withdrawal} events={report.timeline} accept={report.actionTimelines?.accept} reject={report.actionTimelines?.reject} gpc={report.gpcTimeline} rejectJourneys={homepageRejectJourney ? { results: [homepageRejectJourney], missing: 0, inventory: journeyInventory ? undefined : report.rejectJourneys?.inventory } : undefined} />} executiveSnapshot={<SignalSnapshot key="homepage-snapshot" siteOverview report={report} />} evidenceDirectory={<><EvidenceDirectory compact report={report} />{afterDetailedEvidence}</>} homepageVerdict={report.verdict} homepageHighlightLinks={report.assessmentHighlightLinks} homepageHighlightExpansion={report.assessmentHighlightExpansion} initialNotice={fullSiteNotice} scanId={report.scan.id} requested={report.fullSite} homepageGraph={report.runtimeEvidenceGraph} homepageFindings={report.findings} homepageUrl={report.scan.url} siteMetadata={report.siteMetadata} identity={<ReportIdentity compact enhancedActions workspaceIdentity report={report} />} identityWithoutSharing={<ReportIdentity compact enhancedActions workspaceIdentity hideShare report={report} />} scanNext={<ReportScanNext allowRestrictedScanOptions={allowRestrictedScanOptions} defaultScanFrom={defaultScanFrom} mode={mode} report={report} />}>{homepageContent}</FullSiteWorkspace> : homepageContent;
 
   const reportContent = focus === "ccpa_cpra" && report.resultDisposition !== "no_go" && report.gpcResponse
     ? <GpcInventoryProvider summaryTile={crawlPageId ? buildCrawlPageGpcTile(report.gpcResponse.assessment) : undefined} tile={buildGpcTile(report)}>{body}</GpcInventoryProvider> : body;

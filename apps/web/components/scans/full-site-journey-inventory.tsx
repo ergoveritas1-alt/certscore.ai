@@ -27,13 +27,19 @@ type Journey = FullSiteEvidenceJourney;
 type ScopePages = NonNullable<Awaited<ReturnType<typeof loadReportScopePages>>>;
 type CompletedReport = Exclude<ShadowReportData, { resultDisposition: "no_go" }>;
 
-export function fullSiteJourneyInventory({ report, pages, search }: {
+export function fullSiteJourneyInventory({ report, pages, search, retainedReturns }: {
   report: CompletedReport;
   pages: ScopePages;
   search?: Record<string, string | string[] | undefined>;
+  retainedReturns?: { reject: boolean; withdrawal: boolean };
 }): FullSiteJourneyInventory {
   const value = search?.journey;
-  const availableJourneys = (Object.keys(journeys) as Journey[]).filter(key => key !== "reject-cross-page" || !!report.rejectJourneys?.results.length);
+  const availableJourneys = (Object.keys(journeys) as Journey[]).filter(key => {
+    if (key === "reject-cross-page") return !!report.rejectJourneys?.results.length;
+    if (key === "later-reject") return retainedReturns?.reject ?? pages.some(page => page.hasLaterRejectReturn);
+    if (key === "later-withdrawal") return retainedReturns?.withdrawal ?? pages.some(page => page.hasLaterWithdrawalReturn);
+    return true;
+  });
   const journey = availableJourneys.find(key => key === value) ?? "pre-consent";
   const links = <nav aria-label="Page event timeline view" className="ml-auto flex max-w-full flex-wrap justify-end gap-1">
     {availableJourneys.map(key => {

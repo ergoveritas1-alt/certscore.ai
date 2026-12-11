@@ -22,12 +22,10 @@ import { assessGpcCmpStateComparison } from "@certscore/scan-core/gpc-cmp-state-
 import { isLoopbackPostRefusalTarget } from "@certscore/scan-core/post-refusal-target-authorization";
 import { ERGOVERITAS_HOMEPAGE, runtimeEvidenceClockSchema } from "@certscore/contracts";
 import { boundRuntimeDocumentStatus, getUsableRuntimeVisitSnapshot, reviewedRuntimeViewport, RUNTIME_VIEWPORT_FILENAME, RUNTIME_VIEWPORT_ID } from "@certscore/contracts";
-import {claimReviewedOptOutRollout, reviewedRouteDispatch} from "./reviewed-opt-out-rollout";
-import { conditionalOptOutCandidate, type ConditionalOptOutDecision } from "./conditional-opt-out";
 import {CALIFORNIA_RIGHTS_REVIEW_SCORE_VERSION, CALIFORNIA_COMBINED_OPT_OUT_POLICY} from "@certscore/contracts";
 import { assertPrivacyCaptureProfile, PRESENCE_ONLY_CAPTURE_PROFILE, CONDITIONAL_OPT_OUT_CAPTURE_PROFILE, type PrivacyCaptureProfile } from "@certscore/contracts";
 import { classifyConsentControlLabel, describeCaptureFailure } from "@certscore/contracts";
-import { saleSharingOptOutDispatchSchema, saleSharingOptOutEvidenceSchema, saleSharingOptOutMatchesDispatch, SALE_SHARING_OPT_OUT_POLICY, SALE_SHARING_REDIRECT_POLICY, SALE_SHARING_OPT_OUT_WORKER_BUDGET_MS, SALE_SHARING_OPT_OUT_CAPTURE_BUDGET_MS, SALE_SHARING_OPT_OUT_ARTIFACT_BUDGET_MS, type SaleSharingOptOutDispatch } from "@certscore/contracts";
+import type { SaleSharingOptOutDispatch } from "@certscore/contracts";
 import { cmpPreferenceBudgetMs, cmpPreferenceDispatchSchema, cmpPreferencesEvidenceSchema, CMP_PREFERENCE_JOIN_MS, CMP_PREFERENCE_POLICY_VERSION, type CmpPreferenceDispatch } from "@certscore/contracts";
 import { actionWorkerCheckpoints, retainedActionStage } from "./action-worker-checkpoints.js";
 import { assertOriginalRuntimeVisitForReport, buildRuntimeVisitEligibilityDiagnostic, hasRepresentativeRuntimeEvidence } from "./runtime-representative-evidence.js";
@@ -768,15 +766,10 @@ function parseDebugOverrides(value: unknown): LocalV2DagLambdaDebugOverrides | u
   if (record.oneTrustHiddenActionMode === "off" || record.oneTrustHiddenActionMode === "diagnostic") {
     overrides.oneTrustHiddenActionMode = record.oneTrustHiddenActionMode;
   }
-  const privacyControlUrls = boundedDebugUrlList(record.privacyControlUrls, 3);
-  if (privacyControlUrls.length > 0) {
-    overrides.privacyControlUrls = privacyControlUrls;
-  }
   const expectedConsentScenarios = parseConsentFlowScenarioList(record.expectedConsentScenarios)
     .filter((scenario) =>
       scenario === "accept_all_flow" ||
-      scenario === "reject_all_flow" ||
-      scenario === "privacy_opt_out_flow"
+      scenario === "reject_all_flow"
     )
     .slice(0, 4);
   if (expectedConsentScenarios.length > 0) {
@@ -818,32 +811,6 @@ function boundedDebugInteger(value: unknown, min: number, max: number): number |
   return Number.isFinite(parsed) ? Math.max(min, Math.min(max, Math.trunc(parsed))) : undefined;
 }
 
-function boundedDebugUrlList(value: unknown, max: number): string[] {
-  if (!Array.isArray(value)) {
-    return [];
-  }
-  const urls: string[] = [];
-  for (const entry of value) {
-    const raw = compactString(entry);
-    if (!raw) {
-      continue;
-    }
-    try {
-      const url = new URL(raw);
-      if (url.protocol !== "https:" && url.protocol !== "http:") {
-        continue;
-      }
-      urls.push(url.toString());
-    } catch {
-      continue;
-    }
-    if (urls.length >= max) {
-      break;
-    }
-  }
-  return [...new Set(urls)];
-}
-
 function requireString(record: Record<string, unknown>, field: string) {
   const value = compactString(record[field]);
   if (!value) {
@@ -871,6 +838,7 @@ function parseQueueRegion(queueUrl: string): LocalV2DagLambdaAwsRegion {
 
 export function parseLocalV2DagLambdaDispatchPayload(event: unknown): LocalV2DagLambdaDispatchPayload {
   const record = asRecord(typeof event === "string" ? JSON.parse(event) : event);
+  if (record.workerLane === "sale_sharing_opt_out") throw new Error("sale_sharing_opt_out_worker_retired");
   const scanId = requireString(record, "scanId");
   const resultDisposition = classifyV2DagLambdaResultDisposition({
     resultPurpose: record.resultPurpose,
@@ -883,8 +851,6 @@ export function parseLocalV2DagLambdaDispatchPayload(event: unknown): LocalV2Dag
   const debugOverrides = parseDebugOverrides(record.debugOverrides);
   const policySurfaceSeeds = parsePolicySurfaceSeeds(record.policySurfaceSeeds);
   assertPrivacyCaptureProfile(record);
-  const saleSharingOptOut = record.saleSharingOptOut === undefined ? undefined : saleSharingOptOutDispatchSchema.parse(record.saleSharingOptOut);
-  if (saleSharingOptOut && (saleSharingOptOut.scanId !== scanId || saleSharingOptOut.exactTargetUrl !== record.targetUrl || !["sharded", "worker"].includes(String(record.orchestrationMode)))) throw new Error("Sale/sharing authorization must bind an exact sharded scan target.");
   const fixedScannerRoute = record.fixedScannerRoute === undefined ? undefined : fixedScannerRouteSchema.parse(record.fixedScannerRoute);
   const cmpPreferenceInspection = record.cmpPreferenceInspection !== undefined
     ? cmpPreferenceDispatchSchema.parse(record.cmpPreferenceInspection)
@@ -911,7 +877,7 @@ export function parseLocalV2DagLambdaDispatchPayload(event: unknown): LocalV2Dag
   }
   const payload: LocalV2DagLambdaDispatchPayload = {
     ...(record.resourceInventoryCrawl === true ? {resourceInventoryCrawl:true,resourceInventoryDiscovery:record.resourceInventoryDiscovery === true} : {}),
-    ...([PRESENCE_ONLY_CAPTURE_PROFILE, CONDITIONAL_OPT_OUT_CAPTURE_PROFILE].includes(record.privacyCaptureProfile as PrivacyCaptureProfile) ? {privacyCaptureProfile: record.privacyCaptureProfile as PrivacyCaptureProfile} : {}),
+    ...([PRESENCE_ONLY_CAPTURE_PROFILE, CONDITIONAL_OPT_OUT_CAPTURE_PROFILE].includes(record.privacyCaptureProfile as PrivacyCaptureProfile) ? {privacyCaptureProfile: PRESENCE_ONLY_CAPTURE_PROFILE} : {}),
     artifactOnly: true,
     awsRegion: parseAwsRegion(record.awsRegion),
     callbackCorrelationId: requireString(record, "callbackCorrelationId"),
@@ -928,7 +894,6 @@ export function parseLocalV2DagLambdaDispatchPayload(event: unknown): LocalV2Dag
     processor: LOCAL_V2_DAG_SCAN_PROCESSOR,
     ...(policySurfaceSeeds.length > 0 ? { policySurfaceSeeds } : {}),
     ...(parentDispatchSha256 ? { parentDispatchSha256 } : {}),
-    ...(saleSharingOptOut ? { saleSharingOptOut } : {}),
     ...(cmpPreferenceInspection ? { cmpPreferenceInspection } : {}),
     ...(postAcceptObservation ? { postAcceptObservation } : {}),
     ...(postRefusalObservation ? { postRefusalObservation } : {}),
@@ -1698,8 +1663,8 @@ function isCloudConsentHandoffPayload(payload: LocalV2DagLambdaDispatchPayload) 
 
 export async function writeAndUploadLocalV2DagLambdaArtifacts(input: {
   consentGateShadow?: ProductionConsentGateShadowFields;
-  conditionalOptOutDecision?: ConditionalOptOutDecision;
-  executedSaleSharingOptOut?: SaleSharingOptOutDispatch;
+
+
   artifactRoot: string;
   bundle: CanonicalEvidenceBundle;
   joinedPostAcceptArtifact?: Pick<LocalV2DagLambdaShardResult, "artifactMetadata" | "artifactPointers">;
@@ -1806,7 +1771,7 @@ export async function writeAndUploadLocalV2DagLambdaArtifacts(input: {
     await Promise.all([readiness, remainingUploads]);
   const auxiliaryArtifacts = [...geometryArtifacts, ...remainingArtifacts].sort((left, right) =>
     left.fileName < right.fileName ? -1 : left.fileName > right.fileName ? 1 : 0);
-  await timeLambdaPhase(phaseTimings, "manifest_write", () => writeManifest({ conditionalOptOutDecision: input.conditionalOptOutDecision,executedSaleSharingOptOut:input.executedSaleSharingOptOut,
+  await timeLambdaPhase(phaseTimings, "manifest_write", () => writeManifest({
     artifactRoot,
     auxiliaryArtifacts,
     bundle,
@@ -2318,7 +2283,6 @@ export function postRefusalParentDispatchSha256(
     localCallbackUrl: payload.localCallbackUrl,
     orchestrationMode: payload.orchestrationMode ?? "single",
     ...(payload.policySurfaceSeeds ? { policySurfaceSeeds: payload.policySurfaceSeeds } : {}),
-    ...(payload.saleSharingOptOut ? { saleSharingOptOut: payload.saleSharingOptOut } : {}),
     ...(payload.cmpPreferenceInspection ? { cmpPreferenceInspection: payload.cmpPreferenceInspection } : {}),
     ...(payload.postRefusalObservation
       ? { postRefusalObservation: payload.postRefusalObservation }
@@ -2877,7 +2841,8 @@ export async function runLocalV2DagLambdaPostAcceptArtifactChain(
   let lateFormProgressUpload: Promise<void> | undefined;
   let withdrawalProgressUpload: Promise<void> | undefined;
   const starterFixture = payload.targetEnvironment === "local" && config.interactionAuthorization.kind === "loopback" &&
-    payload.scanId === process.env.CERTSCORE_LOCAL_INDIVIDUAL_SELECTION_SCAN_ID &&
+    payload.scanId === process.env.CERTSCORE_LOCAL_WITHDRAWAL_SCAN_ID &&
+    payload.scanId === process.env.CERTSCORE_FULL_SITE_CROSS_PAGE_REJECT_SCAN_ID &&
     payload.targetUrl.startsWith("https:") && isLocalKlaroFixtureHomepage(payload.targetUrl);
   const recipes = starterFixture ? [{
     artifactVersion: "certscore.post_accept_action_recipe.v1",
@@ -3027,56 +2992,6 @@ export async function runLocalV2DagLambdaPostAcceptArtifactChain(
   };
 }
 
-export async function authorizeSaleSharingCanaryStage(
-  payload: LocalV2DagLambdaDispatchPayload,
-  stage: "coordinator" | "worker",
-  options: Parameters<typeof claimReviewedOptOutRollout>[1] = {},
-) {
-  const config = payload.saleSharingOptOut;
-  if (!config || config.policyVersion === SALE_SHARING_OPT_OUT_POLICY) return;
-  if (config.policyVersion !== SALE_SHARING_REDIRECT_POLICY || !config.rolloutSource) {
-    throw new Error("sale_sharing_route_not_supported_for_new_scan");
-  }
-  await claimReviewedOptOutRollout({
-    stage, scanId: payload.scanId, targetUrl: payload.targetUrl, region: payload.awsRegion,
-    functionName: payload.functionName, dispatch: config,
-    parentDispatchSha256: stage === "coordinator" ? postRefusalParentDispatchSha256(payload) : payload.parentDispatchSha256,
-  }, options);
-}
-
-export async function runSaleSharingOptOutArtifactChain(payload: LocalV2DagLambdaDispatchPayload,
-  options: { artifactRoot: string; s3Client?: S3PutClient; signal?: AbortSignal; artifactSignal?: AbortSignal; deadlineAtMs?: number;
-    onScanCoreComplete?: () => void }): Promise<ArtifactChainResult> {
-  assertPrivacyCaptureProfile(payload);
-  if (payload.workerLane !== "sale_sharing_opt_out" || !payload.saleSharingOptOut ||
-    process.env.CERTSCORE_SALE_SHARING_OPT_OUT_ENABLED !== "1" || !payload.parentDispatchSha256) throw new Error("Sale/sharing opt-out is not authorized.");
-  const memory = Number(process.env.AWS_LAMBDA_FUNCTION_MEMORY_SIZE ?? (process.env.AWS_LAMBDA_FUNCTION_NAME ? "NaN" : "4096"));
-  if (!Number.isFinite(memory) || memory < 512 || memory > 4096) throw new Error("Sale/sharing worker exceeds approved memory budget.");
-  await authorizeSaleSharingCanaryStage(payload,"worker",{signal:options.signal,deadlineAtMs:options.deadlineAtMs});
-  const { runSaleSharingOptOutObserver } = await import("@certscore/scan-core/sale-sharing-opt-out-observer");
-  const packet = await runSaleSharingOptOutObserver({ config: payload.saleSharingOptOut, parentDispatchSha256: payload.parentDispatchSha256, signal: options.signal, deadlineAtMs: options.deadlineAtMs });
-  options.onScanCoreComplete?.();
-  return retainSaleSharingOptOutPacket(payload, packet, options);
-}
-
-/** A stopped observation may still retain verified partial checkpoints during
- * the existing artifact reserve. Overall artifact cancellation always wins. */
-export async function retainSaleSharingOptOutPacket(payload: LocalV2DagLambdaDispatchPayload,
-  packet: unknown, options: { artifactRoot: string; s3Client?: S3PutClient; artifactSignal?: AbortSignal }): Promise<ArtifactChainResult> {
-  options.artifactSignal?.throwIfAborted();
-  const parsed = saleSharingOptOutEvidenceSchema.parse(packet);
-  if (!payload.saleSharingOptOut || !saleSharingOptOutMatchesDispatch(parsed,payload.saleSharingOptOut) || parsed.scanId !== payload.scanId || parsed.targetUrl !== payload.targetUrl || parsed.parentDispatchSha256 !== payload.parentDispatchSha256)
-    throw new Error("sale_sharing_packet_binding_mismatch");
-  const body = Buffer.from(JSON.stringify(parsed));
-  if(body.byteLength>32000)throw new Error("sale_sharing_packet_metadata_invalid");
-  const sha256 = createHash("sha256").update(body).digest("hex");
-  const bucket = requireArtifactBucket(), key = `${artifactKeyPrefix(payload)}/SaleSharingOptOutEvidencePacket.json`;
-  await mkdir(options.artifactRoot, { recursive: true });
-  await writeFile(path.join(options.artifactRoot, "SaleSharingOptOutEvidencePacket.json"), body);
-  await (options.s3Client ?? localV2DagLambdaS3Client(payload.awsRegion)).send(new PutObjectCommand({ Bucket: bucket, Key: key, Body: body, ContentType: "application/json", Metadata: { sha256 } }), { abortSignal: AbortSignal.any([AbortSignal.timeout(500), ...(options.artifactSignal ? [options.artifactSignal] : [])]) });
-  return { artifactPointers: { saleSharingOptOutPacketUri: s3Uri(bucket, key) }, artifactMetadata: { saleSharingOptOutPacketUri: { sha256, sizeBytes: body.byteLength } } };
-}
-
 export async function runCmpPreferencesArtifactChain(payload: LocalV2DagLambdaDispatchPayload,
   options: { artifactRoot: string; s3Client?: S3PutClient; signal?: AbortSignal; artifactSignal?: AbortSignal; deadlineAtMs?: number;
     onScanCoreComplete?: () => void }): Promise<ArtifactChainResult> {
@@ -3119,7 +3034,7 @@ export async function runLocalV2DagLambdaShardedArtifactChain(
     signal?: AbortSignal;
     workspaceRoot?: string;
     /** Trusted dependency injection for offline gate fixtures, never payload. */
-    canary?: Parameters<typeof authorizeSaleSharingCanaryStage>[2];
+
   }
 ): Promise<{
   artifactMetadata: LocalV2DagLambdaArtifactMetadata;
@@ -3128,9 +3043,7 @@ export async function runLocalV2DagLambdaShardedArtifactChain(
   phaseTimings: LocalV2DagLambdaPhaseTiming[];
 }> {
   assertPrivacyCaptureProfile(payload);
-  if(payload.saleSharingOptOut?.rolloutSource)throw Error("reviewed_rollout_requires_verified_consent");
   const coordinatorStartedAtMs = Date.now();
-  await authorizeSaleSharingCanaryStage(payload,"coordinator",{...options.canary,signal:options.signal});
   const workspaceRoot = options.workspaceRoot ?? process.cwd();
   const artifactRoot = path.resolve(workspaceRoot, options.artifactRoot);
   const phaseTimings: LocalV2DagLambdaPhaseTiming[] = [];
@@ -3140,79 +3053,7 @@ export async function runLocalV2DagLambdaShardedArtifactChain(
     ...LOCAL_V2_DAG_LAMBDA_EVIDENCE_WORKER_LANES,
     ...(payload.gpcObservation?.enabled === true ? ["gpc_observation" as const] : []),
   ];
-  // Independent action lane: join exactly once before canonical publication.
-  // Its failure limits CMP coverage and cannot poison verified passive lanes.
-  let optOutStartedAt = Date.now();
-  const optOutController = new AbortController();
-  const conditionalOptOut = payload.privacyCaptureProfile === CONDITIONAL_OPT_OUT_CAPTURE_PROFILE;
-  let conditionalOptOutDecision: ConditionalOptOutDecision | undefined = conditionalOptOut
-    ? {version:"conditional_opt_out_dispatch.v3",scanId:payload.scanId,status:"pending",reason:"awaiting_verified_consent"} : undefined;
-  let optOutClosed = false;
-  let optOutDispatchPayload=payload;
-  const runOptOut = async () => {
-      const signal = AbortSignal.any([optOutController.signal, AbortSignal.timeout(SALE_SHARING_OPT_OUT_WORKER_BUDGET_MS), ...(options.signal ? [options.signal] : [])]);
-      let phase = "worker_invocation";
-      try {
-        const result = await withHandlerSafetyTimeout(invokeLocalV2DagLambdaWorker({ parentPayload: optOutDispatchPayload, parentScanId: payload.scanId, workerLane: "sale_sharing_opt_out", lambdaClient: options.lambdaClient, signal }), SALE_SHARING_OPT_OUT_WORKER_BUDGET_MS);
-        phase = "packet_metadata";
-        const uri = result.artifactPointers?.saleSharingOptOutPacketUri, metadata = result.artifactMetadata?.saleSharingOptOutPacketUri;
-        if (!uri || !metadata || metadata.sizeBytes > 32_000) throw new Error("sale_sharing_packet_metadata_invalid");
-        phase = "artifact_retrieval";
-        const { bucket, key } = parseS3Uri(uri);
-        const response = await (options.s3GetClient ?? localV2DagLambdaS3Client(payload.awsRegion)).send(new GetObjectCommand({ Bucket: bucket, Key: key }), { abortSignal: signal });
-        const body = await streamToBuffer(response.Body);
-        phase = "artifact_checksum";
-        if (body.byteLength !== metadata.sizeBytes || createHash("sha256").update(body).digest("hex") !== metadata.sha256) throw new Error("sale_sharing_packet_checksum_mismatch");
-        phase = "artifact_contract";
-        const packet = saleSharingOptOutEvidenceSchema.parse(JSON.parse(body.toString("utf8")));
-        phase = "artifact_binding";
-        if (!saleSharingOptOutMatchesDispatch(packet,optOutDispatchPayload.saleSharingOptOut!) || packet.scanId !== payload.scanId || packet.targetUrl !== payload.targetUrl || packet.parentDispatchSha256 !== postRefusalParentDispatchSha256(optOutDispatchPayload)) throw new Error("sale_sharing_packet_binding_mismatch");
-        return { status: "joined" as const, packet, sha256: metadata.sha256, sizeBytes: metadata.sizeBytes, startedAt: new Date(optOutStartedAt).toISOString(), completedAt: new Date().toISOString() };
-      } catch (error) { return { status: "limited" as const, diagnostic: describeCaptureFailure(error, phase),
-        limitationCode: options.signal?.aborted ? "opt_out_inspection_cancelled" as const
-          : signal.aborted || Date.now() - optOutStartedAt >= SALE_SHARING_OPT_OUT_WORKER_BUDGET_MS ? "opt_out_budget_exhausted" as const : "opt_out_worker_failed" as const,
-        startedAt: new Date(optOutStartedAt).toISOString(), completedAt: new Date().toISOString() }; }
-    };
-  let optOutOutcome: ReturnType<typeof runOptOut> | undefined = !conditionalOptOut && payload.saleSharingOptOut && process.env.CERTSCORE_SALE_SHARING_OPT_OUT_ENABLED === "1"
-    ? runOptOut() : undefined;
-  // Reuse the ordinary verified download; only its scheduling moves earlier.
   const earlyConsentReads = new Map<LocalV2DagLambdaShardResult, ReturnType<typeof readLocalV2DagLambdaWorkerBundle>>();
-  const considerConditionalOptOut = (result: LocalV2DagLambdaShardResult) => {
-    if (optOutClosed || !conditionalOptOut || result.workerLane !== "consent_proof" || earlyConsentReads.has(result)) return;
-    const read = readLocalV2DagLambdaWorkerBundle(result, {awsRegion:payload.awsRegion,s3GetClient:options.s3GetClient});
-    earlyConsentReads.set(result, read);
-    void read.then(async consent => {
-      if(optOutClosed || optOutOutcome) return;
-      const finish = (decision:ConditionalOptOutDecision) => {conditionalOptOutDecision={...decision,decidedAtMs:Math.min(600000,Date.now()-coordinatorStartedAtMs),remainingTimeMs:decision.remainingTimeMs??(options.deadlineAtMs===undefined?undefined:Math.min(600000,Math.max(0,options.deadlineAtMs-Date.now())))};};
-      const skip = (reason:ConditionalOptOutDecision["reason"]) => finish({version:"conditional_opt_out_dispatch.v3",scanId:payload.scanId,status:"skipped",reason});
-      if(options.signal?.aborted || optOutController.signal.aborted) return skip("cancelled");
-      if(process.env.CERTSCORE_SALE_SHARING_OPT_OUT_ENABLED !== "1")return skip("worker_disabled");
-      if(!consent || !result.artifactMetadata?.scanArtifactUri?.sha256)return skip("source_unverified");
-      const reviewedRoute=process.env.CERTSCORE_REVIEWED_OPT_OUT_ROLLOUT_ENABLED==="1"?reviewedRouteDispatch({bundle:consent,scanId:payload.scanId,targetUrl:payload.targetUrl,sourceSha256:result.artifactMetadata.scanArtifactUri.sha256}):null;
-      const selected=reviewedRoute;
-      const candidate=selected?.decision??conditionalOptOutCandidate({bundle:consent,scanId:payload.scanId,targetUrl:payload.targetUrl,sourceSha256:result.artifactMetadata.scanArtifactUri.sha256,boundControls:payload.saleSharingOptOut?.controlPolicy==="explicit_opt_out_controls.v1"});
-      if(candidate.reason!=="supported_control")return finish(candidate);
-      const timeLeft=()=>options.deadlineAtMs===undefined?undefined:Math.min(600000,Math.max(0,options.deadlineAtMs-Date.now()));
-      let remainingTimeMs=timeLeft();
-      if(remainingTimeMs===undefined || remainingTimeMs<SALE_SHARING_OPT_OUT_WORKER_BUDGET_MS)return finish({...candidate,status:"skipped",reason:"insufficient_remaining_time"});
-      if(selected){
-        const authorizedPayload={...payload,saleSharingOptOut:selected.dispatch};
-        const signal=options.signal?AbortSignal.any([options.signal,optOutController.signal]):optOutController.signal;
-        try {
-          await authorizeSaleSharingCanaryStage(authorizedPayload,"coordinator",{...options.canary,signal,
-            deadlineAtMs:options.deadlineAtMs!-SALE_SHARING_OPT_OUT_WORKER_BUDGET_MS});
-        } catch {
-          if(!optOutClosed)finish({...candidate,status:"skipped",reason:signal.aborted?"cancelled":"authorization_not_granted"});
-          return;
-        }
-        if(optOutClosed || signal.aborted)return;
-        remainingTimeMs=timeLeft();
-        if(remainingTimeMs===undefined || remainingTimeMs<SALE_SHARING_OPT_OUT_WORKER_BUDGET_MS)return finish({...candidate,status:"skipped",reason:"insufficient_remaining_time"});
-        optOutDispatchPayload=authorizedPayload;
-      }
-      finish({...candidate,status:"dispatched",remainingTimeMs});optOutStartedAt=Date.now();optOutOutcome=runOptOut();
-    }).catch(() => {if(!optOutClosed && !optOutOutcome)conditionalOptOutDecision={version:"conditional_opt_out_dispatch.v3",scanId:payload.scanId,status:"skipped",reason:"source_unverified",decidedAtMs:Math.min(600000,Date.now()-coordinatorStartedAtMs),remainingTimeMs:options.deadlineAtMs===undefined?undefined:Math.min(600000,Math.max(0,options.deadlineAtMs-Date.now()))};});
-  };
   const preferenceStartedAt = Date.now();
   const preferenceController = new AbortController();
   const preferenceOutcome = payload.cmpPreferenceInspection && process.env.CERTSCORE_CMP_PREFERENCE_INSPECTION_ENABLED === "1"
@@ -3606,7 +3447,7 @@ export async function runLocalV2DagLambdaShardedArtifactChain(
       ...(useCloudConsentHandoff ? { onConsentEvidenceReady:receiveConsentEvidence } : {}),
       onWorkerResult: (result) => {
         considerConsentShadow(result);
-        considerConditionalOptOut(result);
+
         if (
           result.workerLane !== "consent_proof" ||
           !result.consentRejectAvailability
@@ -3682,7 +3523,7 @@ export async function runLocalV2DagLambdaShardedArtifactChain(
       workerLanes: evidenceWorkerLanes,
       signal: options.signal,
     }).catch(async (error: unknown) => {
-      optOutClosed=true;optOutController.abort();
+
       if (error instanceof PassiveLaneFailure) {
         error.terminalLaneEvidence = await retainFailedTerminalLaneEvidence(error.results, payload.scanId, {
           awsRegion: payload.awsRegion, s3GetClient: options.s3GetClient,
@@ -3716,8 +3557,8 @@ export async function runLocalV2DagLambdaShardedArtifactChain(
     })));
     const failed = settled.find(r => r.status === "rejected");
     if (failed?.status === "rejected") {
-      optOutClosed = true;
-      optOutController.abort();
+
+
       const results = workerResults.map((r, i) => settled[i]?.status === "rejected" ? { ...r, status: "failed" as const } : r);
       const error = new PassiveLaneFailure("Required passive worker artifact could not be verified.", results);
       error.terminalLaneEvidence = await retainFailedTerminalLaneEvidence(results, payload.scanId, { awsRegion: payload.awsRegion, s3GetClient: options.s3GetClient });
@@ -3777,7 +3618,7 @@ export async function runLocalV2DagLambdaShardedArtifactChain(
     postAcceptAbortController.abort(cause);
     postRefusalAbortController.abort(cause);
     preferenceController.abort(cause);
-    optOutController.abort(cause);
+
     const error = new OriginalRuntimeVisitFailure("The starting page could not be verified, so a report could not be generated.", workerResults);
     // Reuse the already verified downloads. A non-reportable visit must not
     // trigger another read, invocation, retry or independent publication.
@@ -3793,37 +3634,6 @@ export async function runLocalV2DagLambdaShardedArtifactChain(
     });
     throw error;
   }
-  const homepageIndividualSelection = payload.resourceInventoryCrawl &&
-    payload.targetEnvironment === "local" && process.env.CERTSCORE_FULL_SITE_LOCAL_EXECUTION === "1" &&
-    payload.scanId === process.env.CERTSCORE_LOCAL_INDIVIDUAL_SELECTION_SCAN_ID &&
-    runtimeEvidenceBundle.resourceInventoryContext?.finalUrl === payload.targetUrl &&
-    getUsableRuntimeVisitSnapshot(runtimeEvidenceBundle, runtimeEvidenceBundle.domSnapshots)?.url === payload.targetUrl
-    ? import("./full-site-privacy.js").then(({ runHomepageIndividualSelection }) => runHomepageIndividualSelection(
-      payload.scanId, payload.targetUrl, options.signal ?? new AbortController().signal,
-    )).catch((error: unknown) => {
-      console.warn("[full-site] Individual selection unavailable", { reason: error instanceof Error ? error.name : "unknown" });
-      return undefined;
-    })
-    : undefined;
-  const localFullSite = payload.targetEnvironment === "local" && process.env.CERTSCORE_FULL_SITE_LOCAL_EXECUTION === "1" &&
-    !process.env.AWS_LAMBDA_RUNTIME_API;
-  const inventory = runtimeEvidenceBundle.resourceInventoryContext;
-  const homepageCrossPageReject = payload.resourceInventoryCrawl && (process.env.CERTSCORE_FULL_SITE_CROSS_PAGE_REJECT_SCAN_ID === payload.scanId ||
-    (payload.targetUrl === ERGOVERITAS_HOMEPAGE && !!process.env.AWS_LAMBDA_RUNTIME_API) ||
-    (localFullSite && inventory?.consentChoiceLink && inventory.links.includes(inventory.consentChoiceLink)))
-    ? import("./full-site-privacy.js").then(({ runHomepageCrossPageRejectLane }) => runHomepageCrossPageRejectLane({
-      parentScanId: payload.scanId, url: payload.targetUrl, region: payload.awsRegion, profile: payload.profile,
-      inventory, finalUrl: inventory?.finalUrl ?? null,
-      configurationHash: runtimeEvidenceBundle.resourceInventoryContext?.configurationHash,
-      baselineVerified: !((bundle.scanNoGoAssessment ?? bundle.scan_no_go_assessment)?.decision === "no_go") &&
-        getUsableRuntimeVisitSnapshot(runtimeEvidenceBundle, runtimeEvidenceBundle.domSnapshots)?.url === runtimeEvidenceBundle.resourceInventoryContext?.finalUrl,
-      bucket: requireArtifactBucket(), deadline: Math.min(Date.now() + 36_000, (options.deadlineAtMs ?? Infinity) - 1_000),
-    }, options.signal ?? new AbortController().signal,
-    localFullSite ? "local" : "aws")).catch((error: unknown) => {
-      console.warn("[full-site] homepage cross-page Reject unavailable", { reason: error instanceof Error ? error.name : "unknown" });
-      return undefined;
-    })
-    : undefined;
   if (payload.gpcObservation?.enabled === true) {
     const baselineResult = workerResults.find((result) => result.workerLane === "runtime_evidence");
     const gpcResult = workerResults.find((result) => result.workerLane === "gpc_observation");
@@ -4271,21 +4081,7 @@ export async function runLocalV2DagLambdaShardedArtifactChain(
       },
     });
   }
-  optOutClosed = true;
-  if(conditionalOptOutDecision?.status === "pending")conditionalOptOutDecision={...conditionalOptOutDecision,status:"skipped",reason:"cancelled",decidedAtMs:Math.min(600000,Date.now()-coordinatorStartedAtMs),remainingTimeMs:options.deadlineAtMs===undefined?undefined:Math.min(600000,Math.max(0,options.deadlineAtMs-Date.now()))};
-  // No new tail wait or later publication for the California action lane.
-  const joinedOptOut = optOutOutcome ? await Promise.race([optOutOutcome, Promise.resolve(undefined)]) : undefined;
-  optOutController.abort();
-  const optOutLaneOutcome = optOutOutcome ? {
-    status: joinedOptOut?.status ?? "limited", startedAt: new Date(optOutStartedAt).toISOString(),
-    completedAt: joinedOptOut?.completedAt ?? new Date().toISOString(),
-    ...(joinedOptOut?.status === "joined" ? {} : { diagnostic: joinedOptOut?.status === "limited" ? joinedOptOut.diagnostic : undefined, limitationCode: joinedOptOut?.limitationCode ?? "opt_out_inspection_cancelled" }),
-  } : undefined;
-  if (optOutLaneOutcome) bundle = canonicalEvidenceBundleSchema.parse({ ...bundle,
-    ...(joinedOptOut?.status === "joined" ? {saleSharingOptOut: { evidence: joinedOptOut.packet, sha256: joinedOptOut.sha256, sizeBytes: joinedOptOut.sizeBytes, verificationStatus: "verified" }} : {}),
-    saleSharingOptOutLaneOutcome: optOutLaneOutcome,
-    completedAt: latestIsoTimestamp(bundle.completedAt, optOutLaneOutcome.completedAt),
-  });
+
   // The preference lane gets no tail wait beyond the existing report barrier.
   // Late workers remain bounded but cannot reopen or republish this result.
   const joinedPreferences = preferenceOutcome ? await Promise.race([
@@ -4324,12 +4120,6 @@ export async function runLocalV2DagLambdaShardedArtifactChain(
       result: postAcceptState.result,
     },
   });
-  if (optOutLaneOutcome) laneTimingSummary.saleSharingOptOut = {
-    status: optOutLaneOutcome.status, startedAt: optOutLaneOutcome.startedAt, completedAt: optOutLaneOutcome.completedAt,
-    durationMs: Date.parse(optOutLaneOutcome.completedAt)-optOutStartedAt,
-    workerDurationMs: joinedOptOut?.status === "joined" ? Date.parse(joinedOptOut.packet.completedAt)-Date.parse(joinedOptOut.packet.startedAt) : null,
-    terminalOutcomeDeltaFromPassiveBarrierMs: Date.parse(optOutLaneOutcome.completedAt)-passiveLaneBarrierCompletedAtMs,
-  };
   if (joinedPreferences) laneTimingSummary.cmpPreferenceInspection = {
     status: joinedPreferences.status, startedAt: joinedPreferences.startedAt, completedAt: joinedPreferences.completedAt,
     durationMs: Date.parse(joinedPreferences.completedAt) - Date.parse(joinedPreferences.startedAt),
@@ -4407,17 +4197,11 @@ export async function runLocalV2DagLambdaShardedArtifactChain(
       recheck: shadow.baseline.reject.finalRecheck?.outcome,
     }) } : {}),
   };
-  const fullSiteCrossPageReject = await homepageCrossPageReject;
-  if (fullSiteCrossPageReject) bundle = { ...bundle, fullSiteCrossPageReject };
-  const individualSelection = await homepageIndividualSelection;
-  if (individualSelection) bundle = { ...bundle, individualSelection };
   const artifacts = await writeAndUploadLocalV2DagLambdaArtifacts({
     ...(consentActionStages ? { consentGateShadow: {
       acceptGateShadowReceipt:shadow?.acceptGateShadowReceipt, rejectGateShadowReceipt:shadow?.rejectGateShadowReceipt,
       consentActionStages, acceptClickCheckpoint, rejectClickCheckpoint,
     } } : {}),
-    conditionalOptOutDecision,
-    ...(optOutOutcome?{executedSaleSharingOptOut:optOutDispatchPayload.saleSharingOptOut}:{}),
     artifactRoot,
     bundle,
     ...(postRefusalJoin === "joined" && postRefusalState.result
@@ -4784,18 +4568,18 @@ export async function invokeLocalV2DagLambdaWorker(input: {
 }): Promise<LocalV2DagLambdaShardResult> {
   assertPrivacyCaptureProfile(input.parentPayload, input.workerLane);
   const workerLane = input.workerLane;
+  if (workerLane === "sale_sharing_opt_out") throw new Error("sale_sharing_opt_out_worker_retired");
   const enforceWorker = input.acceptFirstLayerProof !== undefined || input.rejectFirstLayerProof !== undefined ||
     input.actionPreparation !== undefined;
   const lambdaClient = input.lambdaClient ?? new LambdaClient({ region: input.parentPayload.awsRegion,
-    ...(enforceWorker || input.parentPayload.saleSharingOptOut?.canaryAuthorization ||
-      input.parentPayload.privacyCaptureProfile===CONDITIONAL_OPT_OUT_CAPTURE_PROFILE ? {maxAttempts:1} : {}) });
+    ...(enforceWorker ? {maxAttempts:1} : {}) });
   const { gpcObservation: parentGpcObservation, acceptFirstLayerProof: _acceptProof, rejectFirstLayerProof: _rejectProof,
     actionPreparation: _preparation,
     ...parentPayloadWithoutGpcObservation } = input.parentPayload;
   const workerPayload: LocalV2DagLambdaDispatchPayload = {
     ...parentPayloadWithoutGpcObservation,
     ...(input.actionPreparation ? {actionPreparation:input.actionPreparation} : {}),
-    ...(["cmp_preferences", "sale_sharing_opt_out", "policy_evidence", "runtime_evidence"].includes(workerLane) ||
+    ...(["cmp_preferences", "policy_evidence", "runtime_evidence"].includes(workerLane) ||
       (workerLane === "consent_proof" && (productionConsentGateShadowEnabled(input.parentPayload, "accept") ||
         productionConsentGateShadowEnabled(input.parentPayload, "reject") ||
         productionConsentGateEnforced(input.parentPayload, "accept") ||
@@ -7081,8 +6865,8 @@ export async function uploadArtifactFiles(input: {
 
 async function writeManifest(input: {
   consentGateShadow?: ProductionConsentGateShadowFields;
-  conditionalOptOutDecision?: ConditionalOptOutDecision;
-  executedSaleSharingOptOut?: SaleSharingOptOutDispatch;
+
+
   artifactRoot: string;
   artifactMetadata?: LocalV2DagLambdaArtifactMetadata;
   auxiliaryArtifacts: LocalV2DagLambdaAuxiliaryArtifact[];
@@ -7099,8 +6883,6 @@ async function writeManifest(input: {
     artifactOnly: true,
     ...(input.payload.fixedScannerRoute ? { fixedScannerRoute: input.payload.fixedScannerRoute } : {}),
     ...input.consentGateShadow,
-    ...(input.conditionalOptOutDecision ? {conditionalOptOutDecision:input.conditionalOptOutDecision} : {}),
-    ...(input.executedSaleSharingOptOut?{executedSaleSharingOptOut:input.executedSaleSharingOptOut}:{}),
     ...(input.artifactMetadata ? { artifactMetadata: input.artifactMetadata } : {}),
     auxiliaryArtifacts: input.auxiliaryArtifacts,
     contractVersion: "certscore.v2.lambda-dag-artifact-manifest.v1",
@@ -7731,11 +7513,7 @@ export async function handler(event: unknown, options: HandlerOptions = {}) {
   let runtimePreviewHandoff: Promise<LocalV2DagLambdaRuntimePreviewMessage | undefined> | undefined;
   const dispatchEvent = unwrapLocalV2DagLambdaDispatchEvent(event);
   if (asRecord(dispatchEvent.payload).contractVersion === CROSS_PAGE_REJECT_PILOT_VERSION) {
-    if (dispatchEvent.transport !== "direct" || isAwsLambdaRuntime() || process.env.NODE_ENV === "production") {
-      throw new Error("cross_page_reject_pilot_requires_local_direct_dispatch");
-    }
-    const { runCrossPageRejectPilot } = await import("@certscore/scan-core/cross-page-reject-journey");
-    return runCrossPageRejectPilot(dispatchEvent.payload, options.callerSignal);
+    throw new Error("cross_page_reject_pilot_retired");
   }
   if (asRecord(dispatchEvent.payload).contractVersion === "certscore.full-site-privacy-lane.v1") {
     const {handleSitePrivacyLane} = await import("./full-site-privacy.js");
@@ -7898,10 +7676,7 @@ export async function handler(event: unknown, options: HandlerOptions = {}) {
       ? path.join(baseArtifactRoot, "lanes", payload.workerLane)
       : baseArtifactRoot;
     const runArtifactChain = options.runArtifactChain ?? ((dispatchPayload, runOptions) =>
-      dispatchPayload.orchestrationMode === "worker" && dispatchPayload.workerLane === "sale_sharing_opt_out"
-        ? runSaleSharingOptOutArtifactChain(dispatchPayload, { artifactRoot: runOptions.artifactRoot, s3Client: options.s3Client,
-            signal: runOptions.signal, artifactSignal: runOptions.artifactSignal, deadlineAtMs: runOptions.deadlineAtMs, onScanCoreComplete: runOptions.onScanCoreComplete })
-        : dispatchPayload.orchestrationMode === "worker" && dispatchPayload.workerLane === "cmp_preferences"
+      dispatchPayload.orchestrationMode === "worker" && dispatchPayload.workerLane === "cmp_preferences"
         ? runCmpPreferencesArtifactChain(dispatchPayload, { artifactRoot: runOptions.artifactRoot, s3Client: options.s3Client,
             signal: runOptions.signal, artifactSignal: runOptions.artifactSignal, deadlineAtMs: runOptions.deadlineAtMs, onScanCoreComplete: runOptions.onScanCoreComplete })
         : dispatchPayload.orchestrationMode === "worker" && dispatchPayload.workerLane === "reject_observation"
@@ -7963,7 +7738,6 @@ export async function handler(event: unknown, options: HandlerOptions = {}) {
     artifactChainStartedAt = now();
     const evidenceCoordinator = payload.orchestrationMode === "sharded";
     const evidenceWorker = payload.orchestrationMode === "worker" && (
-      payload.workerLane === "sale_sharing_opt_out" ||
       payload.workerLane === "cmp_preferences" ||
       payload.workerLane === "consent_proof" ||
       payload.workerLane === "runtime_evidence" ||
@@ -8012,12 +7786,6 @@ export async function handler(event: unknown, options: HandlerOptions = {}) {
       )),
       Math.max(scannerWorkTimeoutMs, handlerSafetyTimeoutMs - 2_000)
     ));
-    if (evidenceWorker && payload.workerLane === "sale_sharing_opt_out") {
-      const elapsed = Math.max(0, Date.now() - handlerStartedAtMs);
-      handlerSafetyTimeoutMs = Math.min(handlerSafetyTimeoutMs, SALE_SHARING_OPT_OUT_WORKER_BUDGET_MS);
-      scannerWorkTimeoutMs = Math.max(10, SALE_SHARING_OPT_OUT_CAPTURE_BUDGET_MS - elapsed);
-      artifactChainTimeoutMs = Math.max(10, SALE_SHARING_OPT_OUT_ARTIFACT_BUDGET_MS - elapsed);
-    }
     if (evidenceWorker && payload.workerLane === "cmp_preferences") {
       // Bound the entire worker, including a stalled browser shutdown/upload,
       // rather than relying only on the observer's browser deadline.
@@ -8425,13 +8193,13 @@ function consentScenariosForWorkerLane(workerLane: LocalV2DagLambdaWorkerLane): 
     case "reject_observation":
       return [];
     case "consent_flows":
-      return ["accept_all_flow", "gpc_enabled", "reject_all_flow", "privacy_opt_out_flow"];
+      return ["accept_all_flow", "gpc_enabled", "reject_all_flow"];
     case "accept_gpc":
       return ["accept_all_flow", "gpc_enabled"];
     case "accept_only":
       return ["accept_all_flow"];
     case "reject_manage":
-      return ["reject_all_flow", "privacy_opt_out_flow"];
+      return ["reject_all_flow"];
   }
 }
 
