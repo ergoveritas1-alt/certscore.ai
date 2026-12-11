@@ -227,8 +227,6 @@ export interface PostAcceptObserverInput {
   localKlaroStarterWithdrawal?: boolean;
   onWithdrawalReady?: () => void;
   withdrawalDeadlineAtMs?: number;
-  /** Transfer saved state in memory after a completed loopback withdrawal. */
-  onLocalKlaroWithdrawalState?: (state: Awaited<ReturnType<BrowserContext["storageState"]>>) => void;
   localLiveKlaroChoiceScanId?: string;
   /** Bounded operational diagnostics; never consent evidence. */
   onDiagnosticStage?: (stage: string) => void;
@@ -2128,8 +2126,7 @@ export async function runPostAcceptObserver(
           return acceptPacket;
         }
       }
-      input.onLocalKlaroWithdrawal(await observeLocalKlaroWithdrawal(page, input.url, effectiveSignal,
-        input.onLocalKlaroWithdrawalState, liveCanaryScanId));
+      input.onLocalKlaroWithdrawal(await observeLocalKlaroWithdrawal(page, input.url, effectiveSignal, liveCanaryScanId));
     }
     if (!input.observeWithdrawal || !page) return acceptPacket;
     const finishWithdrawal = (withdrawal: NonNullable<PostAcceptEvidencePacket["withdrawal"]>) =>

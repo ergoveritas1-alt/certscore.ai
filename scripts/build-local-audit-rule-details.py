@@ -72,7 +72,7 @@ def rule_evidence(receipt, rule):
         return [record(f"{name} · return after Reject", f"/pages/{index}/crossPageReject",
                        "verified", "promptVisible", "windowMs", "choiceEvidence",
                        *("requests", "analyticsStorage") if rule_id == "CO-011" else ())
-                for index, name in page_names.items()]
+                for index, name in page_names.items() if "crossPageReject" in receipt["pages"][index]]
     if rule_id in {"CM-006", "CM-007", "DSE-001"}:
         return [record("Starting page · privacy notice navigation", starter + "/policy",
                        "url", "status", "reachedBeforeChoice")]

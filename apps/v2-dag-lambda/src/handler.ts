@@ -7675,11 +7675,7 @@ export async function handler(event: unknown, options: HandlerOptions = {}) {
   let runtimePreviewHandoff: Promise<LocalV2DagLambdaRuntimePreviewMessage | undefined> | undefined;
   const dispatchEvent = unwrapLocalV2DagLambdaDispatchEvent(event);
   if (asRecord(dispatchEvent.payload).contractVersion === CROSS_PAGE_REJECT_PILOT_VERSION) {
-    if (dispatchEvent.transport !== "direct" || isAwsLambdaRuntime() || process.env.NODE_ENV === "production") {
-      throw new Error("cross_page_reject_pilot_requires_local_direct_dispatch");
-    }
-    const { runCrossPageRejectPilot } = await import("@certscore/scan-core/cross-page-reject-journey");
-    return runCrossPageRejectPilot(dispatchEvent.payload, options.callerSignal);
+    throw new Error("cross_page_reject_pilot_retired");
   }
   if (asRecord(dispatchEvent.payload).contractVersion === "certscore.full-site-privacy-lane.v1") {
     const {handleSitePrivacyLane} = await import("./full-site-privacy.js");

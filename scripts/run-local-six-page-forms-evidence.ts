@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { chromium, type Browser, type BrowserContext, type Page, type Response } from "playwright";
 import { individualSelectionResources, KLARO_LOOPBACK_CANARY_PATH } from "@certscore/contracts";
 import { observeLocalStarterConnections, startLocalStarterTransport } from "./lib/local-starter-security";
-import { captureStarterCmpInventory, observeLocalStarterChoice, observeLocalStarterGranularity, readLocalCmpChoice } from "./lib/local-starter-consent";
+import { captureStarterCmpInventory, observeLocalStarterChoice, observeLocalStarterGranularity } from "./lib/local-starter-consent";
 import {
   runLocalErgoVeritasEmbedUploadObservation,
   runLocalErgoVeritasFormConsentObservation,
@@ -260,37 +260,7 @@ async function run() {
           community: { url: communityUrl, ...profileTransport } };
         await visit(url);
       }
-      const rejectPage = name === "reject" ? "clean" : "reject";
-      const rejectUrl = urlFor(rejectPage);
-      const source = page.locator('nav[aria-label="Canary pages"] a').filter({hasText: rejectPage === "clean" ? "A Clean" : "Page B"});
-      assert.equal(new URL((await source.getAttribute("href"))!, url).href, rejectUrl);
-      const [rejectDocument] = await Promise.all([
-        page.waitForResponse(response => response.url() === rejectUrl && response.request().isNavigationRequest()),
-        source.click(),
-      ]);
-      await transport(rejectDocument, rejectUrl);
-      const rejectActionStartedAt = new Date().toISOString();
-      await reject.click();
-      await page.locator(`${choiceMarker}[data-certscore-fixture-decision="denied"]`).waitFor({state:"attached"});
-      const choiceOnRejectPage = await readLocalCmpChoice(page);
-      assert.equal(choiceOnRejectPage.cookie?.analytics,false);
-      const rejectVerifiedAt = new Date().toISOString();
-      const index = responses.length;
-      await visit(url);
-      await page.locator(`${choiceMarker}[data-certscore-fixture-decision="denied"]`).waitFor({state:"attached"});
-      await delay(windowMs);
-      const choiceOnReturn = await readLocalCmpChoice(page);
-      assert.equal(choiceOnReturn.cookie?.analytics,false);
-      const crossPageReject = {
-        rejectUrl, verified: choiceOnReturn.decision === "denied",
-        choiceEvidence: { actionStartedAt: rejectActionStartedAt, verifiedAt: rejectVerifiedAt,
-          onRejectPage: choiceOnRejectPage, onReturn: choiceOnReturn },
-        promptVisible: await reject.isVisible(), windowMs,
-        requests: responses.slice(index).filter(response => optionalResources.includes(response.resource)),
-        analyticsStorage: await page.evaluate(() => localStorage.getItem("optional-analytics") !== null),
-      };
-      assert.equal(crossPageReject.promptVisible, false);
-      return { document: pageDocument, preChoice, crossPageReject, policy, siteNoticeUrl: policyUrl,
+      return { document: pageDocument, preChoice, policy, siteNoticeUrl: policyUrl,
         communityUrl, starterSecurity, cmpInventory };
     }
 
@@ -345,21 +315,20 @@ async function run() {
     const declaredServices = new Set(inventory.services.flatMap(row => row.endpoints));
     const inventoryComparison = pages.map(page => {
       const beforeChoiceCookies = page.preChoice.cookies.map(row => row.name).sort();
-      const crossPageReturnCookies = page.crossPageReject.choiceEvidence.onReturn.cookieNames;
       const starterChoiceCookies = page.name === "homepage"
         ? starterChoices.map(choice => ({ action: choice.action, names: choice.readback.cookieNames }))
         : [];
-      const observedCookies = [...new Set([...beforeChoiceCookies, ...crossPageReturnCookies,
+      const observedCookies = [...new Set([...beforeChoiceCookies,
         ...starterChoiceCookies.flatMap(choice => choice.names)])].sort();
       const selectionRequests = page.name === "homepage" ? individualSelection.steps.flatMap(step => step.requests) : [];
       const observedServices = [...new Set([
-        ...[...page.preChoice.requests, ...page.crossPageReject.requests]
+        ...page.preChoice.requests
           .filter(row => optionalResources.includes(row.resource)).map(row => row.resource),
         ...selectionRequests.map(row => row.resource),
       ])].sort();
       return {
         page: page.name, url: page.url, observedCookies, observedServices,
-        cookieSnapshots: { beforeChoice: beforeChoiceCookies, crossPageReturn: crossPageReturnCookies, starterChoices: starterChoiceCookies },
+        cookieSnapshots: { beforeChoice: beforeChoiceCookies, starterChoices: starterChoiceCookies },
         unmatchedCookies: observedCookies.filter(name => !declaredCookieNames.has(name)),
         unmatchedServices: observedServices.filter(name => !declaredServices.has(name)),
       };
@@ -369,7 +338,6 @@ async function run() {
     assert.deepEqual(dirty?.unmatchedServices, ["dirty-replay.json"]);
     assert.deepEqual(pages.filter(page => page.starterSecurity).map(page => page.name),["homepage"]);
     assert.equal(pages.filter(page => "forms" in page).length, 2);
-    assert.ok(pages.every(page => page.crossPageReject.verified));
     await writeFile(output, JSON.stringify({
       scanId, startedAt, completedAt: new Date().toISOString(), origin, browser: selectedBrowser.version(),
       scope: "One standalone Chromium fixture scan. Exact HTTPS loopback roster. Forms use generated dummy data and report-only evidence. The disposable certificate was verified for the two fixture hostnames before Chromium used its leaf key pin.",

@@ -156,7 +156,6 @@ export {
   type PostRefusalActionRecipe,
   type PostRefusalObserverInput,
 } from "./post-refusal-observer.js";
-export { runLocalKlaroRejectReturn } from "./local-klaro-reject-return.js";
 
 export {
   runPostAcceptObserver,

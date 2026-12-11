@@ -3,7 +3,7 @@ import test from "node:test";
 import { once } from "node:events";
 import { ERGOVERITAS_KLARO_CANARY_ROOT, KLARO_LOOPBACK_CANARY_PAGES, KLARO_LOOPBACK_CANARY_PATH, ONETRUST_LOOPBACK_RETURN_ASSET, ONETRUST_LOOPBACK_RETURN_PATH } from "@certscore/contracts";
 import { entryNavigationGuardObserver, navigationFailureCode } from "./transport-fallback.js";
-import { withCrawlRejectRoute, localCrossPageRejectTarget, assertPublicNetworkUrl, guardedPublicFetch, installPublicNetworkGuardRoute, isScopedLiveKlaroChoiceVisit, isScopedLocalOneTrustRejectReturn, localKlaroFixtureOrigin, localLiveKlaroEnabled, PublicNetworkGuardError } from "./public-network-guard.js";
+import { assertPublicNetworkUrl, guardedPublicFetch, installPublicNetworkGuardRoute, isScopedLiveKlaroChoiceVisit, isScopedLocalOneTrustRejectReturn, localKlaroFixtureOrigin, localLiveKlaroEnabled, PublicNetworkGuardError } from "./public-network-guard.js";
 import localVendorReplay from "./local-klaro-vendor-replay.json";
 
 test("local vendor replay fulfills exact fixture requests without opening a network route", async (t) => {
@@ -429,23 +429,4 @@ test("concurrent lanes share pending DNS only and revalidate later answers", asy
   release(); await Promise.all(lanes);
   await assert.rejects(()=>assertPublicNetworkUrl("https://example.com/",{resolver}),PublicNetworkGuardError);
   assert.equal(calls,2,"A completed public answer is not cached across visits");
-});
-
-test("discovered return routes are isolated per running local scan and audited page", async () => {
-  const env = {
-    CERTSCORE_FULL_SITE_LOCAL_EXECUTION: "1", CERTSCORE_V2_DAG_LAMBDA_SIMULATED: "true",
-    CERTSCORE_PUBLIC_NETWORK_GUARD_FORCE: "true",
-  };
-  const page = "https://example.org/articles";
-  const target = "https://example.org/privacy/choices";
-  assert.equal(localCrossPageRejectTarget("a", page, env), undefined);
-  await Promise.all(["a", "b"].map(scanId => withCrawlRejectRoute(scanId, page, target, async () => {
-    await Promise.resolve();
-    assert.equal(localCrossPageRejectTarget(scanId, page, env), target);
-    assert.equal(localCrossPageRejectTarget(scanId === "a" ? "b" : "a", page, env), undefined);
-    assert.equal(localCrossPageRejectTarget(scanId, target, env), undefined);
-    assert.equal(localCrossPageRejectTarget(scanId, page, { ...env, NODE_ENV: "production" }), undefined);
-  })));
-  assert.equal(localCrossPageRejectTarget("a", page, env), undefined);
-  assert.throws(() => withCrawlRejectRoute("a", page, "https://another.example/choices", async () => {}));
 });

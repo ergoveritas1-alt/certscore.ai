@@ -1,44 +1,14 @@
-import { AsyncLocalStorage } from "node:async_hooks";
 import { lookup } from "node:dns/promises";
-import { ERGOVERITAS_KLARO_CANARY_ROOT, ERGOVERITAS_NESTED_REJECT_ORIGIN, ERGOVERITAS_NESTED_REJECT_PATH, isErgoVeritasHomepageRejectPair, isErgoVeritasKlaroCanaryPage, isErgoVeritasKlaroChoiceCanaryPage, isKlaroLoopbackCanaryPage, isLocalKlaroFixtureHomepage as isScopedKlaroHomepage, localKlaroFixtureOrigin as scopedKlaroOrigin, localKlaroScanEnabled, KLARO_LOOPBACK_CANARY_PATH, isLocalOneTrustRejectReturnPage, ONETRUST_LOOPBACK_RETURN_PATH, ONETRUST_LOOPBACK_RETURN_ASSET } from "@certscore/contracts";
-import { ergoVeritasProductionLaterReturns, readErgoVeritasProductionGrant,
-  type ErgoVeritasLaterReturnPath, type ErgoVeritasProductionGrant } from "@certscore/contracts";
+import { ERGOVERITAS_KLARO_CANARY_ROOT, ERGOVERITAS_NESTED_REJECT_ORIGIN, ERGOVERITAS_NESTED_REJECT_PATH, isErgoVeritasKlaroCanaryPage, isErgoVeritasKlaroChoiceCanaryPage, isKlaroLoopbackCanaryPage, isLocalKlaroFixtureHomepage as isScopedKlaroHomepage, localKlaroFixtureOrigin as scopedKlaroOrigin, localKlaroScanEnabled, KLARO_LOOPBACK_CANARY_PATH, isLocalOneTrustRejectReturnPage, ONETRUST_LOOPBACK_RETURN_PATH, ONETRUST_LOOPBACK_RETURN_ASSET } from "@certscore/contracts";
 import {
   PUBLIC_TARGET_POLICY_VERSION,
   assertPublicTargetHostname,
   classifyPublicTargetAddress,
 } from "@website-signal-risk-scanner/shared";
 import type { BrowserContext, Page, Request, Route } from "playwright";
-import { isExactHttpsCrossPageRejectPair } from "@certscore/contracts";
 import localVendorReplay from "./local-klaro-vendor-replay.json";
 
 export const PUBLIC_NETWORK_GUARD_ERROR_CODE = "unsafe_target_blocked" as const;
-
-const crawlRejectRoute = new AsyncLocalStorage<{ scanId: string; auditedUrl: string; rejectUrl: string }>();
-
-/** Bind the already admitted crawl link to this worker call and its isolated browser. */
-export function withCrawlRejectRoute<T>(scanId: string, auditedUrl: string, rejectUrl: string, run: () => Promise<T>) {
-  if (!isExactHttpsCrossPageRejectPair(auditedUrl, rejectUrl)) throw new Error("Invalid crawl Reject route");
-  return crawlRejectRoute.run({ scanId, auditedUrl, rejectUrl }, run);
-}
-
-export function localCrossPageRejectTarget(scanId: string | undefined, auditedUrl: string, env = process.env) {
-  const crawl = crawlRejectRoute.getStore();
-  if (crawl && crawl.scanId === scanId && crawl.auditedUrl === auditedUrl &&
-      env.CERTSCORE_FULL_SITE_LOCAL_EXECUTION === "1" && env.CERTSCORE_V2_DAG_LAMBDA_SIMULATED === "true" &&
-      env.NODE_ENV !== "production" && !env.AWS_LAMBDA_RUNTIME_API && publicNetworkGuardEnabled(env)) return crawl.rejectUrl;
-  if (!scanId || env.CERTSCORE_FULL_SITE_CROSS_PAGE_REJECT_SCAN_ID !== scanId ||
-      env.CERTSCORE_FULL_SITE_LOCAL_EXECUTION !== "1" || env.NODE_ENV === "production" ||
-      env.AWS_LAMBDA_RUNTIME_API || !env.CERTSCORE_LOCAL_CROSS_PAGE_REJECT_ROUTES ||
-      env.CERTSCORE_LOCAL_CROSS_PAGE_REJECT_ROUTES.length > 8192) return;
-  try {
-    const routes: unknown = JSON.parse(env.CERTSCORE_LOCAL_CROSS_PAGE_REJECT_ROUTES);
-    if (!Array.isArray(routes) || routes.length > 3) return;
-    const pairs = routes.filter(route => route?.auditedUrl === auditedUrl);
-    const target: unknown = pairs.length === 1 ? pairs[0].rejectUrl : undefined;
-    if (typeof target === "string" && target.length <= 500 && isExactHttpsCrossPageRejectPair(auditedUrl, target)) return target;
-  } catch { /* Invalid local route configuration must not authorize a visit. */ }
-}
 
 export type PublicNetworkGuardReason =
   | "invalid_url" | "unsupported_url" | "disallowed_hostname" | "non_public_literal"
@@ -94,18 +64,6 @@ export function isScopedLiveKlaroChoiceVisit(url: string, scanId: string | undef
     scanId === env.CERTSCORE_FULL_SITE_CROSS_PAGE_REJECT_SCAN_ID && isErgoVeritasKlaroChoiceCanaryPage(url);
 }
 
-export type ProductionKlaroReturnScope = {
-  grant: ErgoVeritasProductionGrant;
-  parentScanId: string;
-  path: ErgoVeritasLaterReturnPath;
-};
-
-export function isScopedProductionKlaroReturn(url: string, scope?: ProductionKlaroReturnScope) {
-  return !!(scope && process.env.AWS_LAMBDA_RUNTIME_API && process.env.AWS_REGION && publicNetworkGuardEnabled() &&
-    url === ergoVeritasProductionLaterReturns[scope.path] &&
-    readErgoVeritasProductionGrant(scope.grant, scope.parentScanId, process.env.AWS_REGION));
-}
-
 export function localKlaroFixtureOrigin(env = process.env) {
   return scopedKlaroOrigin(env);
 }
@@ -147,12 +105,6 @@ function isLocalLiveNestedAsset(url: URL, env = process.env) {
 export function isLocalErgoVeritasHomepage(url: string) {
   return localLiveKlaroEnabled() && process.env.CERTSCORE_FULL_SITE_KLARO_HOMEPAGE === "1" &&
     [...ergoVeritasHomepageOrigins].some(origin => url === origin + "/");
-}
-
-export function isLocalErgoVeritasHomepageReject(auditedUrl: string, rejectUrl: string, scanId?: string) {
-  return process.env.CERTSCORE_FULL_SITE_KLARO_HOMEPAGE_REJECT === "1" &&
-    scanId === process.env.CERTSCORE_FULL_SITE_CROSS_PAGE_REJECT_SCAN_ID &&
-    isLocalErgoVeritasHomepage(auditedUrl) && isErgoVeritasHomepageRejectPair(auditedUrl, rejectUrl);
 }
 
 function isLocalErgoVeritasHomepageResource(target: URL) {
