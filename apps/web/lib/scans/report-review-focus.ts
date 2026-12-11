@@ -1,4 +1,4 @@
-import { isServerScanFrom, normalizeScanFrom, formatScanFromLabel } from "@website-signal-risk-scanner/shared";
+import { isServerScanFrom, normalizeScanFrom, formatScanFromLabel } from "@website-signal-risk-scanner/shared/scan-location";
 import { privacyAuditEvidenceSchema, type ReportReviewFocus } from "@certscore/api-contracts";
 
 export const REVIEW_FOCUS_LABELS = { gdpr_eprivacy: "GDPR/ePrivacy", ccpa_cpra: "CCPA/CPRA" } as const;
