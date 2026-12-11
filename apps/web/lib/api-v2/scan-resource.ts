@@ -1060,6 +1060,7 @@ export function buildApiV2ScanResource(
 ): ApiV2ScanResource {
   const scan = scanRecord.scan;
   const scanExecution = reportScanExecution(scan);
+  const verifiedScanLocation = getVerifiedScanLocation(scan.scanConfigJson);
   const domain = scan.domainHostname ?? "unknown";
   const scanTimeSeconds = scanTimeSecondsFromTimestamps(scan.startedAt, scan.completedAt);
   const canonicalResultState = apiV2CanonicalResultState(scanRecord);
@@ -1096,7 +1097,7 @@ export function buildApiV2ScanResource(
           : isAccessibilityAuditLimited(scanRecord.runtimeArtifacts?.accessibilityAudit, scan.id) ? "completed_limited" : "completed",
     ...(noGoProjection ?? {}),
     scanFrom: publicScanFrom(scan.scanFromValue),
-    verifiedScanLocation: getVerifiedScanLocation(scan.scanConfigJson),
+    ...(verifiedScanLocation ? { verifiedScanLocation } : {}),
     ...(scanExecution ? { scanExecution } : {}),
     createdAt: dateStringOrNull(scan.createdAt),
     startedAt: dateStringOrNull(scan.startedAt),
