@@ -1,0 +1,26 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "Private route from the Ireland scanner subnet to a single proxy in a nonoverlapping VPC.",
+  "Parameters": {
+    "IrelandVpc": { "Type": "AWS::EC2::VPC::Id" },
+    "IrelandRouteTable": { "Type": "String", "AllowedPattern": "rtb-[a-f0-9]+" },
+    "PeerVpc": { "Type": "String", "AllowedPattern": "vpc-[a-f0-9]+" },
+    "PeerRegion": { "Type": "String", "AllowedValues": ["us-west-1", "eu-west-2", "ap-southeast-2", "ap-southeast-1"] },
+    "ProxyCidr": { "Type": "String", "AllowedPattern": "[0-9.]+/32" }
+  },
+  "Resources": {
+    "ProxyPeering": {
+      "Type": "AWS::EC2::VPCPeeringConnection",
+      "Properties": { "VpcId": { "Ref": "IrelandVpc" }, "PeerVpcId": { "Ref": "PeerVpc" }, "PeerRegion": { "Ref": "PeerRegion" } }
+    },
+    "ProxyRoute": {
+      "Type": "AWS::EC2::Route",
+      "Properties": {
+        "RouteTableId": { "Ref": "IrelandRouteTable" },
+        "DestinationCidrBlock": { "Ref": "ProxyCidr" },
+        "VpcPeeringConnectionId": { "Ref": "ProxyPeering" }
+      }
+    }
+  },
+  "Outputs": { "PeeringId": { "Value": { "Ref": "ProxyPeering" } } }
+}

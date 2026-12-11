@@ -1,0 +1,107 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "Private scanner service in the existing backend VPC. The German proxy and its Elastic IP are external to this stack.",
+  "Parameters": {
+    "BackendVpc": { "Type": "AWS::EC2::VPC::Id" },
+    "LoadBalancerSubnets": { "Type": "List<AWS::EC2::Subnet::Id>" },
+    "BackendSecurityGroup": { "Type": "AWS::EC2::SecurityGroup::Id" },
+    "BackendType": { "Type": "String", "AllowedValues": ["instance", "alb"] },
+    "BackendId": { "Type": "String", "MinLength": 1 },
+    "Port": { "Type": "Number", "AllowedValues": [3128, 443] }
+  },
+  "Rules": {
+    "BackendPort": {
+      "Assertions": [
+        {
+          "Assert": { "Fn::Or": [
+            { "Fn::And": [{ "Fn::Equals": [{ "Ref": "BackendType" }, "instance"] }, { "Fn::Equals": [{ "Ref": "Port" }, "3128"] }] },
+            { "Fn::And": [{ "Fn::Equals": [{ "Ref": "BackendType" }, "alb"] }, { "Fn::Equals": [{ "Ref": "Port" }, "443"] }] }
+          ] },
+          "AssertDescription": "Proxy connections use port 3128 and the HTTPS control connection uses 443."
+        }
+      ]
+    }
+  },
+  "Conditions": { "ControlPlane": { "Fn::Equals": [{ "Ref": "BackendType" }, "alb"] } },
+  "Resources": {
+    "NetworkLoadBalancerSecurityGroup": {
+      "Type": "AWS::EC2::SecurityGroup",
+      "Properties": {
+        "GroupDescription": "Unpublished scanner service load balancer",
+        "VpcId": { "Ref": "BackendVpc" },
+        "SecurityGroupEgress": [
+          { "IpProtocol": "tcp", "FromPort": { "Ref": "Port" }, "ToPort": { "Ref": "Port" }, "DestinationSecurityGroupId": { "Ref": "BackendSecurityGroup" } }
+        ]
+      }
+    },
+    "BackendIngress": {
+      "Type": "AWS::EC2::SecurityGroupIngress",
+      "Properties": {
+        "Description": "Private scanner connection and health checks",
+        "GroupId": { "Ref": "BackendSecurityGroup" },
+        "IpProtocol": "tcp",
+        "FromPort": { "Ref": "Port" },
+        "ToPort": { "Ref": "Port" },
+        "SourceSecurityGroupId": { "Ref": "NetworkLoadBalancerSecurityGroup" }
+      }
+    },
+    "LoadBalancer": {
+      "Type": "AWS::ElasticLoadBalancingV2::LoadBalancer",
+      "Properties": {
+        "Scheme": "internal",
+        "Type": "network",
+        "IpAddressType": "ipv4",
+        "Subnets": { "Ref": "LoadBalancerSubnets" },
+        "SecurityGroups": [{ "Ref": "NetworkLoadBalancerSecurityGroup" }],
+        "EnforceSecurityGroupInboundRulesOnPrivateLinkTraffic": "off",
+        "LoadBalancerAttributes": [{ "Key": "load_balancing.cross_zone.enabled", "Value": "true" }],
+        "Tags": [{ "Key": "Component", "Value": "certscore-ireland-scanner" }]
+      }
+    },
+    "BackendTargets": {
+      "Type": "AWS::ElasticLoadBalancingV2::TargetGroup",
+      "DependsOn": "BackendIngress",
+      "Properties": {
+        "VpcId": { "Ref": "BackendVpc" },
+        "Port": { "Ref": "Port" },
+        "Protocol": "TCP",
+        "TargetType": { "Ref": "BackendType" },
+        "HealthCheckProtocol": { "Fn::If": ["ControlPlane", "HTTPS", "TCP"] },
+        "HealthCheckPath": { "Fn::If": ["ControlPlane", "/api/version", { "Ref": "AWS::NoValue" }] },
+        "Targets": [{ "Id": { "Ref": "BackendId" }, "Port": { "Ref": "Port" } }]
+      }
+    },
+    "Listener": {
+      "Type": "AWS::ElasticLoadBalancingV2::Listener",
+      "Properties": {
+        "LoadBalancerArn": { "Ref": "LoadBalancer" },
+        "Port": { "Ref": "Port" },
+        "Protocol": "TCP",
+        "DefaultActions": [{ "Type": "forward", "TargetGroupArn": { "Ref": "BackendTargets" } }]
+      }
+    },
+    "EndpointService": {
+      "Type": "AWS::EC2::VPCEndpointService",
+      "DependsOn": "Listener",
+      "Properties": {
+        "AcceptanceRequired": true,
+        "NetworkLoadBalancerArns": [{ "Ref": "LoadBalancer" }],
+        "SupportedIpAddressTypes": ["ipv4"],
+        "SupportedRegions": ["eu-west-1"],
+        "Tags": [{ "Key": "Component", "Value": "certscore-ireland-scanner" }]
+      }
+    },
+    "EndpointPermissions": {
+      "Type": "AWS::EC2::VPCEndpointServicePermissions",
+      "Properties": {
+        "ServiceId": { "Ref": "EndpointService" },
+        "AllowedPrincipals": [{ "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:root" }]
+      }
+    }
+  },
+  "Outputs": {
+    "ServiceName": { "Value": { "Fn::Sub": "com.amazonaws.vpce.${AWS::Region}.${EndpointService}" } },
+    "ServiceId": { "Value": { "Ref": "EndpointService" } },
+    "TargetGroupArn": { "Value": { "Ref": "BackendTargets" } }
+  }
+}

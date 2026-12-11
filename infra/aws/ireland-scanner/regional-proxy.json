@@ -1,0 +1,121 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "Fixed-IP scanner proxy reachable only from the Ireland scanner subnet over VPC peering.",
+  "Parameters": {
+    "Origin": { "Type": "String", "AllowedValues": ["gb-london", "au-sydney", "sg-singapore"] },
+    "VpcCidr": { "Type": "String", "AllowedPattern": "10\\.242\\.(10|20|30)\\.0/24" },
+    "IrelandScannerCidr": { "Type": "String", "AllowedPattern": "[0-9.]+/[0-9]+" },
+    "IrelandPeeringId": { "Type": "String", "Default": "", "AllowedPattern": "(pcx-[a-f0-9]+)?" },
+    "Bootstrap": { "Type": "String", "MinLength": 1 },
+    "Ami": {
+      "Type": "AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>",
+      "Default": "/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64"
+    }
+  },
+  "Conditions": { "PeeringConnected": { "Fn::Not": [{ "Fn::Equals": [{ "Ref": "IrelandPeeringId" }, ""] }] } },
+  "Resources": {
+    "Vpc": {
+      "Type": "AWS::EC2::VPC",
+      "Properties": {
+        "CidrBlock": { "Ref": "VpcCidr" },
+        "EnableDnsSupport": true,
+        "EnableDnsHostnames": true,
+        "Tags": [{ "Key": "Name", "Value": { "Fn::Sub": "certscore-${Origin}-proxy" } }]
+      }
+    },
+    "Subnet": {
+      "Type": "AWS::EC2::Subnet",
+      "Properties": {
+        "VpcId": { "Ref": "Vpc" },
+        "AvailabilityZone": { "Fn::Select": [0, { "Fn::GetAZs": "" }] },
+        "CidrBlock": { "Ref": "VpcCidr" },
+        "MapPublicIpOnLaunch": false
+      }
+    },
+    "InternetGateway": { "Type": "AWS::EC2::InternetGateway" },
+    "AttachInternetGateway": {
+      "Type": "AWS::EC2::VPCGatewayAttachment",
+      "Properties": { "VpcId": { "Ref": "Vpc" }, "InternetGatewayId": { "Ref": "InternetGateway" } }
+    },
+    "SubnetRoutes": {
+      "Type": "AWS::EC2::RouteTable",
+      "Properties": { "VpcId": { "Ref": "Vpc" } }
+    },
+    "SubnetRouteTable": {
+      "Type": "AWS::EC2::SubnetRouteTableAssociation",
+      "Properties": { "SubnetId": { "Ref": "Subnet" }, "RouteTableId": { "Ref": "SubnetRoutes" } }
+    },
+    "InternetRoute": {
+      "Type": "AWS::EC2::Route",
+      "DependsOn": "AttachInternetGateway",
+      "Properties": { "RouteTableId": { "Ref": "SubnetRoutes" }, "DestinationCidrBlock": "0.0.0.0/0", "GatewayId": { "Ref": "InternetGateway" } }
+    },
+    "IrelandRoute": {
+      "Type": "AWS::EC2::Route",
+      "Condition": "PeeringConnected",
+      "Properties": {
+        "RouteTableId": { "Ref": "SubnetRoutes" },
+        "DestinationCidrBlock": { "Ref": "IrelandScannerCidr" },
+        "VpcPeeringConnectionId": { "Ref": "IrelandPeeringId" }
+      }
+    },
+    "ProxySecurityGroup": {
+      "Type": "AWS::EC2::SecurityGroup",
+      "Properties": {
+        "GroupDescription": "Scanner proxy accepts connections only from the Ireland scanner subnet",
+        "VpcId": { "Ref": "Vpc" },
+        "SecurityGroupIngress": [
+          { "IpProtocol": "tcp", "FromPort": 3128, "ToPort": 3128, "CidrIp": { "Ref": "IrelandScannerCidr" } }
+        ],
+        "SecurityGroupEgress": [
+          { "IpProtocol": "tcp", "FromPort": 80, "ToPort": 80, "CidrIp": "0.0.0.0/0" },
+          { "IpProtocol": "tcp", "FromPort": 443, "ToPort": 443, "CidrIp": "0.0.0.0/0" }
+        ]
+      }
+    },
+    "ProxyLaunchTemplate": {
+      "Type": "AWS::EC2::LaunchTemplate",
+      "Properties": {
+        "LaunchTemplateData": {
+          "InstanceType": "t4g.micro",
+          "ImageId": { "Ref": "Ami" },
+          "CreditSpecification": { "CpuCredits": "standard" },
+          "MetadataOptions": { "HttpTokens": "required", "HttpPutResponseHopLimit": 1 },
+          "BlockDeviceMappings": [
+            { "DeviceName": "/dev/xvda", "Ebs": { "VolumeSize": 8, "VolumeType": "gp3", "Encrypted": true, "DeleteOnTermination": true } }
+          ],
+          "UserData": { "Fn::Base64": { "Ref": "Bootstrap" } }
+        }
+      }
+    },
+    "Proxy": {
+      "Type": "AWS::EC2::Instance",
+      "DependsOn": "InternetRoute",
+      "Properties": {
+        "LaunchTemplate": { "LaunchTemplateId": { "Ref": "ProxyLaunchTemplate" }, "Version": { "Fn::GetAtt": ["ProxyLaunchTemplate", "LatestVersionNumber"] } },
+        "SubnetId": { "Ref": "Subnet" },
+        "SecurityGroupIds": [{ "Ref": "ProxySecurityGroup" }],
+        "Tags": [{ "Key": "Name", "Value": { "Fn::Sub": "certscore-${Origin}-egress-proxy" } }]
+      }
+    },
+    "ProxyAllocation": {
+      "Type": "AWS::EC2::EIP",
+      "DependsOn": "AttachInternetGateway",
+      "DeletionPolicy": "Retain",
+      "UpdateReplacePolicy": "Retain",
+      "Properties": { "Domain": "vpc", "Tags": [{ "Key": "Name", "Value": { "Fn::Sub": "certscore-${Origin}-egress" } }] }
+    },
+    "ProxyAddressAssociation": {
+      "Type": "AWS::EC2::EIPAssociation",
+      "Properties": { "InstanceId": { "Ref": "Proxy" }, "AllocationId": { "Fn::GetAtt": ["ProxyAllocation", "AllocationId"] } }
+    }
+  },
+  "Outputs": {
+    "VpcId": { "Value": { "Ref": "Vpc" } },
+    "RouteTableId": { "Value": { "Ref": "SubnetRoutes" } },
+    "ProxyId": { "Value": { "Ref": "Proxy" } },
+    "ProxyPrivateIp": { "Value": { "Fn::GetAtt": ["Proxy", "PrivateIp"] } },
+    "ProxyPublicIp": { "Value": { "Fn::GetAtt": ["ProxyAllocation", "PublicIp"] } },
+    "ProxyAllocationId": { "Value": { "Fn::GetAtt": ["ProxyAllocation", "AllocationId"] } }
+  }
+}

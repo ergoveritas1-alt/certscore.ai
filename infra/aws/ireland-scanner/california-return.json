@@ -1,0 +1,31 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "Return path to the Ireland scanner subnet from the existing California scanner proxy.",
+  "Parameters": {
+    "PeeringId": { "Type": "String", "AllowedPattern": "pcx-[a-f0-9]+" },
+    "ProxyRouteTable": { "Type": "String", "AllowedPattern": "rtb-[a-f0-9]+" },
+    "ProxySecurityGroup": { "Type": "AWS::EC2::SecurityGroup::Id" },
+    "IrelandScannerCidr": { "Type": "String", "AllowedPattern": "[0-9.]+/[0-9]+" }
+  },
+  "Resources": {
+    "ScannerReturnRoute": {
+      "Type": "AWS::EC2::Route",
+      "Properties": {
+        "RouteTableId": { "Ref": "ProxyRouteTable" },
+        "DestinationCidrBlock": { "Ref": "IrelandScannerCidr" },
+        "VpcPeeringConnectionId": { "Ref": "PeeringId" }
+      }
+    },
+    "ScannerIngress": {
+      "Type": "AWS::EC2::SecurityGroupIngress",
+      "Properties": {
+        "Description": "CertScore.ai Ireland scanner subnet via private peering",
+        "GroupId": { "Ref": "ProxySecurityGroup" },
+        "IpProtocol": "tcp",
+        "FromPort": 3128,
+        "ToPort": 3128,
+        "CidrIp": { "Ref": "IrelandScannerCidr" }
+      }
+    }
+  }
+}

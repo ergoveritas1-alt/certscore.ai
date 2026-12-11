@@ -1,0 +1,43 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "A single-AZ Ireland interface endpoint for one reviewed scanner service.",
+  "Parameters": {
+    "Vpc": { "Type": "AWS::EC2::VPC::Id" },
+    "Subnet": { "Type": "AWS::EC2::Subnet::Id" },
+    "ScannerCidr": { "Type": "String" },
+    "ServiceName": { "Type": "String", "AllowedPattern": "com\\.amazonaws\\.vpce\\.(eu-central-1|us-west-1)\\.vpce-svc-[a-f0-9]+" },
+    "ServiceRegion": { "Type": "String", "AllowedValues": ["eu-central-1", "us-west-1"] },
+    "Port": { "Type": "Number", "AllowedValues": [3128, 443] }
+  },
+  "Resources": {
+    "EndpointSecurityGroup": {
+      "Type": "AWS::EC2::SecurityGroup",
+      "Properties": {
+        "GroupDescription": "Allow the Ireland scanner subnet to reach this private service only",
+        "VpcId": { "Ref": "Vpc" },
+        "SecurityGroupIngress": [{ "IpProtocol": "tcp", "FromPort": { "Ref": "Port" }, "ToPort": { "Ref": "Port" }, "CidrIp": { "Ref": "ScannerCidr" } }]
+      }
+    },
+    "Endpoint": {
+      "Type": "AWS::EC2::VPCEndpoint",
+      "Properties": {
+        "VpcId": { "Ref": "Vpc" },
+        "VpcEndpointType": "Interface",
+        "ServiceName": { "Ref": "ServiceName" },
+        "ServiceRegion": { "Ref": "ServiceRegion" },
+        "SubnetIds": [{ "Ref": "Subnet" }],
+        "SecurityGroupIds": [{ "Ref": "EndpointSecurityGroup" }],
+        "PrivateDnsEnabled": false,
+        "IpAddressType": "ipv4",
+        "Tags": [{ "Key": "Component", "Value": "certscore-ireland-scanner" }]
+      }
+    }
+  },
+  "Outputs": {
+    "EndpointId": { "Value": { "Ref": "Endpoint" } },
+    "EndpointSecurityGroupId": { "Value": { "Ref": "EndpointSecurityGroup" } },
+    "EndpointHostname": {
+      "Value": { "Fn::Select": [1, { "Fn::Split": [":", { "Fn::Select": [0, { "Fn::GetAtt": ["Endpoint", "DnsEntries"] }] }] }] }
+    }
+  }
+}
