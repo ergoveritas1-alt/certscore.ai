@@ -277,7 +277,7 @@ test("persisted display projection is bounded, checksum-verified, and scan-bound
   });
   assert.ok(hydrated);
   assert.equal(hydrated.scan.id, scanRecord.scan.id);
-  assert.equal(hydrated.scan.scanFromLabel, "EU-IE");
+  assert.equal(hydrated.scan.scanFromLabel, "Ireland");
   assert.equal(hydrated.scan.scanFromValue, "eu_ie");
   assert.deepEqual(transportedPayload.scan, scanRecord.scan);
 
