@@ -3794,25 +3794,6 @@ export async function runLocalV2DagLambdaShardedArtifactChain(
       return undefined;
     })
     : undefined;
-  const localFullSite = payload.targetEnvironment === "local" && process.env.CERTSCORE_FULL_SITE_LOCAL_EXECUTION === "1" &&
-    !process.env.AWS_LAMBDA_RUNTIME_API;
-  const inventory = runtimeEvidenceBundle.resourceInventoryContext;
-  const homepageCrossPageReject = payload.resourceInventoryCrawl && (process.env.CERTSCORE_FULL_SITE_CROSS_PAGE_REJECT_SCAN_ID === payload.scanId ||
-    (payload.targetUrl === ERGOVERITAS_HOMEPAGE && !!process.env.AWS_LAMBDA_RUNTIME_API) ||
-    (localFullSite && inventory?.consentChoiceLink && inventory.links.includes(inventory.consentChoiceLink)))
-    ? import("./full-site-privacy.js").then(({ runHomepageCrossPageRejectLane }) => runHomepageCrossPageRejectLane({
-      parentScanId: payload.scanId, url: payload.targetUrl, region: payload.awsRegion, profile: payload.profile,
-      inventory, finalUrl: inventory?.finalUrl ?? null,
-      configurationHash: runtimeEvidenceBundle.resourceInventoryContext?.configurationHash,
-      baselineVerified: !((bundle.scanNoGoAssessment ?? bundle.scan_no_go_assessment)?.decision === "no_go") &&
-        getUsableRuntimeVisitSnapshot(runtimeEvidenceBundle, runtimeEvidenceBundle.domSnapshots)?.url === runtimeEvidenceBundle.resourceInventoryContext?.finalUrl,
-      bucket: requireArtifactBucket(), deadline: Math.min(Date.now() + 36_000, (options.deadlineAtMs ?? Infinity) - 1_000),
-    }, options.signal ?? new AbortController().signal,
-    localFullSite ? "local" : "aws")).catch((error: unknown) => {
-      console.warn("[full-site] homepage cross-page Reject unavailable", { reason: error instanceof Error ? error.name : "unknown" });
-      return undefined;
-    })
-    : undefined;
   if (payload.gpcObservation?.enabled === true) {
     const baselineResult = workerResults.find((result) => result.workerLane === "runtime_evidence");
     const gpcResult = workerResults.find((result) => result.workerLane === "gpc_observation");
@@ -4396,8 +4377,6 @@ export async function runLocalV2DagLambdaShardedArtifactChain(
       recheck: shadow.baseline.reject.finalRecheck?.outcome,
     }) } : {}),
   };
-  const fullSiteCrossPageReject = await homepageCrossPageReject;
-  if (fullSiteCrossPageReject) bundle = { ...bundle, fullSiteCrossPageReject };
   const individualSelection = await homepageIndividualSelection;
   if (individualSelection) bundle = { ...bundle, individualSelection };
   const artifacts = await writeAndUploadLocalV2DagLambdaArtifacts({

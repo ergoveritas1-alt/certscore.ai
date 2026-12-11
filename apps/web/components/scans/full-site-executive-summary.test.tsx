@@ -349,7 +349,8 @@ test("site choice coverage distinguishes verified clicks, delivered GPC, measure
   assert.match(html, /Verified clicks across the crawl · Accept 8 · Reject 0/);
   assert.doesNotMatch(html, /12 delivered|1 acknowledged/);
   assert.equal((html.match(/GPC enabled/g) ?? []).length, 1);
-  assert.match(consentTileMarkup(html, "reject"), /data-reject-path-values="true"[\s\S]*title="No verified count">NA<\/span>[\s\S]*>Cross-page<\/span>/);
+  assert.match(consentTileMarkup(html, "reject"), /<abbr title="No verified count"[^>]*>NA<\/abbr>/);
+  assert.doesNotMatch(consentTileMarkup(html, "reject"), /Cross-page/);
   const gpc = consentTileMarkup(html, "gpc");
   assert.match(gpc, /GPC enabled/);
   assert.match(gpc, /title="19">19</);

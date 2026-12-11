@@ -60,7 +60,7 @@ export function FullSiteChoiceSummary({ focus, inventory, coverage, activity, re
     notes: preliminary.flatMap(metric => metric.note ? [metric.note] : []),
   } : { ...before, breakdown, metrics, services: inventory?.nonEssentialServiceNames };
   return <div className="space-y-2">
-    <ConsentTrackingSummary crawl siteOverview showCrossPageStatus={Boolean(coverage)} rejectJourneys={rejectJourneys} withdrawal={withdrawal} laterRejectReturns={laterRejectReturns}
+    <ConsentTrackingSummary crawl siteOverview rejectJourneys={rejectJourneys} withdrawal={withdrawal} laterRejectReturns={laterRejectReturns}
       laterWithdrawalReturns={laterWithdrawalReturns} tiles={[baseline, ...actions,
     ...(ca ? [gpc, formTile, optOut ?? tile("opt-out", "After Opt-out")] : [
       { ...tile("services", "Services pre-consent", inventory?.identifiedServices), services: inventory?.identifiedServiceNames },

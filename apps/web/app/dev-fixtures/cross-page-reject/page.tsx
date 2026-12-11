@@ -238,7 +238,10 @@ async function StandardLocalhostReport({ pageId, scanId, source, reviewFocus, co
       <ShadowScanReport crawlPageId={selected?.id}
         afterDetailedEvidence={auditRadar ? <LocalAuditSpiderGraphs snapshot={auditRadar} reportScanId={scanId} /> : undefined}
         individualSelectionEvidence={startingSelection?.url === startingUrl ? <IndividualSelectionEvidence result={startingSelection} /> : undefined}
-        journeyInventory={report.resultDisposition !== "no_go" && !selected ? fullSiteJourneyInventory({ report: { ...report, rejectJourneys, reviewFocus: focus }, pages, search: { source, reviewFocus: focus, journey } }) : undefined} mode="public" reviewFocus={focus} report={report.resultDisposition === "no_go" ? report : {
+        journeyInventory={report.resultDisposition !== "no_go" && !selected ? fullSiteJourneyInventory({
+          report: { ...report, rejectJourneys, reviewFocus: focus }, pages, search: { source, reviewFocus: focus, journey },
+          retainedReturns: { reject: !!site.score?.laterRejectReturns?.length, withdrawal: !!site.score?.laterWithdrawalReturns?.length },
+        }) : undefined} mode="public" reviewFocus={focus} report={report.resultDisposition === "no_go" ? report : {
         ...report, rejectJourneys, fullSite: selected ? undefined : report.fullSite,
       }} variant="timeline" />
     </FullSiteReportContinuity>

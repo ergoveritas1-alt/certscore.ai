@@ -174,7 +174,6 @@ export async function runFullSitePage(event: unknown, options: { s3Client?: S3Cl
   const startedAt = new Date().toISOString();
   const abort = new AbortController();
   const captureMs = remaining(grant.pagePrivacy ? 60000 : 20000, 4000);
-  const captureDeadline = Date.now() + captureMs;
   const deadline = setTimeout(
     () => abort.abort(new Error("Inventory page deadline reached.")),
     captureMs,
@@ -183,7 +182,7 @@ export async function runFullSitePage(event: unknown, options: { s3Client?: S3Cl
   let evidenceBody: string;
   try {
     const visit = grant.pagePrivacy === "crawl_page_privacy.v1"
-      ? await (await import("./full-site-privacy.js")).runPageWithPrivacy(grant, outDir, abort.signal, !!options.control, captureDeadline)
+      ? await (await import("./full-site-privacy.js")).runPageWithPrivacy(grant, outDir, abort.signal, !!options.control)
       : await runInventoryOnly({
       parentScanId: grant.scanId,
       url: grant.url,
@@ -218,9 +217,6 @@ export async function runFullSitePage(event: unknown, options: { s3Client?: S3Cl
       ],
     });
     if (packet.collectionSurfaces) packet.collectionSurfaces.sourceSizeBytes = Buffer.byteLength(evidenceBody);
-    if ("fullSiteCrossPageReject" in visit.evidence && visit.evidence.fullSiteCrossPageReject) {
-      packet.crossPageRejectRecorded = true;
-    }
     if (visit.evidence.runtimeEvidenceGraph) {
       const graph = visit.evidence.runtimeEvidenceGraph;
       packet.runtimeGraph = { sourceSizeBytes: Buffer.byteLength(evidenceBody), sha256: graph.sourceHash, nodeCount: graph.nodes.length, edgeCount: graph.edges.length };
