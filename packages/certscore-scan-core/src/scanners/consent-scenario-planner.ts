@@ -104,10 +104,7 @@ export function buildConsentScenarioPlan(input: BuildConsentScenarioPlanInput): 
   const hasActionableCmpSurface = rejectActionPathObserved || acceptActionPathObserved;
   const hasRejectPath = rejectActionPathObserved;
   const hasAcceptPath = acceptActionPathObserved;
-  const privacyTargetUrl = preferredPrivacyControlUrl(input.privacyControlUrls ?? []);
-  const privacyTextObserved = hasPrivacyText(input.baseline);
-  const privacyControlObserved = hasPrivacyControlCandidate(input.baseline);
-  const hasPrivacyControl = privacyControlObserved || Boolean(privacyTargetUrl);
+
 
   if (input.deadlineHit) {
     for (const scenario of consentScenarioOrder.filter((scenario) => scenario !== "baseline_pre_consent")) {
@@ -183,28 +180,6 @@ export function buildConsentScenarioPlan(input: BuildConsentScenarioPlanInput): 
     });
   }
 
-  if (hasPrivacyControl) {
-    plannedScenarios.push({
-      scenario: "privacy_opt_out_flow",
-      actionType: "do_not_sell_share",
-      targetUrl: privacyTargetUrl,
-      reasonCodes: privacyTargetUrl
-        ? ["privacy_control_url_observed"]
-        : ["baseline_privacy_choice_control_observed"],
-    });
-  } else {
-    skippedScenarios.push({
-      scenario: "privacy_opt_out_flow",
-      actionType: "do_not_sell_share",
-      skipReason: "privacy_control_not_observed",
-      reasonCodes: privacyTargetUrl
-        ? ["privacy_control_url_observed", "privacy_control_candidate_not_observed"]
-        : privacyTextObserved
-        ? ["baseline_privacy_choice_text_observed", "privacy_control_candidate_not_observed"]
-        : ["privacy_control_not_observed"],
-    });
-  }
-
   if (formProbeEnabled) {
     plannedScenarios.push({
       scenario: "form_collection_probe",
@@ -276,25 +251,6 @@ function hasAnyAction(
   );
 }
 
-function hasPrivacyText(baseline: BaselinePlanningSummary): boolean {
-  const value = [
-    baseline.textExcerpt,
-    ...baseline.actionCandidates.flatMap((candidate) => [
-      candidate.labelText,
-      candidate.normalizedLabel,
-      candidate.contextTextExcerpt,
-    ]),
-  ].filter(Boolean).join(" ").toLowerCase();
-  return /do not sell|do not share|your privacy choices|privacy choices|opt[- ]out|targeted advertising/.test(value);
-}
-
-function hasPrivacyControlCandidate(baseline: BaselinePlanningSummary): boolean {
-  return baseline.actionCandidates.some((candidate) =>
-    candidate.actionType === "do_not_sell_share" &&
-    (candidate.shouldClick || candidate.confidence >= 0.78)
-  );
-}
-
 function hasConsentSurfaceText(baseline: BaselinePlanningSummary): boolean {
   const value = [
     baseline.textExcerpt,
@@ -305,28 +261,4 @@ function hasConsentSurfaceText(baseline: BaselinePlanningSummary): boolean {
     ]),
   ].filter(Boolean).join(" ").toLowerCase();
   return /cookie|consent|privacy preference|privacy choices|your privacy choices|manage preferences|tracking preferences|do not sell|do not share/.test(value);
-}
-
-function preferredPrivacyControlUrl(urls: string[]): string | undefined {
-  return [...urls]
-    .filter((url) => /^https?:\/\//i.test(url))
-    .sort((left, right) => privacyControlUrlPriority(left) - privacyControlUrlPriority(right))
-    [0];
-}
-
-function privacyControlUrlPriority(url: string): number {
-  const value = url.toLowerCase();
-  if (/do[-_/]?not[-_/]?(sell|share)|donotsell|dnsmpi|privacy[-_/]?choices|your[-_/]?privacy[-_/]?choices|opt[-_/]?out/.test(value)) {
-    return 0;
-  }
-  if (/privacy[-_/]?(center|preference|settings|portal|request)/.test(value)) {
-    return 1;
-  }
-  if (/california|ccpa|cpra/.test(value)) {
-    return 2;
-  }
-  if (/privacy/.test(value)) {
-    return 3;
-  }
-  return 9;
 }

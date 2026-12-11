@@ -354,17 +354,6 @@ export async function consentFlowRuntimeScanner(
     }, { baselineCapture }));
     if (input.captureReplay) {
       const auxiliaryProbes = enabledReplayAuxiliaryProbes(input);
-      const privacyControlUrl = input.privacyControlUrls?.[0];
-      if (privacyControlUrl) {
-        captures.push(await runScenario(input, {
-          scenario: "privacy_opt_out_flow",
-          consentState: "post_reject",
-          actionType: "do_not_sell_share",
-          targetUrl: privacyControlUrl,
-          moduleStartedAtMs,
-          deadlineAtMs: legacyDeadlineAtMs,
-        }, { baselineCapture }));
-      }
       if (auxiliaryProbes.form) {
         captures.push(await runScenario(input, {
           scenario: "form_collection_probe",
@@ -646,7 +635,8 @@ function forceAllowedScenarioPlanItems(
   const recipeScenarios = input.consentActionRecipe.scenarios.flatMap((scenario) => {
     const parsedScenario = parseConsentFlowScenarioValue(scenario.scenario);
     const parsedActionType = parseConsentActionTypeValue(scenario.actionType);
-    if (!parsedScenario || !allowed.has(parsedScenario) || parsedScenario === "baseline_pre_consent" || alreadyPlanned.has(parsedScenario)) {
+    if (!parsedScenario || !allowed.has(parsedScenario) || parsedScenario === "baseline_pre_consent" ||
+        parsedScenario === "privacy_opt_out_flow" || alreadyPlanned.has(parsedScenario)) {
       return [];
     }
     return [{

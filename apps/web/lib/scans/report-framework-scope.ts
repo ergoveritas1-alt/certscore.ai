@@ -1,3 +1,4 @@
+import { CALIFORNIA_OPT_OUT_ACTIVITY_ID } from "@certscore/contracts";
 import type { ReportReviewFocus } from "@certscore/api-contracts";
 import { isRegulatoryFindingRelevant } from "./regulatory-review-catalog";
 import { isGdprTransparencyReportRowId } from "./gdpr-transparency-report-contract";
@@ -14,6 +15,7 @@ export function reportSectionInFocus(section: string, focus: ReportReviewFocus =
 }
 
 export function reportRowInFocus(id: string, focus: ReportReviewFocus): boolean {
+  if (id === CALIFORNIA_OPT_OUT_ACTIVITY_ID) return false;
   // These rows are shared observed connection facts. The catalog's EU-only
   // transport legal context still scopes narrative findings independently.
   if (["transport_security_https_delivery", "transport_security_tls_certificate", "transport_security_http_redirect", "transport_security_mixed_content", "transport_security_form_transport"].includes(id)) return true;
@@ -27,6 +29,11 @@ export function reportPresentationFocus(input: object): ReportReviewFocus {
   return resolveReportReviewFocus(report.reviewFocus,scan.originCode??scan.scanFrom??scan.scanFromValue);
 }
 
+export function withoutSaleSharingOptOutVisit<T extends object>(input: T): T {
+  const { optOutObservation: _observation, optOutExecution: _execution, ...review } = input as Record<string, unknown>;
+  return { ...review, optOutEffectiveness: "not_assessed" } as T;
+}
+
 /** Copy only presentation containers; leave the caller's canonical model intact. */
 export function scopeReportPresentation<T extends object>(input: T): T {
   const source = input as Record<string, unknown>;
@@ -34,6 +41,9 @@ export function scopeReportPresentation<T extends object>(input: T): T {
   const output: Record<string, unknown> = { ...source, reviewFocus: focus };
   if (!reportSectionInFocus("gpc", focus)) { delete output.gpcResponse; delete output.gpcLaneStatus; delete output.gpcTimeline; delete output.gpcResourceInventory; }
   if (!reportSectionInFocus("privacy", focus)) { delete output.privacyAuditEvidence; delete output.californiaPrivacyReview; }
+  if (output.californiaPrivacyReview && typeof output.californiaPrivacyReview === "object") {
+    output.californiaPrivacyReview = withoutSaleSharingOptOutVisit(output.californiaPrivacyReview);
+  }
   if (!reportSectionInFocus("gdpr-transparency", focus)) {
     if (Array.isArray(source.gdprTransparencyRows)) output.gdprTransparencyRows = [];
     delete output.historicalPrivacyNotice;

@@ -152,24 +152,7 @@ export function buildConsentTrackingOverview(report: OverviewInput, focus: Repor
       breakdown: overview?.distinctClassifications?.storage, unit: overview ? "distinct items" : "retained items", state: storageCount ? overview ? "recorded" : "partial" : "unavailable",
       metrics: baselineTotals.slice(1), evidence: storageCount ? "pre-consent" : undefined }, formTile];
 
-  const privacy = report.californiaPrivacyReview;
-  const optOut = privacy?.scanId === report.scan.id ? privacy.optOutObservation?.evidence : undefined;
-  const optOutState = !optOut ? "unavailable" : optOut.status === "complete" ? "recorded"
-    : optOut.requests.length || optOut.submitted ? "partial" : "not_tested";
-  const optOutTile: ConsentTrackingTile = {
-    id: "opt-out", label: "After Opt-out", count: observationCount(optOut?.requests.length, optOutState),
-    state: optOutState, unit: "ad or marketing responses", evidence: optOut ? "privacy" : undefined,
-    notes: optOut ? ["The site’s sale/sharing control has its own observation. Its count covers advertising or marketing responses in the retained window.",
-      ...(optOut.redHatChoice ? ["CMP choice readback is separate from a verified sale/sharing decision."] : [])] : undefined,
-    facts: optOut ? [
-      { label: "Submission", value: optOut.submitted ? "Recorded" : "Not recorded" },
-      { label: "Sale/sharing decision", value: optOut.registration === "confirmed" ? "Confirmed" : "Unconfirmed" },
-      ...(optOut.observationWindowMs > 0 ? [{ label: "Post-confirmation observation", value: duration(optOut.observationWindowMs) }] : []),
-      ...(optOut.requests.some(request => request.collectionEvidence) ? [{ label: "Responses with retained collection evidence", value: format(optOut.requests.filter(request => request.collectionEvidence).length) }] : []),
-    ] : undefined,
-    services: optOut ? [...new Set(optOut.requests.map(request => request.vendor))] : undefined,
-  };
-  return [before, ...actions, buildGpcTile(report), formTile, optOutTile];
+  return [before, ...actions, buildGpcTile(report), formTile];
 }
 
 export function buildGpcTile(report: Pick<OverviewInput, "scan" | "gpcResponse" | "gpcLaneStatus" | "runtimeEvidenceGraph" | "gpcResourceInventory">): ConsentTrackingTile {

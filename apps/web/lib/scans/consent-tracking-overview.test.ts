@@ -122,15 +122,14 @@ test("incomplete capture preserves positive Reject activity but suppresses a mis
   assert.deepEqual(rejectTile.notes, []);
 });
 
-test("California uses dedicated GPC evidence and keeps Reject and site opt-out separate", () => {
+test("California keeps dedicated GPC and same-page Reject evidence", () => {
   const { assessment, activityComparison } = gpcProductFixture({ scanId: scan.id, urls: ["https://www.google-analytics.com/g/collect?v=2"] });
   const response = { assessment, activityComparison, headline: "", summary: "", comparisonHeadline: "", coverageSummary: "", observedFacts: [], evidenceRefs: [], californiaDeductionPoints: 0 as const };
   const tiles = buildConsentTrackingOverview({ scan, inventorySummary: [emptyMetric], gpcResponse: response }, "ccpa_cpra");
-  assert.deepEqual(tiles.map(tile => tile.id).sort(), ["accept", "before", "forms", "gpc", "opt-out", "reject"]);
+  assert.deepEqual(tiles.map(tile => tile.id).sort(), ["accept", "before", "forms", "gpc", "reject"]);
   const byId = new Map(tiles.map(tile => [tile.id, tile]));
   assert.equal(byId.get("before")?.count, 0);
   assert.equal(byId.get("reject")?.count, null);
-  assert.equal(byId.get("opt-out")?.count, null);
   assert.ok(activityComparison);
   assert.equal(byId.get("gpc")?.count, null, "matched requests alone supply no resource classifications");
   assert.equal(byId.get("gpc")?.unit, "flagged items");
@@ -144,8 +143,6 @@ test("California uses dedicated GPC evidence and keeps Reject and site opt-out s
   const unavailable = new Map(buildConsentTrackingOverview({ scan, gpcLaneStatus: "not_requested" }, "ccpa_cpra")
     .map(tile => [tile.id, tile]));
   assert.equal(unavailable.get("reject")?.evidence, undefined);
-  assert.equal(unavailable.get("opt-out")?.evidence, undefined);
-  assert.equal(unavailable.get("opt-out")?.notes, undefined);
   assert.equal(unavailable.get("gpc")?.count, null);
   assert.equal(unavailable.get("gpc")?.state, "not_tested");
   assert.equal(unavailable.get("gpc")?.notes, undefined);
@@ -203,7 +200,7 @@ test("baseline flagged items include classified frames and storage, excluding es
   }
 });
 
-test("a verified California opt-out reports its own bounded advertising sample, including zero", () => {
+test("retired opt-out evidence never adds a California overview tile", () => {
   const requests = [{ hostname: "ads.example.test", vendor: "Example Ads", purpose: "advertising", httpStatus: 204, msAfterConfirmation: 300 }];
   for (const rows of [requests, []]) {
     const evidence = saleSharingOptOutEvidenceSchema.parse({
@@ -218,12 +215,8 @@ test("a verified California opt-out reports its own bounded advertising sample, 
     // The fixture exercises the already-verified observation read by the overview.
     const californiaPrivacyReview = { scanId: scan.id, optOutObservation: { evidence } } as CaliforniaPrivacyReview;
     const tiles = buildConsentTrackingOverview({ scan, californiaPrivacyReview }, "ccpa_cpra");
-    const optOut = tiles.find(tile => tile.id === "opt-out");
-    assert.ok(optOut);
+    assert.ok(!tiles.some(tile => tile.id === "opt-out"));
     assert.equal(tiles.find(tile => tile.id === "reject")?.count, null);
-    assert.equal(optOut.count, rows.length);
-    assert.equal(optOut.evidence, "privacy");
-    assert.equal(optOut.facts?.find(fact => fact.label === "Post-confirmation observation")?.value, "0.5 s");
   }
 });
 

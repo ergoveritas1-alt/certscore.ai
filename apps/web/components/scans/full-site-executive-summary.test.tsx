@@ -357,9 +357,7 @@ test("site choice coverage distinguishes verified clicks, delivered GPC, measure
   assert.match(gpc, /15 non-essential/);
   assert.match(gpc, /4 review/);
   assert.match(consentTileMarkup(html, "forms"), />Forms</);
-  const optOut = consentTileMarkup(html, "opt-out");
-  assert.match(optOut, /After Opt-out/);
-  assert.match(optOut, /<abbr title="No verified count"[^>]*>NA<\/abbr>/);
+  assert.doesNotMatch(html, /After Opt-out/);
 });
 
 test("page selector preserves a zero EU score and an unavailable California score", () => {

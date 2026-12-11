@@ -4,7 +4,7 @@ import { CONDITIONAL_OPT_OUT_CAPTURE_PROFILE, REDHAT_OPT_OUT_POLICY, REDHAT_OPT_
 import packet from "../../../packages/certscore-contracts/src/test-fixtures/redhat-terminal-choice.json";
 import { claimRedHatCanary } from "./redhat-opt-out-canary";
 import { redHatCanaryFixture } from "./test-fixtures/redhat-canary";
-import { runSaleSharingOptOutArtifactChain, type LocalV2DagLambdaDispatchPayload } from "./handler";
+import { parseLocalV2DagLambdaDispatchPayload, type LocalV2DagLambdaDispatchPayload } from "./handler";
 
 function fixture() {
   const gate = redHatCanaryFixture(packet.scanId);
@@ -37,9 +37,9 @@ test("Red Hat worker rejects a flag-only attempt before starting the scanner", a
     orchestrationMode: "worker", workerLane: "sale_sharing_opt_out", parentDispatchSha256: input.parentDispatchSha256,
     privacyCaptureProfile: CONDITIONAL_OPT_OUT_CAPTURE_PROFILE, saleSharingOptOut: input.dispatch,
   } as LocalV2DagLambdaDispatchPayload;
-  await assert.rejects(runSaleSharingOptOutArtifactChain(payload, {artifactRoot: "/unused"}), /sale_sharing_route_not_supported_for_new_scan/);
+  assert.throws(() => parseLocalV2DagLambdaDispatchPayload(payload), /sale_sharing_opt_out_worker_retired/);
   process.env.CERTSCORE_REDHAT_OPT_OUT_CANARY = "{";
-  await assert.rejects(runSaleSharingOptOutArtifactChain(payload, {artifactRoot: "/unused"}), /sale_sharing_route_not_supported_for_new_scan/);
+  assert.throws(() => parseLocalV2DagLambdaDispatchPayload(payload), /sale_sharing_opt_out_worker_retired/);
 });
 
 test("Red Hat grants bind one target and scan to a live immutable build before touching storage", async t => {

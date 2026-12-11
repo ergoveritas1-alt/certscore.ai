@@ -244,7 +244,7 @@ test("builds downloads from the persisted canonical projection only", () => {
   assert.equal(report.appendix.dataCollectionSurfaces.assessmentStatus, "unavailable");
   assert.equal(report.appendix.gdprTransparency.summary.totalRows, 0);
   assert.doesNotMatch(JSON.stringify(report), /rawDisplayOnlyFinding|must-not-be-exported/);
-  assert.ok(report.limitations.some((limitation) => limitation.code === "privacy_opt_out_execution_not_tested"));
+  assert.ok(!report.limitations.some((limitation) => limitation.code === "privacy_opt_out_execution_not_tested"));
 });
 
 test("fails closed when a canonical persisted projection is unavailable", () => {
