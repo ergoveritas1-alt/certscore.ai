@@ -76,11 +76,11 @@
     },
     "WebBotSigningSecret": {
       "Type": "String",
-      "AllowedPattern": "(arn:aws:secretsmanager:us-west-1:199536052647:secret:[A-Za-z0-9/_+=.@-]+)"
+      "AllowedPattern": "(arn:aws:secretsmanager:eu-west-1:199536052647:secret:[A-Za-z0-9/_+=.@-]+)"
     },
     "OpenAiSecret": {
       "Type": "String",
-      "AllowedPattern": "(arn:aws:secretsmanager:us-west-1:199536052647:secret:[A-Za-z0-9/_+=.@-]+)?",
+      "AllowedPattern": "(arn:aws:secretsmanager:eu-west-1:199536052647:secret:[A-Za-z0-9/_+=.@-]+)?",
       "Default": ""
     }
   },

@@ -28,7 +28,10 @@ case "$mode" in
       *) echo "Use a checked-in scanner rollout template." >&2; exit 1 ;;
     esac
     capability=()
-    if [[ "$template" == "egress-probe" || "$template" == "fleet" ]]; then capability=(--capabilities CAPABILITY_IAM); fi
+    case "$template" in
+      egress-probe) capability=(--capabilities CAPABILITY_IAM) ;;
+      fleet) capability=(--capabilities CAPABILITY_NAMED_IAM) ;;
+    esac
     template="$repository/infra/aws/ireland-scanner/$template.json"
     [[ -f "$template" && -f "$parameters" ]]
     if description="$("${aws_cli[@]}" cloudformation describe-stacks --stack-name "$stack" --output json 2>&1)"; then
