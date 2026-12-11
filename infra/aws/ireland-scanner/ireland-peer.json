@@ -6,12 +6,23 @@
     "IrelandRouteTable": { "Type": "String", "AllowedPattern": "rtb-[a-f0-9]+" },
     "PeerVpc": { "Type": "String", "AllowedPattern": "vpc-[a-f0-9]+" },
     "PeerRegion": { "Type": "String", "AllowedValues": ["us-west-1", "eu-west-2", "ap-southeast-2", "ap-southeast-1"] },
+    "ExtraProxyCidr": { "Type": "String", "Default": "", "AllowedPattern": "([0-9.]+/32)?" },
     "ProxyCidr": { "Type": "String", "AllowedPattern": "[0-9.]+/32" }
   },
+  "Conditions": { "UseExtraProxy": { "Fn::Not": [{ "Fn::Equals": [{ "Ref": "ExtraProxyCidr" }, ""] }] } },
   "Resources": {
     "ProxyPeering": {
       "Type": "AWS::EC2::VPCPeeringConnection",
       "Properties": { "VpcId": { "Ref": "IrelandVpc" }, "PeerVpcId": { "Ref": "PeerVpc" }, "PeerRegion": { "Ref": "PeerRegion" } }
+    },
+    "ExtraProxyRoute": {
+      "Type": "AWS::EC2::Route",
+      "Condition": "UseExtraProxy",
+      "Properties": {
+        "RouteTableId": { "Ref": "IrelandRouteTable" },
+        "DestinationCidrBlock": { "Ref": "ExtraProxyCidr" },
+        "VpcPeeringConnectionId": { "Ref": "ProxyPeering" }
+      }
     },
     "ProxyRoute": {
       "Type": "AWS::EC2::Route",
