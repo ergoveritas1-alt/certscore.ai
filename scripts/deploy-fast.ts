@@ -99,6 +99,7 @@ const RELEASE_REPOSITORY = "ergoveritas1-alt/certscore.ai";
 const WEB_WORKFLOW = "web-aws-ecs-deploy.yml";
 const VALIDATION_WORKFLOW = "validation-aws-deploy.yml";
 const DB_WORKFLOW = "prod-db-migrate.yml";
+const LEGACY_SCANNER_RELEASE_BLOCKED = "Use the Ireland image workflow and fixed fleet stacks for scanner releases. Deploy web and validation separately.";
 
 async function main() {
   const startedAt = Date.now();
@@ -114,7 +115,7 @@ async function main() {
 async function executeDeployment(args: Args, startedAt: number, timing?: ReturnType<typeof stagedPromotionTiming>) {
   assertScannerConfigurationScope(args);
   if (process.env.CERTSCORE_SCANNER_FLEET === "ireland_fixed" && ["all", "scanners"].includes(args.mode)) {
-    throw new Error("Use the Ireland image workflow and fixed fleet stacks for scanner releases. Deploy web and validation separately.");
+    throw new Error(LEGACY_SCANNER_RELEASE_BLOCKED);
   }
 
   const sourceRef = args.ref ?? await git(["rev-parse", "--abbrev-ref", "HEAD"]);
@@ -147,6 +148,11 @@ async function executeDeployment(args: Args, startedAt: number, timing?: ReturnT
     if (origin.replace(/\.git$/, "") !== `https://github.com/${RELEASE_REPOSITORY}`) {
       throw new Error("Staged releases require the canonical HTTPS GitHub origin.");
     }
+  }
+  if (args.mode === "all" || args.mode === "scanners") {
+    const fleet = await run(["gh", "variable", "get", "CERTSCORE_SCANNER_FLEET", "--repo", RELEASE_REPOSITORY], { quiet: true, reject: false });
+    if (fleet.exitCode !== 0) throw new Error("Could not verify the repository scanner fleet setting. Scanner release stopped.");
+    if (fleet.stdout.trim() !== "legacy_regional") throw new Error(LEGACY_SCANNER_RELEASE_BLOCKED);
   }
   await checkReleasePrerequisites({ deployment: true, scanner: args.mode === "all" || args.mode === "scanners",
     prebuilt: args.stagedRelease?.action === "promote" });
