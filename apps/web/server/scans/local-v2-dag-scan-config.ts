@@ -243,7 +243,6 @@ export function getLocalV2DagLambdaConfiguration(
     enabled,
     functionName,
     fixedScannerTarget,
-    saleSharingOptOutEnabled,
     missing,
     orchestrationMode: fixed || env.CERTSCORE_V2_DAG_LAMBDA_ORCHESTRATION_MODE === "sharded" ? "sharded" as const : "single" as const,
     postAcceptWorkerEnabled: postAcceptWorkerRolloutMode !== "off",
