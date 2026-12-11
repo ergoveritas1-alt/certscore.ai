@@ -49,11 +49,11 @@ case "$mode" in
       "${aws_cli[@]}" cloudformation describe-change-set --stack-name "$stack" --change-set-name "$change_set" --query '{Status:Status,Reason:StatusReason}' >&2
       exit 1
     fi
-    "${aws_cli[@]}" cloudformation describe-change-set --stack-name "$stack" --change-set-name "$change_set" \
+    "${aws_cli[@]}" cloudformation describe-change-set --stack-name "$stack" --change-set-name "$change_set" --include-property-values \
       --query '{Status:Status,Changes:Changes[].ResourceChange.{Action:Action,Resource:LogicalResourceId,Type:ResourceType,Replacement:Replacement}}' --output json
     ;;
   apply)
-    description="$("${aws_cli[@]}" cloudformation describe-change-set --stack-name "$stack" --change-set-name "$change_set" --output json)"
+    description="$("${aws_cli[@]}" cloudformation describe-change-set --stack-name "$stack" --change-set-name "$change_set" --include-property-values --output json)"
     expected_source="CertScore.ai Ireland scanner $(git -C "$repository" rev-parse HEAD)"
     if ! jq -e --arg source "$expected_source" '
       .Status == "CREATE_COMPLETE" and .ExecutionStatus == "AVAILABLE" and .Description == $source and
