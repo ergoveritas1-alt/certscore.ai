@@ -27,6 +27,8 @@ case "$mode" in
       private-service|interface-link|regional-proxy|ireland-peer|california-return|fleet|egress-probe) ;;
       *) echo "Use a checked-in scanner rollout template." >&2; exit 1 ;;
     esac
+    capability=()
+    if [[ "$template" == "egress-probe" || "$template" == "fleet" ]]; then capability=(--capabilities CAPABILITY_IAM); fi
     template="$repository/infra/aws/ireland-scanner/$template.json"
     [[ -f "$template" && -f "$parameters" ]]
     if description="$("${aws_cli[@]}" cloudformation describe-stacks --stack-name "$stack" --output json 2>&1)"; then
@@ -38,7 +40,7 @@ case "$mode" in
       exit 1
     fi
     "${aws_cli[@]}" cloudformation create-change-set --stack-name "$stack" --change-set-name "$change_set" \
-      --change-set-type "$change_type" --template-body "file://$template" --parameters "file://$parameters" \
+      --change-set-type "$change_type" --template-body "file://$template" --parameters "file://$parameters" "${capability[@]}" \
       --description "CertScore.ai Ireland scanner $(git -C "$repository" rev-parse HEAD)" >/dev/null
     if ! "${aws_cli[@]}" cloudformation wait change-set-create-complete --stack-name "$stack" --change-set-name "$change_set"; then
       "${aws_cli[@]}" cloudformation describe-change-set --stack-name "$stack" --change-set-name "$change_set" --query '{Status:Status,Reason:StatusReason}' >&2

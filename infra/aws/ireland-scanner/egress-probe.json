@@ -1,0 +1,276 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "Bounded route and private control probe, no customer scans.",
+  "Parameters": {
+    "Vpc": {
+      "Type": "AWS::EC2::VPC::Id"
+    },
+    "Subnet": {
+      "Type": "AWS::EC2::Subnet::Id"
+    },
+    "Origin": {
+      "Type": "String",
+      "AllowedValues": [
+        "eu-ie",
+        "eu-de",
+        "california",
+        "gb-london",
+        "au-sydney",
+        "sg-singapore"
+      ]
+    },
+    "ProxyHostname": {
+      "Type": "String",
+      "AllowedPattern": "[A-Za-z0-9.-]+"
+    },
+    "ProxyIpCidr": {
+      "Type": "String",
+      "Default": "",
+      "AllowedPattern": "([0-9.]+/32)?"
+    },
+    "ProxyEndpointGroup": {
+      "Type": "String",
+      "Default": "",
+      "AllowedPattern": "(sg-[a-f0-9]+)?"
+    },
+    "IrelandProxyIngressGroup": {
+      "Type": "String",
+      "Default": "",
+      "AllowedPattern": "(sg-[a-f0-9]+)?"
+    },
+    "ControlEndpointGroup": {
+      "Type": "String",
+      "Default": "",
+      "AllowedPattern": "(sg-[a-f0-9]+)?"
+    },
+    "ControlEndpointHostname": {
+      "Type": "String",
+      "Default": "",
+      "AllowedPattern": "([a-z0-9.-]+\\.vpce\\.amazonaws\\.com)?"
+    },
+    "ExpectedPublicIpHash": {
+      "Type": "String",
+      "AllowedPattern": "sha256:[a-f0-9]{64}"
+    }
+  },
+  "Conditions": {
+    "ProxyViaInterface": {
+      "Fn::Not": [
+        {
+          "Fn::Equals": [
+            {
+              "Ref": "ProxyEndpointGroup"
+            },
+            ""
+          ]
+        }
+      ]
+    },
+    "TestPrivateControl": {
+      "Fn::Not": [
+        {
+          "Fn::Equals": [
+            {
+              "Ref": "ControlEndpointGroup"
+            },
+            ""
+          ]
+        }
+      ]
+    },
+    "AllowIrelandProxy": {
+      "Fn::Not": [
+        {
+          "Fn::Equals": [
+            {
+              "Ref": "IrelandProxyIngressGroup"
+            },
+            ""
+          ]
+        }
+      ]
+    }
+  },
+  "Rules": {
+    "SpecifyOneProxyTarget": {
+      "Assertions": [
+        {
+          "Assert": {
+            "Fn::Not": [
+              {
+                "Fn::Equals": [
+                  {
+                    "Fn::Equals": [
+                      {
+                        "Ref": "ProxyEndpointGroup"
+                      },
+                      ""
+                    ]
+                  },
+                  {
+                    "Fn::Equals": [
+                      {
+                        "Ref": "ProxyIpCidr"
+                      },
+                      ""
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          "AssertDescription": "Select exactly one proxy access rule."
+        }
+      ]
+    }
+  },
+  "Resources": {
+    "ProbeGroup": {
+      "Type": "AWS::EC2::SecurityGroup",
+      "Properties": {
+        "VpcId": {
+          "Ref": "Vpc"
+        },
+        "GroupDescription": "Probe can reach only its configured proxy and optional private crawl control endpoint",
+        "SecurityGroupEgress": [
+          {
+            "Fn::If": [
+              "ProxyViaInterface",
+              {
+                "IpProtocol": "tcp",
+                "FromPort": 3128,
+                "ToPort": 3128,
+                "DestinationSecurityGroupId": {
+                  "Ref": "ProxyEndpointGroup"
+                }
+              },
+              {
+                "IpProtocol": "tcp",
+                "FromPort": 3128,
+                "ToPort": 3128,
+                "CidrIp": {
+                  "Ref": "ProxyIpCidr"
+                }
+              }
+            ]
+          },
+          {
+            "Fn::If": [
+              "TestPrivateControl",
+              {
+                "IpProtocol": "tcp",
+                "FromPort": 443,
+                "ToPort": 443,
+                "DestinationSecurityGroupId": {
+                  "Ref": "ControlEndpointGroup"
+                }
+              },
+              {
+                "Ref": "AWS::NoValue"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "IrelandProxyIngress": {
+      "Type": "AWS::EC2::SecurityGroupIngress",
+      "Condition": "AllowIrelandProxy",
+      "Properties": {
+        "GroupId": {
+          "Ref": "IrelandProxyIngressGroup"
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 3128,
+        "ToPort": 3128,
+        "SourceSecurityGroupId": {
+          "Ref": "ProbeGroup"
+        },
+        "Description": "CertScore.ai Ireland egress verification"
+      }
+    },
+    "ProbeRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "lambda.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "ManagedPolicyArns": [
+          {
+            "Fn::Sub": "arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole"
+          }
+        ]
+      }
+    },
+    "Probe": {
+      "Type": "AWS::Lambda::Function",
+      "Properties": {
+        "FunctionName": {
+          "Fn::Sub": "certscore-ireland-egress-probe-${Origin}"
+        },
+        "Runtime": "python3.13",
+        "Handler": "index.handler",
+        "Timeout": 12,
+        "MemorySize": 128,
+        "Role": {
+          "Fn::GetAtt": [
+            "ProbeRole",
+            "Arn"
+          ]
+        },
+        "VpcConfig": {
+          "SubnetIds": [
+            {
+              "Ref": "Subnet"
+            }
+          ],
+          "SecurityGroupIds": [
+            {
+              "Ref": "ProbeGroup"
+            }
+          ]
+        },
+        "Environment": {
+          "Variables": {
+            "PROBE_ORIGIN": {
+              "Ref": "Origin"
+            },
+            "PROBE_PROXY": {
+              "Ref": "ProxyHostname"
+            },
+            "PROBE_EXPECTED_HASH": {
+              "Ref": "ExpectedPublicIpHash"
+            },
+            "PROBE_CONTROL_HOSTNAME": {
+              "Ref": "ControlEndpointHostname"
+            }
+          }
+        },
+        "Code": {
+          "ZipFile": "import hashlib\nimport http.client\nimport ipaddress\nimport os\nimport socket\nimport ssl\n\nREFLECTOR = \"checkip.amazonaws.com\"\nCONTEXT = ssl.create_default_context()\n\ndef response(connection, host, path):\n    request = f\"GET {path} HTTP/1.1\\r\\nHost: {host}\\r\\nConnection: close\\r\\n\\r\\n\"\n    connection.sendall(request.encode(\"ascii\"))\n    answer = http.client.HTTPResponse(connection)\n    answer.begin()\n    body = answer.read(2049)\n    if answer.status != 200 or len(body) > 2048:\n        raise ValueError(\"unexpected HTTPS response\")\n    return body\n\ndef handler(event, _context):\n    origin = os.environ[\"PROBE_ORIGIN\"]\n    try:\n        with socket.create_connection((os.environ[\"PROBE_PROXY\"], 3128), timeout=4) as proxy:\n            proxy.sendall(f\"CONNECT {REFLECTOR}:443 HTTP/1.1\\r\\nHost: {REFLECTOR}:443\\r\\n\\r\\n\".encode(\"ascii\"))\n            header = bytearray()\n            while not header.endswith(b\"\\r\\n\\r\\n\"):\n                chunk = proxy.recv(1)\n                if not chunk or len(header) == 4096:\n                    raise ValueError(\"CONNECT response missing or too large\")\n                header += chunk\n            if len(header.split()) < 2 or header.split()[1] != b\"200\":\n                raise ValueError(\"CONNECT denied\")\n            with CONTEXT.wrap_socket(proxy, server_hostname=REFLECTOR) as connection:\n                ip = response(connection, REFLECTOR, \"/\").decode(\"ascii\").strip()\n                ipaddress.ip_address(ip)\n                digest = \"sha256:\" + hashlib.sha256(ip.encode(\"ascii\")).hexdigest()\n    except (OSError, ValueError, http.client.HTTPException) as error:\n        return {\"origin\": origin, \"verified\": False, \"failure\": str(error)[:160]}\n    if digest != os.environ[\"PROBE_EXPECTED_HASH\"]:\n        return {\"origin\": origin, \"verified\": False, \"failure\": \"IP mismatch\"}\n    result = {\"origin\": origin, \"verified\": True, \"publicIpHash\": digest}\n    if event.get(\"control\") is True:\n        control = os.environ.get(\"PROBE_CONTROL_HOSTNAME\", \"\")\n        try:\n            with socket.create_connection((control, 443), timeout=4) as tunnel:\n                with CONTEXT.wrap_socket(tunnel, server_hostname=\"certscore.ai\") as connection:\n                    response(connection, \"certscore.ai\", \"/api/version\")\n            result[\"privateControlVerified\"] = True\n        except (OSError, ValueError, http.client.HTTPException) as error:\n            result.update(privateControlVerified=False, controlFailure=str(error)[:160])\n    if event.get(\"direct\") is True:\n        try:\n            with socket.create_connection((REFLECTOR, 443), timeout=2):\n                result[\"directBlocked\"] = False\n        except OSError:\n            result[\"directBlocked\"] = True\n    return result\n"
+        }
+      }
+    }
+  },
+  "Outputs": {
+    "Function": {
+      "Value": {
+        "Ref": "Probe"
+      }
+    },
+    "ProbeGroupId": {
+      "Value": {
+        "Ref": "ProbeGroup"
+      }
+    }
+  }
+}
