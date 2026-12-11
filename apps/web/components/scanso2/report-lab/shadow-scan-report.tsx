@@ -1,3 +1,4 @@
+import { isServerScanFrom, normalizeScanFrom } from "@website-signal-risk-scanner/shared/scan-location";
 import { projectPolicySurfaceStatus } from "../../../lib/scans/verified-policy-document-urls";
 import { formatReportSeconds, formatRetainedReportTiming } from "../../../lib/scans/report-time";
 import { NoGoBrowserExtensionRecovery } from "../no-go-browser-extension-recovery";
@@ -138,7 +139,8 @@ function GpcComparisonGrid({ projection }: { projection: GpcResponseReportProjec
 }
 
 function reportScanFrom(value: string): ServerScanFrom {
-  return value === "eu_de" || value === "california" ? value : "eu_ie";
+  const origin = normalizeScanFrom(value);
+  return isServerScanFrom(origin) ? origin : "eu_ie";
 }
 
 function ReportIdentity({
@@ -165,7 +167,7 @@ function ReportIdentity({
   if (workspaceIdentity) return <FullSiteIdentity
     scanId={report.scan.id} host={report.scan.host} url={report.scan.url}
     createdAt={report.scan.createdAt} visualEvidenceHref={visualEvidence}
-    region={<span className="inline-flex items-center gap-2 rounded-md border border-zinc-300 bg-white px-2 py-1"><ScanFromMarker {...getScanFromMarkerInput(report.scan.originCode)} selected />Scanned from {report.scan.origin}</span>}
+    region={<span className="inline-flex items-center gap-2 rounded-md border border-zinc-300 bg-white px-2 py-1"><ScanFromMarker {...getScanFromMarkerInput(report.scan.originCode)} selected />{report.scan.verifiedScanLocation ? `Verified outbound: ${report.scan.verifiedScanLocation.outboundLocation}` : <>Scanned from {report.scan.origin}</>}{report.scan.verifiedScanLocation && <span> · Execution in Ireland ({report.scan.verifiedScanLocation.executionRegion})</span>}</span>}
     actions={hideShare ? null : <ShadowReportShareMenu fullSite reportUrl={report.scan.reportUrl ?? SHADOW_REPORT_SOURCE_URL} scanId={report.scan.id} siteLabel={report.scan.host} />}
   />;
   return (
@@ -184,7 +186,7 @@ function ReportIdentity({
           ) : null}
           <FullSiteRegion><span className="inline-flex items-center gap-2 rounded-md border border-zinc-300 bg-white px-2 py-1">
             <ScanFromMarker {...getScanFromMarkerInput(report.scan.originCode)} selected />
-            Scanned from {report.scan.origin}
+            {report.scan.verifiedScanLocation ? `Verified outbound: ${report.scan.verifiedScanLocation.outboundLocation}` : <>Scanned from {report.scan.origin}</>}{report.scan.verifiedScanLocation && <span> · Execution in Ireland ({report.scan.verifiedScanLocation.executionRegion})</span>}
           </span></FullSiteRegion>
           {workspaceIdentity ? <FullSiteTiming /> : <span className={monoClass}>{report.scan.duration}</span>}
         </div>

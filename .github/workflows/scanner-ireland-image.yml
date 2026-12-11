@@ -1,0 +1,77 @@
+name: Publish the Ireland scanner image
+
+on:
+  workflow_dispatch:
+    inputs:
+      runtime_base_digest:
+        description: Verified Ireland ECR runtime-base sha256 digest
+        required: true
+        type: string
+      iplocate_revision:
+        description: Verified commit in the public IPLocate database repository
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: certscore-scanner-ireland-image
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      AWS_REGION: eu-west-1
+      REPOSITORY: certscore-v2-dag-local-lambda
+      RUNTIME_BASE_DIGEST: ${{ inputs.runtime_base_digest }}
+      IPLOCATE_REVISION: ${{ inputs.iplocate_revision }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: '10.6.3'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: docker/setup-buildx-action@v3
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_TO_ASSUME }}
+          aws-region: eu-west-1
+      - name: Stage the verified destination databases
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$IPLOCATE_REVISION" =~ ^[a-f0-9]{40}$ ]]
+          iplocate_origin=https://media.githubusercontent.com/media/iplocate/ip-address-databases
+          for database in ip-to-country ip-to-asn; do
+            curl --disable --fail --location --silent --show-error --retry 2 \
+              --proto '=https' --proto-redir '=https' \
+              "$iplocate_origin/$IPLOCATE_REVISION/$database/$database.mmdb" \
+              --output "$RUNNER_TEMP/$database.mmdb"
+          done
+          pnpm exec tsx scripts/install-iplocate.ts "$RUNNER_TEMP/ip-to-country.mmdb" "$RUNNER_TEMP/ip-to-asn.mmdb"
+      - name: Build once and publish to Ireland
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RUNTIME_BASE_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
+          account_id="$(aws sts get-caller-identity --query Account --output text)"
+          repository_uri="$account_id.dkr.ecr.eu-west-1.amazonaws.com/$REPOSITORY"
+          aws ecr describe-images --region eu-west-1 --repository-name "$REPOSITORY" \
+            --image-ids "imageDigest=$RUNTIME_BASE_DIGEST" >/dev/null
+          CERTSCORE_V2_DAG_LAMBDA_ECR_REPOSITORY="$REPOSITORY" \
+          CERTSCORE_V2_DAG_LAMBDA_RUNTIME_BASE_IMAGE_URI="$repository_uri@$RUNTIME_BASE_DIGEST" \
+          CERTSCORE_V2_DAG_LAMBDA_IMAGE_TAG="$GITHUB_SHA" BUILD_GIT_SHA="$GITHUB_SHA" \
+          CERTSCORE_V2_DAG_LAMBDA_SKIP_BUILD_CACHE_PUSH=true \
+            bash scripts/local-v2-dag-lambda/build-push-dev-image.sh
+          digest="$(aws ecr describe-images --region eu-west-1 --repository-name "$REPOSITORY" \
+            --image-ids "imageTag=$GITHUB_SHA" --query 'imageDetails[0].imageDigest' --output text)"
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          printf 'Ireland scanner image: `%s@%s`\n' "$repository_uri" "$digest" >> "$GITHUB_STEP_SUMMARY"

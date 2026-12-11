@@ -1,3 +1,4 @@
+import { SERVER_SCAN_FROM_VALUES } from "@website-signal-risk-scanner/shared/dist/scan-location.js";
 import { siteAssessmentOpenApi } from "./site-assessment-openapi.js";
 import { gpcCmpStateComparisonOpenApi } from "./gpc-cmp-state-comparison-openapi.js";
 import { gpcGuidanceOpenApi } from "./gpc-guidance-openapi.js";
@@ -637,7 +638,7 @@ export function buildCertScoreApiV2OpenApiDocument() {
               name: "scanFrom",
               in: "query",
               required: false,
-              schema: { type: "string", enum: ["eu_de", "eu_ie", "california"], default: "eu_ie" },
+              schema: { type: "string", enum: SERVER_SCAN_FROM_VALUES, default: "eu_ie" },
               description: "Execution context for selecting matching eligible scans. Invalid values default to eu_ie."
             }
           ],
@@ -804,7 +805,7 @@ export function buildCertScoreApiV2OpenApiDocument() {
               name: "scanFrom",
               in: "query",
               required: false,
-              schema: { type: "string", enum: ["eu_de", "eu_ie", "california"], default: "eu_ie" }
+              schema: { type: "string", enum: SERVER_SCAN_FROM_VALUES, default: "eu_ie" }
             }
           ],
           responses: {
@@ -861,7 +862,7 @@ export function buildCertScoreApiV2OpenApiDocument() {
               description:
                 "Use latest to reuse recent eligible scans. Use refresh to request a new scan when eligible; refresh bypasses the 24-hour recent-scan reuse check but not validation or throttles."
             },
-            scanFrom: { type: "string", enum: ["eu_de", "eu_ie", "california"], default: "eu_ie" },
+            scanFrom: { type: "string", enum: SERVER_SCAN_FROM_VALUES, default: "eu_ie" },
             callbackUrl: { type: "string", format: "uri" },
             metadata: { type: "object", additionalProperties: { type: "string" } }
           }
@@ -1325,16 +1326,10 @@ export function buildCertScoreApiV2OpenApiDocument() {
             status: { type: "string" },
             resultDisposition: { type: "string", enum: ["no_go"] },
             noGo: { type: "object", additionalProperties: true, description: "Reason-specific public no-go presentation; includes reasonCode, title, explanation, summary, limitationKind, recommendedNextAction, retryLikelyToHelp, and a bounded evidenceExcerpt when available." },
-            scanFrom: { type: "string" },
-            scanExecution: {
-              type: "object",
-              description: "Local capture provenance. Verified egress applies to the starting-page evidence.",
-              additionalProperties: false,
-              required: ["mode", "egressVerification"],
-              properties: {
-                mode: { type: "string", const: "local" },
-                egressVerification: { type: "string", enum: ["unverified", "verified_starting_page"] }
-              }
+            scanFrom: { type: "string", enum: SERVER_SCAN_FROM_VALUES },
+            verifiedScanLocation: {
+              type: "object", additionalProperties: false, required: ["outboundLocation", "executionRegion"],
+              properties: { outboundLocation: { type: "string" }, executionRegion: { type: "string", const: "eu-west-1" } },
             },
             createdAt: { type: ["string", "null"] },
             startedAt: { type: ["string", "null"] },

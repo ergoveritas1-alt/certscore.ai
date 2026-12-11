@@ -1,3 +1,4 @@
+import { SERVER_SCAN_FROM_VALUES } from "@website-signal-risk-scanner/shared/dist/scan-location.js";
 import { siteAssessmentSchema } from "./site-assessment.js";
 import { apiV2PostureScoresSchema } from "./posture-scores.js";
 import { scanFormsSummarySchema, scanScoreExplanationSchema } from "./scan-report-summary.js";
@@ -35,7 +36,7 @@ export const apiV2Disclaimer =
 
 export const apiV2ScanStatusSchema = z.enum(["queued", "running", "finalizing", "completed", "completed_limited", "failed", "expired", "rate_limited"]);
 export const apiV2ScanFreshnessSchema = z.enum(["latest", "refresh"]);
-export const apiV2ScanFromSchema = z.enum(["eu_de", "eu_ie", "california"]);
+export const apiV2ScanFromSchema = z.enum(SERVER_SCAN_FROM_VALUES);
 export { apiV2PostureScoresSchema, type ApiV2PostureScores } from "./posture-scores.js";
 export const apiV2FindingCriticalitySchema = z.enum(["critical", "high", "medium", "low", "info", "unknown"]);
 export const apiV2FindingConfidenceSchema = z.enum(["strong", "good", "moderate", "weak", "unknown"]);
@@ -303,7 +304,7 @@ export const apiV2ScanResourceSchema = z
     resultDisposition: scanResultDispositionSchema.optional(),
     noGo: scanNoGoResultSchema.optional(),
     scanFrom: apiV2ScanFromSchema.optional(),
-    scanExecution: z.object({ mode: z.literal("local"), egressVerification: z.enum(["unverified", "verified_starting_page"]) }).optional(),
+    verifiedScanLocation: z.object({ outboundLocation: z.string(), executionRegion: z.literal("eu-west-1") }).strict().optional(),
     createdAt: z.string().nullable().optional(),
     startedAt: z.string().nullable().optional(),
     completedAt: z.string().nullable().optional(),

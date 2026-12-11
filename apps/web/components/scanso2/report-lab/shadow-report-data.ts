@@ -157,6 +157,7 @@ export type ShadowReportData = {
     observedWindow: string;
     origin: string;
     originCode: string;
+    verifiedScanLocation?: import("../../../lib/scans/scan-from").VerifiedScanLocation;
     reportUrl?: string;
     url: string;
     visualEvidenceHref?: string | null;

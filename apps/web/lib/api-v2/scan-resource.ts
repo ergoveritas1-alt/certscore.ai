@@ -1,3 +1,5 @@
+import { isServerScanFrom } from "@website-signal-risk-scanner/shared/scan-location";
+import { getVerifiedScanLocation } from "../scans/scan-from";
 import { reportScanExecution } from "../scans/report-scan-execution";
 import { hasBoundGpcStatusDisplay } from "@certscore/api-contracts";
 import { hasSuspendedGpcScoreEffect } from "../scans/gpc-customer-policy";
@@ -212,7 +214,7 @@ function riskLevelFromScore(score: number | null) {
 }
 
 function publicScanFrom(value: string | null | undefined) {
-  return value === "eu_de" || value === "eu_ie" || value === "california" ? value : undefined;
+  return isServerScanFrom(value) ? value : undefined;
 }
 
 function normalizeScanStatus(value: string | null | undefined) {
@@ -1094,6 +1096,7 @@ export function buildApiV2ScanResource(
           : isAccessibilityAuditLimited(scanRecord.runtimeArtifacts?.accessibilityAudit, scan.id) ? "completed_limited" : "completed",
     ...(noGoProjection ?? {}),
     scanFrom: publicScanFrom(scan.scanFromValue),
+    verifiedScanLocation: getVerifiedScanLocation(scan.scanConfigJson),
     ...(scanExecution ? { scanExecution } : {}),
     createdAt: dateStringOrNull(scan.createdAt),
     startedAt: dateStringOrNull(scan.startedAt),

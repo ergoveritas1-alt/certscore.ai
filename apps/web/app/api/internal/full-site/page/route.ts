@@ -1,6 +1,7 @@
 import { matchesFullSiteCompletionReceipt } from "../../../../../server/scans/full-site-completion-receipt";
 import { collectionSurfaceInventorySchema, collectionSurfaceSnapshotSchema } from "@certscore/contracts";
 import { NextResponse } from "next/server";
+import { verifiedScannerRouteSchema } from "@website-signal-risk-scanner/shared";
 import { z } from "zod";
 import {
   claimFullSitePage,
@@ -21,6 +22,7 @@ const schema = z
     attemptId: z.string().uuid(),
     token: z.string().regex(/^[a-f0-9]{64}$/),
     region: z.string().optional(),
+    verifiedRoute: verifiedScannerRouteSchema.optional(),
     sha256: z
       .string()
       .regex(/^[a-f0-9]{64}$/)

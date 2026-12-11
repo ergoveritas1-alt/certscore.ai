@@ -700,7 +700,9 @@ export async function stopCrawlsWithoutDispatchQueues(queueUrls: Record<string, 
     .map(([region]) => region);
   const unavailable = await query(
     `update full_site_crawls set status='stopped',stop_reason='dispatch_queue_unavailable',completed_at=now()
-     where status in ('waiting_homepage','running') and not (region=any($1::text[]))`,
+     where status in ('waiting_homepage','running') and not (region=any($1::text[]))
+       and not exists (select 1 from scans s where s.id = full_site_crawls.scan_id
+         and s.scan_config_json #> '{execution,v2DagLambda,fixedScannerTarget}' is not null)`,
     [configuredRegions],
   );
   if (unavailable.rowCount) {
@@ -737,12 +739,12 @@ export function startFullSiteScheduler(options: {
       await sweepFullSiteCrawls();
       for (const job of await reserveFullSiteDispatches()) {
         const localFunction = localInventoryEnabled();
-        if (localFunction) {
+        if (localFunction && !job.fixedScannerTarget) {
           // Persisted page leases own concurrency and recovery, independently of the UI.
           void dispatchLocalInventory(job).catch(error => console.error("[full-site] local inventory dispatch failed", { pageId: job.pageId, message: error instanceof Error ? error.message : "unknown" }));
           continue;
         }
-        const url = options.queueUrls[job.region];
+        const url = job.fixedScannerTarget?.dispatchQueueUrl ?? options.queueUrls[job.region];
         if (!url) continue;
         await new SQSClient({ region: job.region }).send(
           new SendMessageCommand({
@@ -754,6 +756,7 @@ export function startFullSiteScheduler(options: {
               pageId: job.pageId,
               attemptId: job.attemptId,
               token: job.token,
+              ...(job.fixedScannerTarget ? { fixedScannerRoute: job.fixedScannerTarget.route } : {}),
             }),
           }),
           { abortSignal: AbortSignal.timeout(5000) },

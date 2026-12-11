@@ -1,3 +1,4 @@
+import { readFixedScannerTargetFromScanConfig, verifiedScannerRouteMatchesJob, type FixedScannerTarget, type VerifiedScannerRoute } from "@website-signal-risk-scanner/shared/dist/fixed-scanner-route.js";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
 import { query, queryOne, withWriteTransaction } from "./postgres";
@@ -137,6 +138,7 @@ export async function claimFullSitePage(input: {
   region: string;
   /** The worker's original absolute HTTP deadline; never extend it after queuing. */
   claimDeadlineAtMs?: number;
+  verifiedRoute?: VerifiedScannerRoute;
 }) {
   if (!fullSiteInternalEnabled()) return null;
   if (input.claimDeadlineAtMs !== undefined && !Number.isSafeInteger(input.claimDeadlineAtMs)) return null;
@@ -175,13 +177,15 @@ export async function claimFullSitePage(input: {
       input.region !== c.region
     )
       return null;
-    const parent = (await client.query<{ status: string }>(
-      `select status from scans where id=$1 for share`, [c.scan_id],
+    const parent = (await client.query<{ status: string; scan_config_json: Record<string, unknown> }>(
+      `select status,scan_config_json from scans where id=$1 for share`, [c.scan_id],
     )).rows[0];
     if (!parent || ["failed", "cancelled"].includes(parent.status)) {
       await stopCrawl(client, c.scan_id, "parent_cancelled_or_failed");
       return null;
     }
+    const fixedTarget = readFixedScannerTargetFromScanConfig(parent.scan_config_json);
+    if (!fixedTarget && input.verifiedRoute !== undefined) return null;
     const membership = (
       await client.query(
         `select 1 from scans s join organization_members m on m.organization_id=s.organization_id
@@ -224,6 +228,17 @@ export async function claimFullSitePage(input: {
       return null;
     }
     if (deadlineExpired()) return expireClaim();
+    if (fixedTarget && !verifiedScannerRouteMatchesJob(input.verifiedRoute, fixedTarget.route)) {
+      const reason = "fixed_scanner_egress_unverified";
+      await stopCrawl(client, c.scan_id, reason);
+      await client.query(
+        `update scans set status='failed', error_message=$2, updated_at=now(),
+             scan_config_json=jsonb_set(scan_config_json, '{execution,v2DagLambda,dispatchState}', '"failed"'::jsonb)
+          where id=$1 and status not in ('failed','cancelled')`,
+        [c.scan_id, "The scanner did not verify the selected outbound location."],
+      );
+      return null;
+    }
     const active = (
       await client.query<{
         scan_id: string;
@@ -316,6 +331,7 @@ export async function claimFullSitePage(input: {
       configurationHash: c.configuration_hash,
       bucket: c.bucket,
       artifactPrefix: c.artifact_prefix,
+      ...(fixedTarget ? { fixedScannerRoute: fixedTarget.route } : {}),
     };
   }).finally(() => {
     const elapsedMs = Math.round(performance.now() - startedAt);
@@ -369,6 +385,7 @@ export async function completeFullSitePage(input: {
     ).rows[0]!;
     if (p.attempt_id !== input.attemptId || p.token_hash !== hash(input.token))
       return false;
+    if (c.stop_reason === "fixed_scanner_egress_unverified") return false;
     if (p.status !== "active")
       return ["completed", "partial", "blocked", "failed"].includes(p.status);
     const retry =
@@ -454,10 +471,11 @@ export async function reserveFullSiteDispatches(limit = 12) {
           region: string;
           max_pages: number;
           site_keys: string[];
+          scan_config_json: Record<string, unknown>;
         }
       >(
-        `select p.*,c.region,c.site_keys,(c.requested_json->>'maxPages')::int as max_pages
-      from full_site_pages p join full_site_crawls c on c.scan_id=p.scan_id where c.status='running' and c.discovery_complete
+        `select p.*,c.region,c.site_keys,s.scan_config_json,(c.requested_json->>'maxPages')::int as max_pages
+      from full_site_pages p join full_site_crawls c on c.scan_id=p.scan_id join scans s on s.id=c.scan_id where c.status='running' and c.discovery_complete
       and p.source<>'homepage' and p.status='queued' and p.next_attempt_at<=now() and (c.backoff_until is null or c.backoff_until<=now())
       order by p.scheduled desc,(select count(*) from full_site_pages selected where selected.scan_id=p.scan_id and selected.section=p.section and selected.scheduled),p.created_at,p.target_url
       limit $1`,
@@ -469,6 +487,7 @@ export async function reserveFullSiteDispatches(limit = 12) {
       attemptId: string;
       token: string;
       region: string;
+      fixedScannerTarget?: FixedScannerTarget;
     }> = [];
     for (const row of rows) {
       await lockFullSiteKeys(client, row.site_keys);
@@ -550,7 +569,8 @@ export async function reserveFullSiteDispatches(limit = 12) {
         `update full_site_safety set last_dispatch_at=now() where site_key=any($1::text[])`,
         [row.site_keys],
       );
-      dispatches.push({ pageId: row.id, attemptId, token, region: row.region });
+      const fixedScannerTarget = readFixedScannerTargetFromScanConfig(row.scan_config_json);
+      dispatches.push({ pageId: row.id, attemptId, token, region: row.region, ...(fixedScannerTarget ? { fixedScannerTarget } : {}) });
     }
     return dispatches;
   });

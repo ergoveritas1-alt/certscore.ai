@@ -136,7 +136,7 @@ test("MCP telemetry dashboard queries bounded periods and never reads request pa
   assert.match(repository, /events\.client_name/);
   assert.match(repository, /from public\.pulse_requests request[\s\S]*request\.scan_id = events\.linked_scan_id/);
   assert.match(repository, /from public\.scan_requests request[\s\S]*fulfilled_by_scan_id[\s\S]*events\.linked_scan_id/);
-  assert.match(repository, /canonical_scan\.scan_config_json ->> 'scanFrom' in \('eu_de', 'eu_ie', 'california'\)/);
+  assert.match(repository, /canonical_scan\.scan_config_json ->> 'scanFrom' in \('eu_de', 'eu_ie', 'california', 'gb_london', 'au_sydney', 'sg_singapore'\)/);
   assert.match(repository, /limit \$\{limitParameter\}/);
   assert.doesNotMatch(repository, /prompt|authorization|request_body|response_body|raw_header/i);
 });

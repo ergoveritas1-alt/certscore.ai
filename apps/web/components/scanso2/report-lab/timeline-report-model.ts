@@ -1,3 +1,4 @@
+import { getVerifiedScanLocation } from "../../../lib/scans/scan-from";
 import type { CookieRetentionReviewPresentation } from "../../../lib/scans/cookie-retention-review";
 import { embeddedCookieDisclosureSchema } from "../../../lib/scans/embedded-cookie-disclosure";
 import { formatReportSeconds, formatScanDurationSeconds } from "../../../lib/scans/report-time";
@@ -616,6 +617,7 @@ function buildReportIdentity(scanRecord: ScanDetailResponse): ShadowReportData["
     observedWindow: formatDuration(retainedScanDurationMs(scanRecord) ?? 0),
     origin: scanRecord.scan.scanFromLabel,
     originCode: scanRecord.scan.scanFromValue || scanRecord.scan.scanFromLabel,
+    verifiedScanLocation: getVerifiedScanLocation(scanRecord.scan.scanConfigJson),
     reportUrl: `/scan/${encodeURIComponent(scanRecord.scan.id)}`,
     url: reportUrl(scanRecord),
     visualEvidenceHref: visualEvidence

@@ -1088,7 +1088,13 @@ function executivePage(report: CanonicalReportExport, hasLogo: boolean, headerTh
   text("of 100", cx - 13, cy - 18, 8, false, palette.muted, 40);
   text("SCORE", 408, 775, 8, true, palette.muted, 85);
   lines(model.rating, 408, 757, 85, 10, 2, true, palette.foreground);
-  lines(pdfScanOrigination(report), 408, 722, 154, 8.5, 2, false, palette.muted);
+  const verifiedLocation = report.scan.verifiedScanLocation;
+  if (verifiedLocation) {
+    text(`Verified outbound: ${verifiedLocation.outboundLocation}`, 408, 735, 8.5, false, palette.muted, 154);
+    text(`Execution: Ireland (${verifiedLocation.executionRegion})`, 408, 722, 8.5, false, palette.muted, 154);
+  } else {
+    lines(pdfScanOrigination(report), 408, 722, 154, 8.5, 2, false, palette.muted);
+  }
   commands.push(`0.13 0.16 0.20 RG 1 w 50 716 m 562 716 l S`);
   const metricTop = 701, metricHeight = 64, tileWidth = 122, tileGap = 8;
   model.metrics.forEach((metric, index) => {

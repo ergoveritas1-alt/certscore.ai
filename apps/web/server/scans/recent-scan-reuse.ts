@@ -1,5 +1,5 @@
 import { query } from "@website-signal-risk-scanner/db";
-import { DEFAULT_SCAN_FROM, normalizeScanFrom, type ScanFrom } from "@website-signal-risk-scanner/shared";
+import { DEFAULT_SCAN_FROM, normalizeScanFrom, readFixedScannerTargetFromScanConfig, verifiedScannerRouteMatchesJob, verifiedScannerRouteSchema, type ScanFrom } from "@website-signal-risk-scanner/shared";
 import {
   LOCAL_V2_DAG_SCAN_PROCESSOR,
   getLocalV2DagLambdaAwsRegionForScanFrom
@@ -30,6 +30,7 @@ export type RecentScanReuseCandidate = {
   scanType: string | null;
   status: string;
   v2LambdaResultEvents?: unknown;
+  scanConfigJson?: Record<string, unknown> | null;
   v2ParallelArtifactOnly?: boolean | null;
   v2ParallelLocalOnly?: boolean | null;
   v2ReportProcessor?: string | null;
@@ -103,6 +104,7 @@ function hasReusableCoverage(scan: {
   scanOutcome?: string | null;
   scanFrom?: string | null;
   v2LambdaResultEvents?: unknown;
+  scanConfigJson?: Record<string, unknown> | null;
   v2ParallelArtifactOnly?: boolean | null;
   v2ParallelLocalOnly?: boolean | null;
   v2ReportProcessor?: string | null;
@@ -110,16 +112,18 @@ function hasReusableCoverage(scan: {
   if (scan.gpcObservationEnabled !== true) {
     return false;
   }
-  if (scan.noGoDecision === "no_go") {
-    return true;
-  }
   const hasLegacyCoverage = (
     (scan.pagesScanned === undefined || scan.pagesScanned === null || scan.pagesScanned > 0) &&
     scan.coverageLevel !== "limited_none" &&
     scan.accessPostureClass !== "early_loss" &&
     !NON_REUSABLE_SCAN_OUTCOMES.has(scan.scanOutcome ?? "")
   );
-  return hasLegacyCoverage || hasReusableV2LambdaArtifact(scan);
+  const intent = getRecord(getRecord(scan.scanConfigJson, "execution"), "v2DagLambda");
+  const origin = normalizeScanFrom(scan.scanFrom);
+  if (intent?.fixedScannerTarget !== undefined || origin === "gb_london" || origin === "au_sydney" || origin === "sg_singapore") {
+    return hasReusableV2LambdaArtifact(scan);
+  }
+  return scan.noGoDecision === "no_go" || hasLegacyCoverage || hasReusableV2LambdaArtifact(scan);
 }
 
 const ACCESS_DENIED_NO_GO_OUTCOMES = new Set([
@@ -178,6 +182,7 @@ function getS3ArtifactRegion(uri: string) {
 function hasReusableV2LambdaArtifact(scan: {
   scanFrom?: string | null;
   v2LambdaResultEvents?: unknown;
+  scanConfigJson?: Record<string, unknown> | null;
   v2ParallelArtifactOnly?: boolean | null;
   v2ParallelLocalOnly?: boolean | null;
   v2ReportProcessor?: string | null;
@@ -191,7 +196,15 @@ function hasReusableV2LambdaArtifact(scan: {
     return false;
   }
 
-  const expectedRegion = getLocalV2DagLambdaAwsRegionForScanFrom(scan.scanFrom);
+  let fixedTarget;
+  try {
+    fixedTarget = readFixedScannerTargetFromScanConfig(scan.scanConfigJson);
+  } catch {
+    return false;
+  }
+  const location = normalizeScanFrom(scan.scanFrom);
+  if (!fixedTarget && (location === "gb_london" || location === "au_sydney" || location === "sg_singapore")) return false;
+  const expectedRegion = fixedTarget?.route.executionRegion ?? getLocalV2DagLambdaAwsRegionForScanFrom(scan.scanFrom);
   return scan.v2LambdaResultEvents.some((value) => {
     if (!isRecord(value)) {
       return false;
@@ -200,6 +213,9 @@ function hasReusableV2LambdaArtifact(scan: {
     const artifactPointers = getRecord(value, "artifactPointers");
     const scanArtifactMetadata = getRecord(getRecord(value, "artifactMetadata"), "scanArtifactUri");
     const scannerRuntimeProvenance = getRecord(value, "scannerRuntimeProvenance");
+    const storedRoute = scannerRuntimeProvenance?.verifiedRoute;
+    const proof = verifiedScannerRouteSchema.safeParse(storedRoute).data;
+    if (fixedTarget ? !verifiedScannerRouteMatchesJob(proof, fixedTarget.route) : storedRoute !== undefined) return false;
     const scanArtifactUri = artifactPointers?.scanArtifactUri;
     const sha256 = scanArtifactMetadata?.sha256;
     const sizeBytes = scanArtifactMetadata?.sizeBytes;
@@ -358,6 +374,7 @@ async function loadRecentScanReuseCandidates(input: RecentScanReuseInput) {
             s.status,
             s.scan_type as "scanType",
             s.scan_config_json->>'scanFrom' as "scanFrom",
+            s.scan_config_json as "scanConfigJson",
             ss.access_posture_class as "accessPostureClass",
             ss.coverage_level as "coverageLevel",
             ss.scan_outcome as "scanOutcome",

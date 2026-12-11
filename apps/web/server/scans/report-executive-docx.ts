@@ -95,14 +95,16 @@ export async function executiveDocxChildren(report: CanonicalReportExport, timeZ
   const workspace = branding.brandName?.trim().slice(0, 64) || "CertScore.ai";
   const framework = `${report.reviewFocusLabel} | ${m.scoreScope}`;
   const date = pdfLocalDate(report.scan.completedAt, timeZone);
-  const origination = pdfScanOrigination(report);
+  const verifiedLocation = report.scan.verifiedScanLocation;
+  const origination = verifiedLocation ? `Verified outbound: ${verifiedLocation.outboundLocation}` : pdfScanOrigination(report);
+  const execution = verifiedLocation ? `Execution: Ireland (${verifiedLocation.executionRegion})` : null;
   // Pages expands auto-height rows even with zero cell margins. Match the PDF's
   // vertical rhythm explicitly, reserving more height when editable text wraps.
   const extraLines = (value: string, width: number, size: number, bold = false) => Math.max(0, wrapPdfText(value, width - 8, size, bold).length - 1);
   const headerHeights = [480, 700 + extraLines(domain, identityWidth / 20, domain.length > 42 ? 16 : 27, true) * (domain.length > 42 ? 400 : 640),
     300 + extraLines(workspace, identityWidth / 20, 8.5) * 240,
     260 + extraLines(framework, identityWidth / 20, 8.5) * 240,
-    260 + Math.max(extraLines(date, identityWidth / 20, 8.5), extraLines(origination, 190, 8.5)) * 240];
+    260 + Math.max(extraLines(date, identityWidth / 20, 8.5), extraLines(origination, 190, 8.5)) * 240 + (execution ? 240 : 0)];
   const headerWidths = logoParagraph ? [1880, identityWidth, 2100, 1700] : [identityWidth, 2100, 1700];
   const scoreGraphic = new Paragraph({ run: { size: 2 }, alignment: AlignmentType.RIGHT, children: [new ImageRun({ type: "png", data: await ring(m.score),
     transformation: { width: 88, height: 88 }, altText: { title: m.score === null ? "Score unavailable" : `Score ${m.score}/100`, description: m.rating, name: "Assessment score" } })], spacing: { before: 0, after: 0 } });
@@ -115,7 +117,7 @@ export async function executiveDocxChildren(report: CanonicalReportExport, timeZ
     [headerCell([headerText(workspace, 17, false, headerMuted, 96)], identityWidth)],
     [headerCell([headerText(framework, 17, false, headerMuted)], identityWidth)],
     [...(logoParagraph ? [headerCell([blank()], 1880)] : []), headerCell([headerText(date, 17, false, headerMuted, 80)], identityWidth),
-      headerCell([headerText(origination, 17, false, headerMuted, 80)], 3800, 2)],
+      headerCell([headerText(origination, 17, false, headerMuted, execution ? 0 : 80), ...(execution ? [headerText(execution, 17, false, headerMuted, 80)] : [])], 3800, 2)],
   ], headerHeights);
   const children: Array<Paragraph | Table> = [header, new Paragraph({ run: { size: 2 }, border: { bottom: { style: BorderStyle.SINGLE, size: 6, color: "D1D5DB" } }, spacing: { before: 20, after: 100, line: 20, lineRule: LineRuleType.EXACT } })];
   const metricCells: TableCell[] = [];

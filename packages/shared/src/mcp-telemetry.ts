@@ -1,3 +1,4 @@
+import { SERVER_SCAN_FROM_VALUES } from "./scan-location";
 import { mcpResponseSummarySchema } from "./mcp-response-summary";
 import { mcpCallerInputSchema } from "./mcp-caller-input";
 import { MCP_INPUT_RETENTION } from "./mcp-input-retention";
@@ -148,7 +149,7 @@ export const mcpRequestDetailsSchema = z.object({
     domain: z.string().max(253).regex(/^[a-z0-9.-]+$/).optional(),
     scanId: telemetryOption.optional(), jobId: telemetryOption.optional(), findingId: telemetryOption.optional(),
     freshness: z.enum(["latest", "refresh"]).optional(),
-    scanFrom: z.enum(["eu_de", "eu_ie", "california"]).optional(),
+    scanFrom: z.enum(SERVER_SCAN_FROM_VALUES).optional(),
     detail: z.enum(["tiny", "quick", "standard", "full", "summary", "evidence", "findings"]).optional(),
     format: z.enum(["json", "markdown"]).optional(),
     waitForCompletion: z.boolean().optional(),
@@ -253,7 +254,7 @@ export const mcpTelemetryEventSchema = z.object({
   requesterIpHash: z.string().regex(/^[a-f0-9]{64}$/).nullable(),
   requesterNetwork: z.enum(["anthropic", "direct", "unknown"]),
   scanDecision: z.enum(["reused", "new", "unavailable", "not_applicable"]),
-  scanFrom: z.enum(["eu_de", "eu_ie", "california"]).nullable(),
+  scanFrom: z.enum(SERVER_SCAN_FROM_VALUES).nullable(),
   scanId: z.string().min(1).max(128).regex(/^[a-zA-Z0-9_-]+$/).nullable(),
   scanStatus: z.string().min(1).max(64).regex(/^[a-zA-Z0-9_-]+$/).nullable(),
   sessionId: z.string().regex(/^[a-f0-9]{24}$/).nullable(),

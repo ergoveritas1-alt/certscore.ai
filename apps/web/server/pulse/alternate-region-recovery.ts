@@ -11,11 +11,13 @@ export type AlternateRegionRecoveryPlan = {
 
 export function planAlternateRegionRecovery(input: {
   fallbackAlreadyAttempted: boolean;
+  fixedOrigin?: boolean;
   noGoReason: string | null | undefined;
   primaryScanFrom: unknown;
 }): AlternateRegionRecoveryPlan | null {
   const from = normalizeScanFrom(input.primaryScanFrom);
   if (
+    input.fixedOrigin ||
     input.fallbackAlreadyAttempted ||
     input.noGoReason !== ALTERNATE_REGION_FALLBACK_REASON ||
     from !== "eu_ie"

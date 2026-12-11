@@ -1,3 +1,4 @@
+import { isServerScanFrom } from "@website-signal-risk-scanner/shared/scan-location";
 import { Card, CardContent, CardHeader, CardTitle } from "@website-signal-risk-scanner/ui";
 import { OverviewScanHistoryCard } from "../../components/dashboard/overview-scan-history-card";
 import { AddDomainForm } from "../../components/domains/add-domain-form";
@@ -17,7 +18,7 @@ import { canUseRestrictedScanOptions } from "../../server/scans/restricted-scan-
 import type { ServerScanFrom } from "../../components/scans/scan-from-select";
 
 function getDashboardScanFromDefault(value: string | null | undefined): ServerScanFrom {
-  return value === "eu_de" || value === "eu_ie" || value === "california" ? value : "eu_ie";
+  return isServerScanFrom(value) ? value : "eu_ie";
 }
 
 function isCompletedWithin24Hours(completedAt: string | null) {

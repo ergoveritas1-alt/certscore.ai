@@ -1,3 +1,4 @@
+import { getVerifiedScanLocation } from "../../lib/scans/scan-from";
 import { describeRuntimeCookieDuration } from "../../lib/scans/runtime-cookie-evidence";
 import { projectVerifiedClickOnlyPath } from "../../lib/scans/choice-path-execution";
 import { retainedConsentAssessment } from "../../lib/scans/after-action-report-eligibility";
@@ -8113,6 +8114,7 @@ export async function SharedScanDetailView({
           </>
         }
         scanFromLabel={scanRecord.scan.scanFromLabel}
+        verifiedScanLocation={getVerifiedScanLocation(scanRecord.scan.scanConfigJson)}
         scanFromValue={scanRecord.scan.scanFromValue}
         showStatus={false}
         status={scanRecord.scan.status}

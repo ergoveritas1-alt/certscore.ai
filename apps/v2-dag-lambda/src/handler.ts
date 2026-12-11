@@ -1,3 +1,5 @@
+import { fixedScannerRouteSchema, sameFixedScannerRoute, type FixedScannerRoute, type VerifiedScannerRoute } from "@website-signal-risk-scanner/shared";
+import { verifyFixedScannerEgress, FIXED_SCANNER_EGRESS_FAILED } from "./fixed-scanner-egress";
 import { EVIDENCE_WORKER_SCAN_BUDGET_MS, actionReleaseStore, newActionPreparation, parseActionPreparation, preparedActionWindowMs, proofForReadyAction, type ActionLane, type ActionPreparation } from "./dedicated-action-release.js";
 import { readConsentEvidenceWorkerStream } from "./consent-evidence-stream.js";
 import { buildConsentClickCheckpoint, CONSENT_CLICK_CHECKPOINT_FILES, REJECT_CLICK_CHECKPOINT_MAX_BYTES,
@@ -200,6 +202,7 @@ export type LocalV2DagLambdaDispatchPayload = {
   /** Exact digest of the coordinator dispatch, propagated only to workers. */
   parentDispatchSha256?: string;
   saleSharingOptOut?: SaleSharingOptOutDispatch;
+  fixedScannerRoute?: FixedScannerRoute;
   cmpPreferenceInspection?: CmpPreferenceDispatch;
   postAcceptObservation?: PostAcceptLambdaDispatchConfig;
   postRefusalObservation?: PostRefusalLambdaDispatchConfig;
@@ -300,6 +303,7 @@ export type LocalV2DagLambdaResultMessage = {
     imageDigest?: string;
     publicIpHash?: string;
     runtimeVpcMode: "none" | "unknown" | "vpc";
+    verifiedRoute?: VerifiedScannerRoute;
   };
   status: "completed" | "failed";
   targetEnvironment: "local" | "production";
@@ -881,6 +885,7 @@ export function parseLocalV2DagLambdaDispatchPayload(event: unknown): LocalV2Dag
   assertPrivacyCaptureProfile(record);
   const saleSharingOptOut = record.saleSharingOptOut === undefined ? undefined : saleSharingOptOutDispatchSchema.parse(record.saleSharingOptOut);
   if (saleSharingOptOut && (saleSharingOptOut.scanId !== scanId || saleSharingOptOut.exactTargetUrl !== record.targetUrl || !["sharded", "worker"].includes(String(record.orchestrationMode)))) throw new Error("Sale/sharing authorization must bind an exact sharded scan target.");
+  const fixedScannerRoute = record.fixedScannerRoute === undefined ? undefined : fixedScannerRouteSchema.parse(record.fixedScannerRoute);
   const cmpPreferenceInspection = record.cmpPreferenceInspection !== undefined
     ? cmpPreferenceDispatchSchema.parse(record.cmpPreferenceInspection)
     : record.privacyCaptureProfile === undefined && record.orchestrationMode === "sharded" && process.env.CERTSCORE_CMP_PREFERENCE_INSPECTION_ENABLED === "1"
@@ -912,6 +917,7 @@ export function parseLocalV2DagLambdaDispatchPayload(event: unknown): LocalV2Dag
     callbackCorrelationId: requireString(record, "callbackCorrelationId"),
     contractVersion: LOCAL_V2_DAG_LAMBDA_DISPATCH_CONTRACT_VERSION,
     functionName: requireString(record, "functionName"),
+    ...(fixedScannerRoute ? { fixedScannerRoute } : {}),
     hostname: requireString(record, "hostname"),
     localCallbackUrl: compactString(record.localCallbackUrl),
     ...(record.orchestrationMode === "sharded" || record.orchestrationMode === "worker" || record.orchestrationMode === "single"
@@ -2162,6 +2168,10 @@ export function parseEgressProbeResponse(text: string) {
   }
 }
 
+export function verifyRuntimeFixedScannerRoute(route?: FixedScannerRoute) {
+  return verifyFixedScannerEgress(route, proxy => fetchEgressProbeThroughProxy(proxy));
+}
+
 export async function fetchEgressProbeThroughProxy(
   proxyServer: string,
   totalTimeoutMs = LOCAL_V2_DAG_LAMBDA_EGRESS_LIGHTWEIGHT_TOTAL_TIMEOUT_MS,
@@ -2320,6 +2330,7 @@ export function postRefusalParentDispatchSha256(
       ? { gpcObservation: payload.gpcObservation }
       : {}),
     ...(payload.runtimeGraph ? { runtimeGraph: payload.runtimeGraph } : {}),
+    ...(payload.fixedScannerRoute ? { fixedScannerRoute: payload.fixedScannerRoute } : {}),
     processor: payload.processor,
     productionFindingIntegration: payload.productionFindingIntegration,
     profile: payload.profile,
@@ -7086,6 +7097,7 @@ async function writeManifest(input: {
   const manifestPath = path.join(input.artifactRoot, "LocalV2DagLambdaManifest.json");
   await writeFile(manifestPath, `${JSON.stringify({
     artifactOnly: true,
+    ...(input.payload.fixedScannerRoute ? { fixedScannerRoute: input.payload.fixedScannerRoute } : {}),
     ...input.consentGateShadow,
     ...(input.conditionalOptOutDecision ? {conditionalOptOutDecision:input.conditionalOptOutDecision} : {}),
     ...(input.executedSaleSharingOptOut?{executedSaleSharingOptOut:input.executedSaleSharingOptOut}:{}),
@@ -7168,10 +7180,13 @@ export function buildLocalV2DagLambdaResultMessage(input: {
   phaseTimings?: LocalV2DagLambdaPhaseTiming[];
   policyEvidence?: LocalV2DagLambdaPolicyEvidenceMessage;
   status: "completed" | "failed";
+  verifiedRoute?: VerifiedScannerRoute;
   terminalLaneEvidence?: TerminalLaneEvidence;
 }): LocalV2DagLambdaResultMessage {
   const scannerBuildProvenance = buildScannerBuildProvenance();
-  const scannerRuntimeProvenance = buildScannerRuntimeProvenance(input.payload);
+  const scannerRuntimeProvenance = { ...buildScannerRuntimeProvenance(input.payload),
+    ...(input.verifiedRoute ? { verifiedRoute: input.verifiedRoute } : {}),
+  };
   return {
     artifactOnly: true,
     ...(input.status === "failed" && input.terminalLaneEvidence ? { terminalLaneEvidence: input.terminalLaneEvidence } : {}),
@@ -7609,6 +7624,7 @@ async function replayCompletedSqsDispatch(input: {
   s3GetClient?: S3GetClient;
   sqsClient?: SqsSendClient;
   timeoutMs: number;
+  verifiedRoute?: VerifiedScannerRoute;
 }) {
   const bucket = requireArtifactBucket();
   const prefix = artifactKeyPrefix(input.payload).replace(/^\/+|\/+$/g, "");
@@ -7628,6 +7644,10 @@ async function replayCompletedSqsDispatch(input: {
   ]);
   const scanArtifactBody = await streamToBuffer(scanArtifactResponse.Body);
   const manifest = asRecord(JSON.parse(manifestBody.toString("utf8")));
+  if (input.payload.fixedScannerRoute &&
+      !sameFixedScannerRoute(input.payload.fixedScannerRoute, fixedScannerRouteSchema.safeParse(manifest.fixedScannerRoute).data)) {
+    throw new Error("Retained scanner result belongs to a different outbound route.");
+  }
   const retainedArtifactMetadata = parseArtifactMetadataRecord(manifest.artifactMetadata);
   const retainedArtifactPointers = parseArtifactPointersRecord(manifest.pointers);
   const retainedLaneTimingSummary = parseLaneTimingSummaryRecord(manifest.laneTimingSummary);
@@ -7636,6 +7656,7 @@ async function replayCompletedSqsDispatch(input: {
     ? new Date(generatedAt)
     : new Date();
   const result = buildLocalV2DagLambdaResultMessage({
+    verifiedRoute: input.verifiedRoute,
     artifactMetadata: {
       manifestUri: {
         sha256: createHash("sha256").update(manifestBody).digest("hex"),
@@ -7688,6 +7709,7 @@ export async function handler(event: unknown, options: HandlerOptions = {}) {
   let takeEarlyProof: ((signal: AbortSignal) => Promise<AcceptFirstLayerProof | RejectFirstLayerProof>) | undefined;
   let ownedConsentBrowser: InlineConsentBrowser | undefined;
   let payload: LocalV2DagLambdaDispatchPayload | null = null;
+  let verifiedRoute: VerifiedScannerRoute | undefined;
   let handlerOutcome: "completed" | "failed" | "unknown" = "unknown";
   const now = options.now ?? (() => new Date());
   const handlerStartedAt = now();
@@ -7733,6 +7755,12 @@ export async function handler(event: unknown, options: HandlerOptions = {}) {
   try {
     options.callerSignal?.throwIfAborted();
     payload = parseLocalV2DagLambdaDispatchPayload(dispatchEvent.payload);
+    if (payload.fixedScannerRoute && (payload.awsRegion !== payload.fixedScannerRoute.executionRegion ||
+        payload.vpcMode !== "vpc" || payload.functionName !== process.env.AWS_LAMBDA_FUNCTION_NAME)) {
+      throw new Error(FIXED_SCANNER_EGRESS_FAILED);
+    }
+    verifiedRoute = await verifyRuntimeFixedScannerRoute(payload.fixedScannerRoute);
+    options.callerSignal?.throwIfAborted();
     if (payload.targetEnvironment === "production" && !publicNetworkGuardEnabled(process.env)) {
       throw new Error("Production scanner network guard must remain enabled.");
     }
@@ -7839,6 +7867,7 @@ export async function handler(event: unknown, options: HandlerOptions = {}) {
     if (dispatchEvent.transport === "sqs_fifo" && payload.orchestrationMode !== "worker") {
       const replayed = await replayCompletedSqsDispatch({
         payload,
+        verifiedRoute,
         s3GetClient: options.s3GetClient,
         sqsClient: options.sqsClient,
         timeoutMs: remainingResultPublishMs(),
@@ -8193,6 +8222,7 @@ export async function handler(event: unknown, options: HandlerOptions = {}) {
       payload,
       phaseTimings,
       ...(policyEvidence ? { policyEvidence } : {}),
+      verifiedRoute,
       status: "completed"
     });
     await sendLocalV2DagLambdaResultMessage({
@@ -8223,7 +8253,9 @@ export async function handler(event: unknown, options: HandlerOptions = {}) {
     }
     handlerOutcome = "failed";
     const validationFailure = evidenceValidationFailure(error);
-    const failureMessage = validationFailure?.message ?? (error instanceof Error ? error.message : String(error));
+    const failedEgress = error instanceof Error && error.message === FIXED_SCANNER_EGRESS_FAILED;
+    const failureMessage = failedEgress ? "The scanner did not verify the selected outbound location." :
+      validationFailure?.message ?? (error instanceof Error ? error.message : String(error));
     const handlerDeadlineAtMs = handlerStartedAtMs + handlerSafetyTimeoutMs;
     const terminalPublicationReserveMs = Math.max(10, resultPublishTimeoutMs);
     const diagnosticShutdownReserveMs = Math.min(
@@ -8285,7 +8317,7 @@ export async function handler(event: unknown, options: HandlerOptions = {}) {
         error: sanitizeError({
           code: scannerDeadlineAborted
             ? "v2_dag_lambda_safety_timeout"
-            : validationFailure?.code ?? "v2_dag_lambda_worker_failed",
+            : failedEgress ? FIXED_SCANNER_EGRESS_FAILED : validationFailure?.code ?? "v2_dag_lambda_worker_failed",
           message: failureMessage
         }),
         scanId: payload.scanId,
@@ -8305,7 +8337,7 @@ export async function handler(event: unknown, options: HandlerOptions = {}) {
             ? error.code
           : scannerDeadlineAborted
             ? "v2_dag_lambda_safety_timeout"
-          : validationFailure?.code ?? "v2_dag_lambda_failed",
+          : failedEgress ? FIXED_SCANNER_EGRESS_FAILED : validationFailure?.code ?? "v2_dag_lambda_failed",
         message: failureMessage
       },
       handlerTiming: buildLocalV2DagLambdaHandlerTiming({

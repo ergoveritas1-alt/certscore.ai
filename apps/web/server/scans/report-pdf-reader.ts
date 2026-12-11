@@ -1,3 +1,4 @@
+import { formatScanFromLabel, isServerScanFrom } from "@website-signal-risk-scanner/shared";
 import { reportOriginLabel } from "../../lib/scans/report-review-focus";
 import { LOCAL_SCAN_ORIGIN, localScanOrigin } from "../../lib/scans/report-scan-execution";
 import { pdfPriorityReview, PDF_FINDING_ROW_IDS, pdfPrioritySourceIds } from "./report-pdf-priorities";
@@ -46,8 +47,8 @@ export function pdfScanOrigination(report: CanonicalReportExport) {
 }
 
 export function pdfRegionLabel(region: unknown) {
-  return region === "eu_ie" ? "Ireland (EU)" : region === "eu_de" ? "Germany (EU)" :
-    region === "california" || region === "us_ca" ? "California (US)" : "Location unavailable";
+  return region === "eu_ie" || region === "uk" ? "Ireland (EU)" : region === "eu_de" || region === "eu" ? "Germany (EU)" :
+    region === "california" || region === "us_ca" ? "California (US)" : isServerScanFrom(region) ? formatScanFromLabel(region) : "Location unavailable";
 }
 
 export function pdfConfidenceLabel(value: unknown) {

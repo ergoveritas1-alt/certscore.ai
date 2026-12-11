@@ -22,8 +22,7 @@ export const mcpPulseDetailSchema = z.enum(["tiny", "quick", "standard", "full",
 export const mcpGptSafePulseDetailSchema = z.enum(["tiny", "standard", "summary"]);
 export const mcpPulseFormatSchema = z.enum(["json", "markdown"]);
 export const mcpPulseFreshnessSchema = z.enum(["latest", "refresh"]);
-// Keep MCP geo execution contexts aligned with the API v2 scanner fleet.
-// EU-Ireland is exposed as `eu_ie` (the product UI labels it EU-IE).
+// MCP and API v2 share outbound location identifiers.
 export const mcpScanFromSchema = apiV2ScanFromSchema;
 
 export const mcpCreateScanInputSchema = {
@@ -31,7 +30,7 @@ export const mcpCreateScanInputSchema = {
   detail: mcpPulseDetailSchema.optional().describe("Pulse detail level. Defaults to summary."),
   format: mcpPulseFormatSchema.optional().describe("Response format for completed immediate responses. Defaults to json."),
   freshness: mcpPulseFreshnessSchema.optional().describe("Scan freshness policy. latest allows eligible recent completed-result reuse when available; refresh requests a new scan. Defaults to latest."),
-  scanFrom: mcpScanFromSchema.optional().describe("Optional execution region for a newly queued scan: eu_de, eu_ie, california, or the service default when omitted.")
+  scanFrom: mcpScanFromSchema.optional().describe("Optional outbound location for a newly queued scan. Omit to use the service default.")
 } as const;
 
 export const mcpScanSiteInputSchema = {

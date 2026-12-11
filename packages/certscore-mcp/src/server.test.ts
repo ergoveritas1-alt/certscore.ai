@@ -294,10 +294,10 @@ test("CertScore Light exposes only the focused no-account workflow", async () =>
       "Scan freshness policy. latest allows eligible recent completed-result reuse when available; refresh requests a new scan. Defaults to latest."
     );
     const scanFromSchema = scanSiteTool?.inputSchema.properties?.scanFrom as { description?: string; enum?: string[] } | undefined;
-    assert.deepEqual(scanFromSchema?.enum, ["eu_de", "eu_ie", "california"]);
+    assert.deepEqual(scanFromSchema?.enum, ["eu_de", "eu_ie", "california", "gb_london", "au_sydney", "sg_singapore"]);
     assert.equal(
       scanFromSchema?.description,
-      "Optional execution region for a newly queued scan: eu_de, eu_ie, california, or the service default when omitted."
+      "Optional outbound location for a newly queued scan. Omit to use the service default."
     );
     const statusTool = tools.tools.find((tool) => tool.name === "certscore_get_scan_status");
     assert.deepEqual(statusTool?.annotations, {
@@ -1108,8 +1108,8 @@ test("certscore_scan_site transparently substitutes a controlled demo for IANA e
   }
 });
 
-test("certscore_scan_site forwards EU-Germany, EU-Ireland, and California contexts", async () => {
-  for (const scanFrom of ["eu_de", "eu_ie", "california"] as const) {
+test("certscore_scan_site forwards all six outbound locations", async () => {
+  for (const scanFrom of ["eu_de", "eu_ie", "california", "gb_london", "au_sydney", "sg_singapore"] as const) {
     const mock = installFetch([{ status: 202, body: { type: "certscore_scan_job", status: "queued", jobId: `job_${scanFrom}`, scanId: `scan_${scanFrom}` } }]);
     try {
       await withMcpClient(async (client) => {

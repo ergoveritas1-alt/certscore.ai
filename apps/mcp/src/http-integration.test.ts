@@ -968,10 +968,10 @@ test("Streamable HTTP runtime initializes, lists tools, enforces auth, CORS, and
       "Scan freshness policy. latest allows eligible recent completed-result reuse when available; refresh requests a new scan. Defaults to latest."
     );
     const scanFromSchema = lightScanTool?.inputSchema.properties?.scanFrom as { description?: string; enum?: string[] } | undefined;
-    assert.deepEqual(scanFromSchema?.enum, ["eu_de", "eu_ie", "california"]);
+    assert.deepEqual(scanFromSchema?.enum, ["eu_de", "eu_ie", "california", "gb_london", "au_sydney", "sg_singapore"]);
     assert.equal(
       scanFromSchema?.description,
-      "Optional execution region for a newly queued scan: eu_de, eu_ie, california, or the service default when omitted."
+      "Optional outbound location for a newly queued scan. Omit to use the service default."
     );
     assert.deepEqual(lightScanTool?.annotations, {
       title: "Scan site",

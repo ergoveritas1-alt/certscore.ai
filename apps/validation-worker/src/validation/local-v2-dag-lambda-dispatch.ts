@@ -1,3 +1,4 @@
+import { readFixedScannerJobTarget } from "@website-signal-risk-scanner/shared";
 import { SendMessageCommand, SQSClient } from "@aws-sdk/client-sqs";
 import {
   GPC_OBSERVATION_DISPATCH_CONTRACT_VERSION,
@@ -113,6 +114,7 @@ export function buildDurableLocalV2DagLambdaDispatchPayload(input: {
   const parallel = asRecord(execution.v2DagParallel);
   const intent = asRecord(execution.v2DagLambda);
   const region = awsRegion(intent.awsRegion);
+  const fixedScannerTarget = readFixedScannerJobTarget({ scanFrom: input.scanConfig.scanFrom, intent });
   const seeds = policySurfaceSeeds(input.scanConfig);
   const targetUrl = requiredString(input.scanConfig.normalizedUrl, "normalizedUrl");
   const postActionObservation = buildPostActionObservationDispatchConfigs({
@@ -128,7 +130,7 @@ export function buildDurableLocalV2DagLambdaDispatchPayload(input: {
         protocol: "passive_baseline_with_sec_gpc" as const,
       }
     : undefined;
-  const conditionalOptOut = conditionalOptOutRequested(intent, process.env);
+  const conditionalOptOut = !fixedScannerTarget && conditionalOptOutRequested(intent, process.env);
   const runtimeGraph = readPersistedRuntimeGraphDispatch(input.scanId, intent);
   if (intent.contractVersion !== DISPATCH_CONTRACT_VERSION || intent.processor !== PROCESSOR) {
     throw new Error("Durable Lambda dispatch intent has an unsupported contract or processor.");
@@ -146,6 +148,7 @@ export function buildDurableLocalV2DagLambdaDispatchPayload(input: {
     callbackCorrelationId: input.scanId,
     contractVersion: DISPATCH_CONTRACT_VERSION,
     functionName: requiredString(intent.functionName, "functionName"),
+    ...(fixedScannerTarget ? { fixedScannerRoute: fixedScannerTarget.route } : {}),
     ...(Object.keys(asRecord(intent.debugOverrides)).length > 0
       ? { debugOverrides: asRecord(intent.debugOverrides) }
       : {}),
@@ -292,12 +295,10 @@ async function markRetry(input: ClaimedDispatch & { error: unknown; leaseToken: 
 }
 
 export function startLocalV2DagLambdaDispatchPublisher(options: LocalV2DagLambdaDispatchPublisherOptions) {
-  const configuredRegions = Object.entries(options.queueUrls).filter((entry): entry is [AwsRegion, string] => Boolean(entry[1]));
-  if (!options.enabled || configuredRegions.length === 0) {
-    console.info("[validation-worker] durable v2 DAG Lambda dispatch publisher disabled", {
-      enabled: options.enabled,
-      queueCount: configuredRegions.length,
-    });
+  // Fixed-target jobs carry their queue in the committed scan. Legacy regional
+  // queues can be removed after draining without stopping the fixed publisher.
+  if (!options.enabled) {
+    console.info("[validation-worker] durable v2 DAG Lambda dispatch publisher disabled");
     return null;
   }
 
@@ -324,7 +325,8 @@ export function startLocalV2DagLambdaDispatchPublisher(options: LocalV2DagLambda
               await markRetry({ ...dispatch, leaseToken, error: new Error("Waiting for admitted full-site workers to finish.") });
               continue;
             }
-            const queueUrl = options.queueUrls[payload.awsRegion];
+            const fixed = readFixedScannerJobTarget({ scanFrom: dispatch.scan_config_json.scanFrom, intent: asRecord(asRecord(dispatch.scan_config_json.execution).v2DagLambda) });
+            const queueUrl = fixed?.dispatchQueueUrl ?? options.queueUrls[payload.awsRegion];
             if (!queueUrl) throw new Error(`No durable dispatch queue is configured for ${payload.awsRegion}.`);
             let client = clients.get(payload.awsRegion);
             if (!client) {
@@ -367,7 +369,7 @@ export function startLocalV2DagLambdaDispatchPublisher(options: LocalV2DagLambda
 
   console.info("[validation-worker] durable v2 DAG Lambda dispatch publisher started", {
     pollMs: options.pollMs,
-    regions: configuredRegions.map(([region]) => region),
+    legacyRegions: Object.keys(options.queueUrls).filter(region => Boolean(options.queueUrls[region as AwsRegion])),
   });
   void loop();
   return { stop() { stopped = true; } };

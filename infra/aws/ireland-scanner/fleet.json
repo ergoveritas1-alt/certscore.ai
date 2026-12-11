@@ -1,0 +1,729 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "One fixed scanner origin using the shared Ireland image digest.",
+  "Parameters": {
+    "Vpc": {
+      "Type": "AWS::EC2::VPC::Id"
+    },
+    "Subnet": {
+      "Type": "AWS::EC2::Subnet::Id"
+    },
+    "Origin": {
+      "Type": "String",
+      "AllowedValues": [
+        "eu_ie",
+        "eu_de",
+        "california",
+        "gb_london",
+        "au_sydney",
+        "sg_singapore"
+      ]
+    },
+    "ProxyHostname": {
+      "Type": "String",
+      "AllowedPattern": "[A-Za-z0-9.-]+"
+    },
+    "ProxyIpCidr": {
+      "Type": "String",
+      "AllowedPattern": "([0-9.]+/32)?",
+      "Default": ""
+    },
+    "ProxyEndpointGroup": {
+      "Type": "String",
+      "AllowedPattern": "(sg-[a-f0-9]+)?",
+      "Default": ""
+    },
+    "IrelandProxyIngressGroup": {
+      "Type": "String",
+      "AllowedPattern": "(sg-[a-f0-9]+)?",
+      "Default": ""
+    },
+    "ControlEndpointGroup": {
+      "Type": "String",
+      "AllowedPattern": "sg-[a-f0-9]+"
+    },
+    "ControlEndpointHostname": {
+      "Type": "String",
+      "AllowedPattern": "[a-z0-9.-]+\\.vpce\\.amazonaws\\.com"
+    },
+    "AwsInterfaceEndpointGroup": {
+      "Type": "String",
+      "AllowedPattern": "sg-[a-f0-9]+"
+    },
+    "S3PrefixList": {
+      "Type": "String",
+      "AllowedPattern": "pl-[a-f0-9]+"
+    },
+    "VerifiedPublicIpHash": {
+      "Type": "String",
+      "AllowedPattern": "sha256:[a-f0-9]{64}"
+    },
+    "ExistingScannerRoleName": {
+      "Type": "String",
+      "AllowedPattern": "[A-Za-z0-9+=,.@_-]+"
+    },
+    "ExistingWorkerRoleName": {
+      "Type": "String",
+      "AllowedPattern": "[A-Za-z0-9+=,.@_-]+"
+    },
+    "ArtifactBucket": {
+      "Type": "String",
+      "AllowedPattern": "[a-z0-9.-]+"
+    },
+    "ScannerImageDigest": {
+      "Type": "String",
+      "AllowedPattern": "sha256:[a-f0-9]{64}"
+    },
+    "WebBotSigningSecret": {
+      "Type": "String",
+      "AllowedPattern": "(arn:aws:secretsmanager:us-west-1:199536052647:secret:[A-Za-z0-9/_+=.@-]+)"
+    },
+    "OpenAiSecret": {
+      "Type": "String",
+      "AllowedPattern": "(arn:aws:secretsmanager:us-west-1:199536052647:secret:[A-Za-z0-9/_+=.@-]+)?",
+      "Default": ""
+    }
+  },
+  "Mappings": {
+    "Location": {
+      "eu_ie": {
+        "Locale": "en-IE",
+        "Language": "en-IE,en;q=0.9",
+        "Timezone": "Europe/Dublin"
+      },
+      "eu_de": {
+        "Locale": "de-DE",
+        "Language": "de-DE,de;q=0.9,en;q=0.8",
+        "Timezone": "Europe/Berlin"
+      },
+      "california": {
+        "Locale": "en-US",
+        "Language": "en-US,en;q=0.9",
+        "Timezone": "America/Los_Angeles"
+      },
+      "gb_london": {
+        "Locale": "en-GB",
+        "Language": "en-GB,en;q=0.9",
+        "Timezone": "Europe/London"
+      },
+      "au_sydney": {
+        "Locale": "en-AU",
+        "Language": "en-AU,en;q=0.9",
+        "Timezone": "Australia/Sydney"
+      },
+      "sg_singapore": {
+        "Locale": "en-SG",
+        "Language": "en-SG,en;q=0.9",
+        "Timezone": "Asia/Singapore"
+      }
+    }
+  },
+  "Conditions": {
+    "ProxyViaInterface": {
+      "Fn::Not": [
+        {
+          "Fn::Equals": [
+            {
+              "Ref": "ProxyEndpointGroup"
+            },
+            ""
+          ]
+        }
+      ]
+    },
+    "AllowIrelandProxy": {
+      "Fn::Not": [
+        {
+          "Fn::Equals": [
+            {
+              "Ref": "IrelandProxyIngressGroup"
+            },
+            ""
+          ]
+        }
+      ]
+    },
+    "HasOpenAiSecret": {
+      "Fn::Not": [
+        {
+          "Fn::Equals": [
+            {
+              "Ref": "OpenAiSecret"
+            },
+            ""
+          ]
+        }
+      ]
+    }
+  },
+  "Resources": {
+    "ScannerGroup": {
+      "Type": "AWS::EC2::SecurityGroup",
+      "Properties": {
+        "VpcId": {
+          "Ref": "Vpc"
+        },
+        "GroupDescription": "CertScore.ai scanner restricted to its proxy and private services",
+        "SecurityGroupEgress": [
+          {
+            "Fn::If": [
+              "ProxyViaInterface",
+              {
+                "IpProtocol": "tcp",
+                "FromPort": 3128,
+                "ToPort": 3128,
+                "DestinationSecurityGroupId": {
+                  "Ref": "ProxyEndpointGroup"
+                }
+              },
+              {
+                "IpProtocol": "tcp",
+                "FromPort": 3128,
+                "ToPort": 3128,
+                "CidrIp": {
+                  "Ref": "ProxyIpCidr"
+                }
+              }
+            ]
+          },
+          {
+            "IpProtocol": "tcp",
+            "FromPort": 443,
+            "ToPort": 443,
+            "DestinationSecurityGroupId": {
+              "Ref": "ControlEndpointGroup"
+            }
+          },
+          {
+            "IpProtocol": "tcp",
+            "FromPort": 443,
+            "ToPort": 443,
+            "DestinationSecurityGroupId": {
+              "Ref": "AwsInterfaceEndpointGroup"
+            }
+          },
+          {
+            "IpProtocol": "tcp",
+            "FromPort": 443,
+            "ToPort": 443,
+            "DestinationPrefixListId": {
+              "Ref": "S3PrefixList"
+            }
+          }
+        ]
+      }
+    },
+    "AwsEndpointIngress": {
+      "Type": "AWS::EC2::SecurityGroupIngress",
+      "Properties": {
+        "GroupId": {
+          "Ref": "AwsInterfaceEndpointGroup"
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 443,
+        "ToPort": 443,
+        "SourceSecurityGroupId": {
+          "Ref": "ScannerGroup"
+        }
+      }
+    },
+    "IrelandProxyIngress": {
+      "Type": "AWS::EC2::SecurityGroupIngress",
+      "Condition": "AllowIrelandProxy",
+      "Properties": {
+        "GroupId": {
+          "Ref": "IrelandProxyIngressGroup"
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 3128,
+        "ToPort": 3128,
+        "SourceSecurityGroupId": {
+          "Ref": "ScannerGroup"
+        }
+      }
+    },
+    "DispatchDlq": {
+      "Type": "AWS::SQS::Queue",
+      "Properties": {
+        "QueueName": {
+          "Fn::Sub": "certscore-v2-dag-local-lambda-fixed-${Origin}-dispatch-dlq.fifo"
+        },
+        "FifoQueue": true,
+        "SqsManagedSseEnabled": true,
+        "MessageRetentionPeriod": 1209600
+      }
+    },
+    "DispatchQueue": {
+      "Type": "AWS::SQS::Queue",
+      "Properties": {
+        "QueueName": {
+          "Fn::Sub": "certscore-v2-dag-local-lambda-fixed-${Origin}-dispatch.fifo"
+        },
+        "FifoQueue": true,
+        "SqsManagedSseEnabled": true,
+        "VisibilityTimeout": 480,
+        "RedrivePolicy": {
+          "deadLetterTargetArn": {
+            "Fn::GetAtt": [
+              "DispatchDlq",
+              "Arn"
+            ]
+          },
+          "maxReceiveCount": 3
+        }
+      }
+    },
+    "ScannerQueuePolicy": {
+      "Type": "AWS::IAM::Policy",
+      "Properties": {
+        "PolicyName": {
+          "Fn::Sub": "certscore-fixed-scanner-${Origin}"
+        },
+        "Roles": [
+          {
+            "Ref": "ExistingScannerRoleName"
+          }
+        ],
+        "PolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Resource": {
+                "Fn::GetAtt": [
+                  "DispatchQueue",
+                  "Arn"
+                ]
+              },
+              "Effect": "Allow",
+              "Action": [
+                "sqs:ReceiveMessage",
+                "sqs:DeleteMessage",
+                "sqs:GetQueueAttributes",
+                "sqs:ChangeMessageVisibility"
+              ]
+            },
+            {
+              "Resource": [
+                {
+                  "Fn::Sub": "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/certscore-v2-dag-local-lambda-fixed-${Origin}:log-stream:*"
+                },
+                {
+                  "Fn::Sub": "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/certscore-v2-dag-local-lambda-fixed-${Origin}-inventory:log-stream:*"
+                }
+              ],
+              "Effect": "Allow",
+              "Action": [
+                "logs:CreateLogStream",
+                "logs:PutLogEvents"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "WorkerQueuePolicy": {
+      "Type": "AWS::IAM::Policy",
+      "Properties": {
+        "PolicyName": {
+          "Fn::Sub": "certscore-fixed-worker-${Origin}"
+        },
+        "Roles": [
+          {
+            "Ref": "ExistingWorkerRoleName"
+          }
+        ],
+        "PolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Resource": {
+                "Fn::GetAtt": [
+                  "DispatchQueue",
+                  "Arn"
+                ]
+              },
+              "Effect": "Allow",
+              "Action": [
+                "sqs:SendMessage",
+                "sqs:GetQueueAttributes",
+                "sqs:GetQueueUrl"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "HomeLogs": {
+      "Type": "AWS::Logs::LogGroup",
+      "Properties": {
+        "LogGroupName": {
+          "Fn::Sub": "/aws/lambda/certscore-v2-dag-local-lambda-fixed-${Origin}"
+        },
+        "RetentionInDays": 30
+      }
+    },
+    "HomeFunction": {
+      "Type": "AWS::Lambda::Function",
+      "DependsOn": [
+        "HomeLogs",
+        "ScannerQueuePolicy",
+        "AwsEndpointIngress"
+      ],
+      "Properties": {
+        "FunctionName": {
+          "Fn::Sub": "certscore-v2-dag-local-lambda-fixed-${Origin}"
+        },
+        "PackageType": "Image",
+        "Code": {
+          "ImageUri": {
+            "Fn::Sub": "${AWS::AccountId}.dkr.ecr.eu-west-1.amazonaws.com/certscore-v2-dag-local-lambda@${ScannerImageDigest}"
+          }
+        },
+        "Role": {
+          "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ExistingScannerRoleName}"
+        },
+        "Architectures": [
+          "x86_64"
+        ],
+        "MemorySize": 3008,
+        "Timeout": 75,
+        "EphemeralStorage": {
+          "Size": 512
+        },
+        "VpcConfig": {
+          "SubnetIds": [
+            {
+              "Ref": "Subnet"
+            }
+          ],
+          "SecurityGroupIds": [
+            {
+              "Ref": "ScannerGroup"
+            }
+          ]
+        },
+        "Environment": {
+          "Variables": {
+            "CERTSCORE_FIXED_SCANNER_ORIGIN": {
+              "Ref": "Origin"
+            },
+            "CERTSCORE_FIXED_FULL_SITE_CONTROL_ORIGIN": "https://certscore.ai",
+            "CERTSCORE_FIXED_FULL_SITE_CONTROL_ENDPOINT": {
+              "Ref": "ControlEndpointHostname"
+            },
+            "CERTSCORE_V2_DAG_LAMBDA_VPC_MODE": "vpc",
+            "CERTSCORE_V2_DAG_LAMBDA_TARGET_ENV": "production",
+            "CERTSCORE_V2_DAG_LAMBDA_ARTIFACT_BUCKET": {
+              "Ref": "ArtifactBucket"
+            },
+            "CERTSCORE_V2_DAG_LAMBDA_ARTIFACT_DIR": "/tmp/certscore-v2-dag-lambda",
+            "CERTSCORE_V2_DAG_LAMBDA_ARTIFACT_PREFIX": "v2-dag-lambda/local",
+            "CERTSCORE_V2_DAG_LAMBDA_CHROMIUM_LOCALE": {
+              "Fn::FindInMap": [
+                "Location",
+                {
+                  "Ref": "Origin"
+                },
+                "Locale"
+              ]
+            },
+            "CERTSCORE_V2_DAG_LAMBDA_CHROMIUM_ACCEPT_LANGUAGE": {
+              "Fn::FindInMap": [
+                "Location",
+                {
+                  "Ref": "Origin"
+                },
+                "Language"
+              ]
+            },
+            "CERTSCORE_V2_DAG_LAMBDA_CHROMIUM_TIMEZONE_ID": {
+              "Fn::FindInMap": [
+                "Location",
+                {
+                  "Ref": "Origin"
+                },
+                "Timezone"
+              ]
+            },
+            "CERTSCORE_V2_DAG_LAMBDA_PROXY_SERVER": {
+              "Fn::Sub": "http://${ProxyHostname}:3128"
+            },
+            "CERTSCORE_V2_DAG_LAMBDA_EGRESS_ID": {
+              "Fn::Sub": "fixed-${Origin}"
+            },
+            "CERTSCORE_V2_DAG_LAMBDA_EGRESS_PROVIDER": "fixed-proxy",
+            "CERTSCORE_V2_DAG_LAMBDA_EGRESS_PUBLIC_IP_HASH": {
+              "Ref": "VerifiedPublicIpHash"
+            },
+            "CERTSCORE_V2_DAG_LAMBDA_EGRESS_LABEL": {
+              "Ref": "Origin"
+            },
+            "CERTSCORE_V2_DAG_LAMBDA_EXPECTED_EGRESS_REGION": {
+              "Ref": "Origin"
+            },
+            "CERTSCORE_V2_DAG_LAMBDA_REQUIRE_REGIONAL_EGRESS": "true",
+            "CERTSCORE_PUBLIC_NETWORK_GUARD_FORCE": "true",
+            "SCAN_PROXY_ENABLED": "1",
+            "SCANNER_IMAGE_DIGEST": {
+              "Ref": "ScannerImageDigest"
+            },
+            "CERTSCORE_V2_DAG_LAMBDA_ORCHESTRATION_MODE": "sharded",
+            "CERTSCORE_V2_DAG_LAMBDA_PRECONSENT_SCREENSHOT_MODE": "always",
+            "CERTSCORE_V2_DAG_LAMBDA_PRECONSENT_SCREENSHOT_TIMEOUT_MS": "15000",
+            "CERTSCORE_V2_DAG_LAMBDA_PRECONSENT_VISUAL_FALLBACK_DEADLINE_MS": "15000",
+            "CERTSCORE_V2_DAG_LAMBDA_CONSENT_FLOW_SCREENSHOT_MODE": "none",
+            "CERTSCORE_V2_DAG_LAMBDA_SCENARIO_RESOURCE_MODE": "cmp_safe",
+            "CERTSCORE_V2_DAG_LAMBDA_SCENARIO_CONCURRENCY": "1",
+            "CERTSCORE_V2_DAG_LAMBDA_CHROMIUM_SINGLE_PROCESS": "false",
+            "CERTSCORE_CHROMIUM_EXECUTABLE_PATH": "/usr/bin/chromium",
+            "CERTSCORE_V2_DAG_LAMBDA_CHROMIUM_USER_AGENT": "Mozilla/5.0 (compatible; ConsentCheckBot/1.0; +https://consentcheck.site/bot)",
+            "CERTSCORE_POST_ACCEPT_WORKER_ENABLED": "1",
+            "CERTSCORE_POST_REFUSAL_REJECT_WORKER_ENABLED": "1",
+            "CERTSCORE_AR_BOUND_CONTROL_DISPATCH_ENABLED": "1",
+            "CERTSCORE_CONSENT_LATE_GEOMETRY_SHADOW_ENABLED": "1",
+            "SCANNER_CRAWLER_NAME": "ConsentCheckBot",
+            "SCANNER_CRAWLER_PUBLIC_URL": "https://consentcheck.site/bot",
+            "WEB_BOT_AUTH_ENABLED": "1",
+            "WEB_BOT_AUTH_EXPIRES_SECONDS": "60",
+            "WEB_BOT_AUTH_INCLUDE_NONCE": "1",
+            "WEB_BOT_AUTH_SIGNATURE_AGENT_URL": "https://consentcheck.site/.well-known/http-message-signatures-directory",
+            "WEB_BOT_AUTH_PRIVATE_KEY_PEM": {
+              "Fn::Sub": "{{resolve:secretsmanager:${WebBotSigningSecret}:SecretString}}"
+            },
+            "OPENAI_API_KEY": {
+              "Fn::If": [
+                "HasOpenAiSecret",
+                {
+                  "Fn::Sub": "{{resolve:secretsmanager:${OpenAiSecret}:SecretString}}"
+                },
+                {
+                  "Ref": "AWS::NoValue"
+                }
+              ]
+            },
+            "CERTSCORE_FULL_SITE_INVENTORY_WORKER": "0"
+          }
+        }
+      }
+    },
+    "HomeAsyncConfiguration": {
+      "Type": "AWS::Lambda::EventInvokeConfig",
+      "Properties": {
+        "FunctionName": {
+          "Ref": "HomeFunction"
+        },
+        "Qualifier": "$LATEST",
+        "MaximumEventAgeInSeconds": 60,
+        "MaximumRetryAttempts": 0
+      }
+    },
+    "InventoryLogs": {
+      "Type": "AWS::Logs::LogGroup",
+      "Properties": {
+        "LogGroupName": {
+          "Fn::Sub": "/aws/lambda/certscore-v2-dag-local-lambda-fixed-${Origin}-inventory"
+        },
+        "RetentionInDays": 30
+      }
+    },
+    "InventoryFunction": {
+      "Type": "AWS::Lambda::Function",
+      "DependsOn": [
+        "InventoryLogs",
+        "ScannerQueuePolicy",
+        "AwsEndpointIngress"
+      ],
+      "Properties": {
+        "FunctionName": {
+          "Fn::Sub": "certscore-v2-dag-local-lambda-fixed-${Origin}-inventory"
+        },
+        "PackageType": "Image",
+        "Code": {
+          "ImageUri": {
+            "Fn::Sub": "${AWS::AccountId}.dkr.ecr.eu-west-1.amazonaws.com/certscore-v2-dag-local-lambda@${ScannerImageDigest}"
+          }
+        },
+        "Role": {
+          "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ExistingScannerRoleName}"
+        },
+        "Architectures": [
+          "x86_64"
+        ],
+        "MemorySize": 3008,
+        "Timeout": 70,
+        "EphemeralStorage": {
+          "Size": 512
+        },
+        "VpcConfig": {
+          "SubnetIds": [
+            {
+              "Ref": "Subnet"
+            }
+          ],
+          "SecurityGroupIds": [
+            {
+              "Ref": "ScannerGroup"
+            }
+          ]
+        },
+        "Environment": {
+          "Variables": {
+            "CERTSCORE_FIXED_SCANNER_ORIGIN": {
+              "Ref": "Origin"
+            },
+            "CERTSCORE_FIXED_FULL_SITE_CONTROL_ORIGIN": "https://certscore.ai",
+            "CERTSCORE_FIXED_FULL_SITE_CONTROL_ENDPOINT": {
+              "Ref": "ControlEndpointHostname"
+            },
+            "CERTSCORE_V2_DAG_LAMBDA_VPC_MODE": "vpc",
+            "CERTSCORE_V2_DAG_LAMBDA_TARGET_ENV": "production",
+            "CERTSCORE_V2_DAG_LAMBDA_ARTIFACT_BUCKET": {
+              "Ref": "ArtifactBucket"
+            },
+            "CERTSCORE_V2_DAG_LAMBDA_ARTIFACT_DIR": "/tmp/certscore-v2-dag-lambda",
+            "CERTSCORE_V2_DAG_LAMBDA_ARTIFACT_PREFIX": "v2-dag-lambda/local",
+            "CERTSCORE_V2_DAG_LAMBDA_CHROMIUM_LOCALE": {
+              "Fn::FindInMap": [
+                "Location",
+                {
+                  "Ref": "Origin"
+                },
+                "Locale"
+              ]
+            },
+            "CERTSCORE_V2_DAG_LAMBDA_CHROMIUM_ACCEPT_LANGUAGE": {
+              "Fn::FindInMap": [
+                "Location",
+                {
+                  "Ref": "Origin"
+                },
+                "Language"
+              ]
+            },
+            "CERTSCORE_V2_DAG_LAMBDA_CHROMIUM_TIMEZONE_ID": {
+              "Fn::FindInMap": [
+                "Location",
+                {
+                  "Ref": "Origin"
+                },
+                "Timezone"
+              ]
+            },
+            "CERTSCORE_V2_DAG_LAMBDA_PROXY_SERVER": {
+              "Fn::Sub": "http://${ProxyHostname}:3128"
+            },
+            "CERTSCORE_V2_DAG_LAMBDA_EGRESS_ID": {
+              "Fn::Sub": "fixed-${Origin}"
+            },
+            "CERTSCORE_V2_DAG_LAMBDA_EGRESS_PROVIDER": "fixed-proxy",
+            "CERTSCORE_V2_DAG_LAMBDA_EGRESS_PUBLIC_IP_HASH": {
+              "Ref": "VerifiedPublicIpHash"
+            },
+            "CERTSCORE_V2_DAG_LAMBDA_EGRESS_LABEL": {
+              "Ref": "Origin"
+            },
+            "CERTSCORE_V2_DAG_LAMBDA_EXPECTED_EGRESS_REGION": {
+              "Ref": "Origin"
+            },
+            "CERTSCORE_V2_DAG_LAMBDA_REQUIRE_REGIONAL_EGRESS": "true",
+            "CERTSCORE_PUBLIC_NETWORK_GUARD_FORCE": "true",
+            "SCAN_PROXY_ENABLED": "1",
+            "SCANNER_IMAGE_DIGEST": {
+              "Ref": "ScannerImageDigest"
+            },
+            "CERTSCORE_V2_DAG_LAMBDA_ORCHESTRATION_MODE": "sharded",
+            "CERTSCORE_V2_DAG_LAMBDA_PRECONSENT_SCREENSHOT_MODE": "always",
+            "CERTSCORE_V2_DAG_LAMBDA_PRECONSENT_SCREENSHOT_TIMEOUT_MS": "15000",
+            "CERTSCORE_V2_DAG_LAMBDA_PRECONSENT_VISUAL_FALLBACK_DEADLINE_MS": "15000",
+            "CERTSCORE_V2_DAG_LAMBDA_CONSENT_FLOW_SCREENSHOT_MODE": "none",
+            "CERTSCORE_V2_DAG_LAMBDA_SCENARIO_RESOURCE_MODE": "cmp_safe",
+            "CERTSCORE_V2_DAG_LAMBDA_SCENARIO_CONCURRENCY": "1",
+            "CERTSCORE_V2_DAG_LAMBDA_CHROMIUM_SINGLE_PROCESS": "false",
+            "CERTSCORE_CHROMIUM_EXECUTABLE_PATH": "/usr/bin/chromium",
+            "CERTSCORE_V2_DAG_LAMBDA_CHROMIUM_USER_AGENT": "Mozilla/5.0 (compatible; ConsentCheckBot/1.0; +https://consentcheck.site/bot)",
+            "CERTSCORE_POST_ACCEPT_WORKER_ENABLED": "1",
+            "CERTSCORE_POST_REFUSAL_REJECT_WORKER_ENABLED": "1",
+            "CERTSCORE_AR_BOUND_CONTROL_DISPATCH_ENABLED": "1",
+            "CERTSCORE_CONSENT_LATE_GEOMETRY_SHADOW_ENABLED": "1",
+            "SCANNER_CRAWLER_NAME": "ConsentCheckBot",
+            "SCANNER_CRAWLER_PUBLIC_URL": "https://consentcheck.site/bot",
+            "WEB_BOT_AUTH_ENABLED": "1",
+            "WEB_BOT_AUTH_EXPIRES_SECONDS": "60",
+            "WEB_BOT_AUTH_INCLUDE_NONCE": "1",
+            "WEB_BOT_AUTH_SIGNATURE_AGENT_URL": "https://consentcheck.site/.well-known/http-message-signatures-directory",
+            "WEB_BOT_AUTH_PRIVATE_KEY_PEM": {
+              "Fn::Sub": "{{resolve:secretsmanager:${WebBotSigningSecret}:SecretString}}"
+            },
+            "OPENAI_API_KEY": {
+              "Fn::If": [
+                "HasOpenAiSecret",
+                {
+                  "Fn::Sub": "{{resolve:secretsmanager:${OpenAiSecret}:SecretString}}"
+                },
+                {
+                  "Ref": "AWS::NoValue"
+                }
+              ]
+            },
+            "CERTSCORE_FULL_SITE_INVENTORY_WORKER": "1"
+          }
+        }
+      }
+    },
+    "InventoryAsyncConfiguration": {
+      "Type": "AWS::Lambda::EventInvokeConfig",
+      "Properties": {
+        "FunctionName": {
+          "Ref": "InventoryFunction"
+        },
+        "Qualifier": "$LATEST",
+        "MaximumEventAgeInSeconds": 60,
+        "MaximumRetryAttempts": 0
+      }
+    },
+    "FifoTrigger": {
+      "Type": "AWS::Lambda::EventSourceMapping",
+      "DependsOn": "ScannerQueuePolicy",
+      "Properties": {
+        "EventSourceArn": {
+          "Fn::GetAtt": [
+            "DispatchQueue",
+            "Arn"
+          ]
+        },
+        "FunctionName": {
+          "Ref": "HomeFunction"
+        },
+        "BatchSize": 1,
+        "Enabled": true
+      }
+    }
+  },
+  "Outputs": {
+    "FunctionName": {
+      "Value": {
+        "Ref": "HomeFunction"
+      }
+    },
+    "InventoryFunctionName": {
+      "Value": {
+        "Ref": "InventoryFunction"
+      }
+    },
+    "DispatchQueueUrl": {
+      "Value": {
+        "Ref": "DispatchQueue"
+      }
+    },
+    "ExecutionRegion": {
+      "Value": {
+        "Ref": "AWS::Region"
+      }
+    },
+    "ImageDigest": {
+      "Value": {
+        "Ref": "ScannerImageDigest"
+      }
+    }
+  }
+}

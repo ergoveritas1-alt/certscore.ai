@@ -1,3 +1,5 @@
+import type { VerifiedScanLocation } from "../../lib/scans/scan-from";
+import { isServerScanFrom, normalizeScanFrom, SCANNER_ORIGIN_LOCATIONS } from "@website-signal-risk-scanner/shared/scan-location";
 import { Badge } from "@website-signal-risk-scanner/ui";
 import React, { type ReactNode } from "react";
 import { getScanFromMarkerInput, ScanFromMarker } from "./scan-from-icons";
@@ -9,6 +11,7 @@ type ScanPageHeaderProps = {
   createdAtLabel?: ReactNode;
   leadingBadges?: ReactNode;
   scanFromLabel?: ReactNode;
+  verifiedScanLocation?: VerifiedScanLocation;
   scanFromValue?: string;
   showStatus?: boolean;
   statusLabel?: string;
@@ -27,18 +30,9 @@ function getStatusTone(status: string): "success" | "warning" {
 
 
 function getScanSourceContext(value: string | undefined) {
-  switch (value) {
-    case "eu_de":
-    case "eu":
-      return "Scan executed from Germany (EU); regional consent interfaces can differ for visitors in other locations.";
-    case "eu_ie":
-    case "uk":
-      return "Scan executed from Ireland (EU); regional consent interfaces can differ for visitors in other locations.";
-    case "california":
-      return "Scan executed from California; regional consent interfaces can differ for visitors in other locations.";
-    default:
-      return null;
-  }
+  if (!isServerScanFrom(value) && value !== "uk" && value !== "eu") return null;
+  const origin = normalizeScanFrom(value);
+  return origin === "default" ? null : `Selected outbound location: ${SCANNER_ORIGIN_LOCATIONS[origin].label}. Regional consent interfaces can differ by visitor location.`;
 }
 
 function ScanOriginIcon({ browser }: { browser: boolean }) {
@@ -68,6 +62,7 @@ export function ScanPageHeader({
   createdAtLabel,
   leadingBadges,
   scanFromLabel,
+  verifiedScanLocation,
   scanFromValue,
   showStatus = true,
   status,
@@ -101,6 +96,8 @@ export function ScanPageHeader({
                 icon={"icon" in scanFromMarker ? scanFromMarker.icon : undefined}
                 selected
               />
+              <span>{verifiedScanLocation ? `Verified outbound: ${verifiedScanLocation.outboundLocation}` : scanFromLabel}</span>
+              {verifiedScanLocation && <span> · Execution in Ireland ({verifiedScanLocation.executionRegion})</span>}
               {scanSourceContext ? (
                 <span
                   className="pointer-events-none absolute left-1/2 top-full z-40 mt-2 w-max max-w-[min(20rem,calc(100vw-2rem))] -translate-x-1/2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-left text-xs font-medium leading-5 text-slate-600 opacity-0 shadow-xl transition-opacity group-hover:opacity-100 group-focus:opacity-100"

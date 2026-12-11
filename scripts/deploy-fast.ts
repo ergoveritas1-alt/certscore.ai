@@ -114,6 +114,10 @@ async function main() {
 
 async function executeDeployment(args: Args, startedAt: number, timing?: ReturnType<typeof stagedPromotionTiming>) {
   assertScannerConfigurationScope(args);
+  if (process.env.CERTSCORE_SCANNER_FLEET === "ireland_fixed" && ["all", "scanners"].includes(args.mode)) {
+    throw new Error("Use the Ireland image workflow and fixed fleet stacks for scanner releases. Deploy web and validation separately.");
+  }
+
   const sourceRef = args.ref ?? await git(["rev-parse", "--abbrev-ref", "HEAD"]);
   const sha = await git(["rev-parse", sourceRef]);
   const staged = args.checkStaging || !!args.stagedRelease;

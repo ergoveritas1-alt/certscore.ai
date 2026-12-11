@@ -1,3 +1,4 @@
+import { isServerScanFrom, normalizeScanFrom } from "@website-signal-risk-scanner/shared/scan-location";
 import type { FullSiteJourneyInventory } from "../full-site-journey-inventory";
 import { summarizeWithdrawalPages } from "../../../lib/scans/withdrawal-report";
 import { projectPolicySurfaceStatus } from "../../../lib/scans/verified-policy-document-urls";
@@ -161,7 +162,8 @@ function GpcStatusBadge({ projection }: { projection: GpcResponseReportProjectio
 }
 
 function reportScanFrom(value: string): ServerScanFrom {
-  return value === "eu_de" || value === "california" ? value : "eu_ie";
+  const origin = normalizeScanFrom(value);
+  return isServerScanFrom(origin) ? origin : "eu_ie";
 }
 
 function ReportCreatedAt({ scan }: { scan: ShadowReportData["scan"] }) {

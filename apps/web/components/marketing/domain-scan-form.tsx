@@ -2,7 +2,7 @@
 
 import { applyVisitorScanFromDefault } from "../../lib/scans/visitor-scan-default";
 import { useHomepageScanPreferences } from "./homepage-scan-preferences";
-import { isSampleScanFrom } from "../../lib/marketing/homepage-location";
+import { isServerScanFrom } from "@website-signal-risk-scanner/shared/scan-location";
 import { useBrowserMarketplaceScope } from "../marketplace-browser/scope";
 import { type FullSiteFormValue } from "../scans/full-site-controls";
 import { Button, Input } from "@website-signal-risk-scanner/ui";
@@ -1079,7 +1079,7 @@ function StandardDomainScanForm({
                 localV2RunViaLambdaValue={localV2RunViaLambda}
                 onChange={(value) => {
                   scanFromManuallySelectedRef.current = true;
-                  if (usesHomepagePreferences && isSampleScanFrom(value)) homepagePreferences.selectScanFrom(value);
+                  if (usesHomepagePreferences && isServerScanFrom(value)) homepagePreferences.selectScanFrom(value);
                   else setScanFrom(value);
                 }}
                 onFreshRescanChange={setFreshRescan}

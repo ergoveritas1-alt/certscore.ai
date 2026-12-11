@@ -1,3 +1,4 @@
+import { readFixedScannerJobTarget, verifiedScannerRouteSchema, type FixedScannerRoute, type VerifiedScannerRoute } from "@website-signal-risk-scanner/shared";
 import { PRESENCE_ONLY_CAPTURE_PROFILE, CONDITIONAL_OPT_OUT_CAPTURE_PROFILE, type PrivacyCaptureProfile, conditionalOptOutRequested } from "@certscore/contracts";
 import { SALE_SHARING_OPT_OUT_POLICY, type SaleSharingOptOutDispatch } from "@certscore/contracts";
 import {
@@ -68,6 +69,7 @@ export type LocalV2DagLambdaDispatchPayload = {
   > & { verifiedDocument?: true }>;
   privacyCaptureProfile?: PrivacyCaptureProfile;
   saleSharingOptOut?: SaleSharingOptOutDispatch;
+  fixedScannerRoute?: FixedScannerRoute;
   postAcceptObservation?: PostAcceptLambdaDispatchConfig;
   postRefusalObservation?: PostRefusalLambdaDispatchConfig;
   gpcObservation?: GpcObservationDispatchConfig;
@@ -272,6 +274,7 @@ export type LocalV2DagLambdaResultMessage = {
     imageDigest?: string;
     publicIpHash?: string;
     runtimeVpcMode: LocalV2DagLambdaVpcMode | "unknown";
+    verifiedRoute?: ReturnType<typeof verifiedScannerRouteSchema.parse>;
   };
   status: LocalV2DagLambdaResultStatus;
   targetEnvironment: LocalV2DagLambdaTargetEnvironment;
@@ -368,9 +371,11 @@ function parseScannerRuntimeProvenance(
   }
   const imageDigest = stringValue(record.imageDigest);
   const publicIpHash = stringValue(record.publicIpHash);
+  const verifiedRoute = verifiedScannerRouteSchema.safeParse(record.verifiedRoute).data;
   return {
     awsRegion: record.awsRegion,
     dispatchVpcMode,
+    ...(verifiedRoute ? { verifiedRoute } : {}),
     ...(stringValue(record.egressId) ? { egressId: (stringValue(record.egressId) as string).slice(0, 128) } : {}),
     ...(stringValue(record.egressProvider) ? { egressProvider: (stringValue(record.egressProvider) as string).slice(0, 80) } : {}),
     ...(stringValue(record.functionVersion) ? { functionVersion: (stringValue(record.functionVersion) as string).slice(0, 80) } : {}),
@@ -469,8 +474,8 @@ export function buildLocalV2DagLambdaDispatchPayload(input: {
         protocol: "passive_baseline_with_sec_gpc",
       } satisfies GpcObservationDispatchConfig
     : undefined;
-  // Separate opt-in; legacy flags alone must not expand the presence profile.
-  const conditionalOptOut = conditionalOptOutRequested(intent, process.env);
+  const fixedScannerTarget = readFixedScannerJobTarget({ scanFrom: asRecord(config).scanFrom, intent });
+  const conditionalOptOut = !fixedScannerTarget && conditionalOptOutRequested(intent, process.env);
   const runtimeGraph = intent.runtimeGraphSelection !== undefined
     ? readPersistedRuntimeGraphDispatch(input.scanId, intent)
     : intent.orchestrationMode === "sharded" ? selectRuntimeGraphDispatch(input.scanId, process.env, targetUrl) : undefined;
@@ -481,6 +486,7 @@ export function buildLocalV2DagLambdaDispatchPayload(input: {
     callbackCorrelationId: input.scanId,
     contractVersion: LOCAL_V2_DAG_LAMBDA_DISPATCH_CONTRACT_VERSION,
     functionName: requireString(intent.functionName, "functionName"),
+    ...(fixedScannerTarget ? { fixedScannerRoute: fixedScannerTarget.route } : {}),
     ...(asRecord(intent.debugOverrides) && Object.keys(asRecord(intent.debugOverrides)).length > 0
       ? { debugOverrides: asRecord(intent.debugOverrides) as LocalV2DagLambdaDebugOverrides }
       : {}),

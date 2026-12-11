@@ -2,41 +2,30 @@
 
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
-import { SCAN_FROM_DEFINITIONS } from "@website-signal-risk-scanner/shared/scan-location";
+import { SCANNER_ORIGIN_LOCATIONS, type ServerScanFrom as ServerOrigin } from "@website-signal-risk-scanner/shared/scan-location";
 import { FullSiteControls, type FullSiteFormValue } from "./full-site-controls";
 import { createPortal } from "react-dom";
 import type { LocalV2ScanProfile } from "./scan-submit-progress";
 import { ScanFromMarker } from "./scan-from-icons";
 
+const originOrder = ["eu_ie", "eu_de", "california", "gb_london", "au_sydney", "sg_singapore"] as const satisfies readonly ServerOrigin[];
 export const SCAN_FROM_OPTIONS = [
-  {
-    description: "Run from CertScore.ai's Dublin Lambda scanner.",
-    flag: "🇮🇪",
-    label: SCAN_FROM_DEFINITIONS.eu_ie.label,
-    value: "eu_ie"
-  },
-  {
-    description: "Run from CertScore.ai's Frankfurt Lambda scanner.",
-    flag: "🇩🇪",
-    label: "EU-DE",
-    value: "eu_de"
-  },
-  {
-    description: "Run from CertScore.ai's US-West Lambda scanner.",
-    flag: "california",
-    label: "California",
-    value: "california"
-  },
+  ...originOrder.map(value => ({
+    description: `Send scan traffic from ${SCANNER_ORIGIN_LOCATIONS[value].label}.`,
+    flag: SCANNER_ORIGIN_LOCATIONS[value].flag,
+    label: SCANNER_ORIGIN_LOCATIONS[value].label,
+    value,
+  })),
   {
     description: "Run from this browser using CertScore.ai Browser Evidence.",
     icon: "local",
     label: "Chrome browser",
-    value: "local_extension"
-  }
+    value: "local_extension",
+  },
 ] as const;
 
-export type ScanFrom = (typeof SCAN_FROM_OPTIONS)[number]["value"];
-export type ServerScanFrom = Exclude<ScanFrom, "local_extension">;
+export type ServerScanFrom = ServerOrigin;
+export type ScanFrom = ServerScanFrom | "local_extension";
 const DEFAULT_SELECTABLE_SCAN_FROM = "eu_ie" satisfies ServerScanFrom;
 
 type ScanFromSelectProps = {

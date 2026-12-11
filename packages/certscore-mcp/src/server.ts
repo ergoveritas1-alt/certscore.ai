@@ -1,3 +1,4 @@
+import { isServerScanFrom, SERVER_SCAN_FROM_VALUES, type ServerScanFrom } from "@website-signal-risk-scanner/shared/dist/scan-location.js";
 import { registerAdoptionFeatures, EXAMPLE_SCAN_ID, LIGHT_REVIEW_INSTRUCTIONS } from "./adoption.js";
 import { LIGHT_TOOL_NAMES, REVIEW_PROMPT_NAMES } from "./review-navigation.js";
 import { withResponseGuidance } from "./response-guidance.js";
@@ -52,7 +53,7 @@ type CreateScanInput = {
   detail?: "tiny" | "quick" | "standard" | "full" | "summary" | "evidence";
   format?: "json" | "markdown";
   freshness?: "latest" | "refresh";
-  scanFrom?: "eu_de" | "eu_ie" | "california";
+  scanFrom?: ServerScanFrom;
   waitForCompletion?: boolean;
   maxWaitSeconds?: number;
 };
@@ -71,8 +72,8 @@ type ExportFindingsInput = { scanId: string };
 type ListFindingsInput = { limit?: number; offset?: number; scanId: string };
 type GetPreConsentCookiesTrackersInput = { maxRows?: number; scanId: string };
 type ExplainFindingInput = { scanId: string; findingId: string };
-type GetLatestDomainScanInput = { domain: string; scanFrom?: "eu_de" | "eu_ie" | "california" };
-type GetLatestDomainPreConsentCookiesTrackersInput = { domain: string; maxRows?: number; scanFrom?: "eu_de" | "eu_ie" | "california" };
+type GetLatestDomainScanInput = { domain: string; scanFrom?: ServerScanFrom };
+type GetLatestDomainPreConsentCookiesTrackersInput = { domain: string; maxRows?: number; scanFrom?: ServerScanFrom };
 
 export type McpToolInvocationObservation = {
   /** Safe offer variant for aggregate host logs, not anonymous user identity. */
@@ -94,7 +95,7 @@ export type McpToolInvocationObservation = {
   requestedResource: string | null;
   requestedResourceType: "url" | "domain" | "scan_id" | "job_id" | null;
   scanDecision: "reused" | "new" | "unavailable" | "not_applicable";
-  scanFrom: "eu_de" | "eu_ie" | "california" | null;
+  scanFrom: ServerScanFrom | null;
   scanId: string | null;
   scanStatus: string | null;
   targetHostname: string | null;
@@ -269,7 +270,7 @@ function isCertScoreCanaryUrl(value: unknown) {
 export function projectMcpTelemetryArguments(args: Record<string, unknown>) {
   const values: Record<string, string | number | boolean> = {};
   const options: Record<string, readonly string[]> = {
-    freshness: ["latest", "refresh"], scanFrom: ["eu_de", "eu_ie", "california"],
+    freshness: ["latest", "refresh"], scanFrom: SERVER_SCAN_FROM_VALUES,
     detail: ["tiny", "quick", "standard", "full", "summary", "evidence", "findings"], format: ["json", "markdown"],
   };
   for (const [key, allowed] of Object.entries(options)) {
@@ -356,9 +357,9 @@ export function projectMcpToolInvocationObservation(input: {
     quotaOutcome: rateLimited ? "rate_limited" : "allowed",
     ...requestedResource,
     scanDecision,
-    scanFrom: args.scanFrom === "eu_de" || args.scanFrom === "eu_ie" || args.scanFrom === "california"
+    scanFrom: isServerScanFrom(args.scanFrom)
       ? args.scanFrom
-      : scan.scanFrom === "eu_de" || scan.scanFrom === "eu_ie" || scan.scanFrom === "california"
+      : isServerScanFrom(scan.scanFrom)
         ? scan.scanFrom
         : null,
     scanId: outcome === "error" && ["invalid_scan_id", "invalid_arguments", "invalid_url", "unknown_tool"].includes(errorCode ?? "")

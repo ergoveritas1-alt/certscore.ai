@@ -62,7 +62,7 @@ test("ScanFromSelect renders scan-from choices before option toggles", () => {
   assert.equal(source.indexOf("menuOptions.map") < source.indexOf(">Fresh re-scan<"), true);
 });
 
-test("ScanFromSelect defaults to EU-IE and keeps the Chrome browser option last", () => {
+test("ScanFromSelect defaults to Ireland and keeps the Chrome browser option last", () => {
   const html = renderToStaticMarkup(
     createElement(ScanFromSelect, {
       allowRestrictedScanOptions: true,
@@ -72,7 +72,7 @@ test("ScanFromSelect defaults to EU-IE and keeps the Chrome browser option last"
   );
 
   assert.match(html, /<input[^>]*name="scanFrom"[^>]*value="eu_ie"/);
-  assert.equal(SCAN_FROM_OPTIONS.map((option) => option.value).join(","), "eu_ie,eu_de,california,local_extension");
+  assert.equal(SCAN_FROM_OPTIONS.map((option) => option.value).join(","), "eu_ie,eu_de,california,gb_london,au_sydney,sg_singapore,local_extension");
 });
 
 test("ScanFromSelect maps legacy default values to the selectable regional default", () => {
@@ -84,7 +84,7 @@ test("ScanFromSelect maps legacy default values to the selectable regional defau
   );
 
   assert.match(html, /<input[^>]*name="scanFrom"[^>]*value="eu_ie"/);
-  assert.match(html, /EU-IE/);
+  assert.match(html, /Ireland/);
   assert.doesNotMatch(html, /Default production scan/);
 });
 
@@ -96,7 +96,7 @@ test("ScanFromSelect keeps the scan-from field button free of a trailing caret",
     })
   );
 
-  assert.match(html, /EU-IE/);
+  assert.match(html, /Ireland/);
   assert.doesNotMatch(html, /m5\.5 7\.5 4\.5 4\.5 4\.5-4\.5/);
 });
 
@@ -121,7 +121,7 @@ test("ScanFromSelect exposes every public region while hiding internal controls 
 
   assert.match(html, /<input[^>]*name="scanFrom"[^>]*value="eu_ie"/);
   assert.match(html, /<input[^>]*name="localV2RunViaLambda"[^>]*value="true"/);
-  assert.match(html, /EU-IE/);
+  assert.match(html, /Ireland/);
   assert.doesNotMatch(html, /Chrome browser/);
   assert.doesNotMatch(html, /Run via Lambda/);
 });
@@ -167,3 +167,17 @@ test("ScanFromSelect hides the Lambda-off control in production while submitting
     }
   }
 });
+
+for (const [value, label, flag] of [
+  ["gb_london", "United Kingdom", "🇬🇧"],
+  ["au_sydney", "Australia", "🇦🇺"],
+  ["sg_singapore", "Singapore", "🇸🇬"],
+] as const) {
+  test(`ScanFromSelect submits, labels, and marks ${label}`, () => {
+    const html = renderToStaticMarkup(createElement(ScanFromSelect, { value, variant: "field" }));
+    assert.ok(html.includes(`value="${value}"`));
+    assert.ok(html.includes(`aria-label="Scan from: ${label}"`));
+    assert.ok(html.includes(`>${label}</span>`));
+    assert.ok(html.includes(flag));
+  });
+}

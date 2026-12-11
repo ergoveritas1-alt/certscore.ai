@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1031.0",
+    "@website-signal-risk-scanner/shared": "workspace:*",
     "pg": "^8.20.0",
     "zod": "^3.25.76"
   },

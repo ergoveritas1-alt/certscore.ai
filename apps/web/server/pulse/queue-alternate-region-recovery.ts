@@ -37,9 +37,12 @@ export async function queueAlternateRegionRecovery(input: {
   requestContext?: Record<string, unknown> | null;
 }) {
   const noGo = projectExternalScanNoGo(input.primaryScanRecord.runtimeArtifacts);
-  const primaryScanFrom = normalizeScanFrom(input.primaryScanRecord.scan.scanConfigJson?.scanFrom ?? input.primaryScanRecord.scan.scanFromValue);
+  const scanConfig = input.primaryScanRecord.scan.scanConfigJson;
+  const execution = scanConfig?.execution as { v2DagLambda?: { fixedScannerTarget?: unknown } } | undefined;
+  const primaryScanFrom = normalizeScanFrom(scanConfig?.scanFrom ?? input.primaryScanRecord.scan.scanFromValue);
   const plan = planAlternateRegionRecovery({
     fallbackAlreadyAttempted: hasAlternateRegionRecoveryAttempt(input.requestContext),
+    fixedOrigin: execution?.v2DagLambda?.fixedScannerTarget !== undefined || process.env.CERTSCORE_FIXED_SCANNER_TARGETS !== undefined,
     noGoReason: noGo?.noGo.reasonCode,
     primaryScanFrom
   });

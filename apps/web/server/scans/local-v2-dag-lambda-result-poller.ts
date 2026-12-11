@@ -1,3 +1,4 @@
+import { readFixedScannerTargetFromScanConfig, verifiedScannerRouteMatchesJob } from "@website-signal-risk-scanner/shared";
 import { parseCanonicalEvidenceArtifact } from "@certscore/contracts/dist/canonical-evidence-artifact.js";
 import { GetObjectCommand, S3Client, type GetObjectCommandOutput } from "@aws-sdk/client-s3";
 import {
@@ -457,6 +458,16 @@ export async function recordLocalV2DagLambdaResultEvent(
   );
   if (!context) {
     throw new Error(`Cannot record local v2 DAG Lambda result for unknown scan ${parsedMessage.scanId}.`);
+  }
+
+  const fixedTarget = readFixedScannerTargetFromScanConfig(context.scanConfigJson);
+  if (parsedMessage.status === "completed" && fixedTarget &&
+      !verifiedScannerRouteMatchesJob(parsedMessage.scannerRuntimeProvenance?.verifiedRoute, fixedTarget.route)) {
+    parsedMessage = {
+      ...parsedMessage, status: "failed", artifactPointers: undefined, artifactMetadata: undefined,
+      scannerRuntimeProvenance: undefined,
+      error: { code: "fixed_scanner_egress_unverified", message: "The scanner did not verify the selected outbound location." },
+    };
   }
 
   if (shouldUseLocalV2DagScanTool()) {

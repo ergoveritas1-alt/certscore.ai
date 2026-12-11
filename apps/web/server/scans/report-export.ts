@@ -1,3 +1,4 @@
+import { getVerifiedScanLocation } from "../../lib/scans/scan-from";
 import { reportScanExecution } from "../../lib/scans/report-scan-execution";
 import { startingPageCrossPageRejectCaliforniaVisits } from "./cross-page-reject-california";
 import { projectReportPriorityFindings } from "../../lib/scans/report-priority-projection";
@@ -441,6 +442,7 @@ export function buildCanonicalReportExport(scanRecord: ScanDetailResponse, fullS
       status: scanRecord.scan.status,
       scanType: scanRecord.scan.scanType,
       scanFrom: scanRecord.scan.scanFromValue,
+      verifiedScanLocation: getVerifiedScanLocation(scanRecord.scan.scanConfigJson),
       ...(scanExecution ? { execution: scanExecution } : {}),
       createdAt: scanRecord.scan.createdAt,
       startedAt: scanRecord.scan.startedAt,

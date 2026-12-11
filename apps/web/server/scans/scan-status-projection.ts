@@ -1,3 +1,4 @@
+import { isServerScanFrom } from "@website-signal-risk-scanner/shared/scan-location";
 import "server-only";
 import { noGoBrowserGuidance, type NoGoBrowserGuidance } from "../../lib/scans/no-go-browser-guidance";
 
@@ -455,7 +456,7 @@ export function buildLightweightApiV2ScanStatusInput(
     completedAt: projection.completedAt,
     lastHeartbeatAt: projection.lastHeartbeatAt ?? projection.completedAt ?? projection.startedAt ?? projection.createdAt,
     lastUpdatedAt: projection.lastHeartbeatAt ?? projection.completedAt ?? projection.startedAt ?? projection.createdAt,
-    scanFrom: projection.scanFrom === "eu_de" || projection.scanFrom === "eu_ie" || projection.scanFrom === "california"
+    scanFrom: isServerScanFrom(projection.scanFrom)
       ? projection.scanFrom
       : undefined,
     score,

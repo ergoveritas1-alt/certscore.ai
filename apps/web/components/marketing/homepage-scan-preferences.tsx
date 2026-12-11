@@ -1,22 +1,21 @@
 "use client";
 
+import { isServerScanFrom, type ServerScanFrom } from "@website-signal-risk-scanner/shared/scan-location";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   homepageAudienceText,
   homepageHeroText,
-  isSampleScanFrom,
   parseHomepageLocation,
   resolveSampleScanFrom,
   type HomepageLocation,
-  type SampleScanFrom,
 } from "../../lib/marketing/homepage-location";
 
 type HomepageScanPreferences = {
-  scanFrom: SampleScanFrom;
-  manualScanFrom: SampleScanFrom | null;
+  scanFrom: ServerScanFrom;
+  manualScanFrom: ServerScanFrom | null;
   location: HomepageLocation;
   locationOverride: HomepageLocation | null;
-  selectScanFrom: (value: SampleScanFrom) => void;
+  selectScanFrom: (value: ServerScanFrom) => void;
 };
 
 const Preferences = createContext<HomepageScanPreferences | null>(null);
@@ -26,8 +25,8 @@ export function useHomepageScanPreferences() {
 }
 
 export function HomepageScanPreferencesProvider({ children }: { children: ReactNode }) {
-  const [scanFrom, setScanFrom] = useState<SampleScanFrom>("eu_ie");
-  const [manualScanFrom, setManualScanFrom] = useState<SampleScanFrom | null>(null);
+  const [scanFrom, setScanFrom] = useState<ServerScanFrom>("eu_ie");
+  const [manualScanFrom, setManualScanFrom] = useState<ServerScanFrom | null>(null);
   const [location, setLocation] = useState<HomepageLocation>("EU");
   const [locationOverride, setLocationOverride] = useState<HomepageLocation | null>(null);
   const manuallySelected = useRef(false);
@@ -78,8 +77,8 @@ export function HomepageScanPreferencesProvider({ children }: { children: ReactN
     };
   }, []);
 
-  function selectScanFrom(value: SampleScanFrom) {
-    if (!isSampleScanFrom(value)) return;
+  function selectScanFrom(value: ServerScanFrom) {
+    if (!isServerScanFrom(value)) return;
     manuallySelected.current = true;
     setManualScanFrom(value);
     setScanFrom(value);

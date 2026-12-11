@@ -753,14 +753,14 @@ export async function listAdminMcpTelemetryEventsPage(
               coalesce(
                 events.scan_from,
                 case
-                  when canonical_scan.scan_config_json ->> 'scanFrom' in ('eu_de', 'eu_ie', 'california')
+                  when canonical_scan.scan_config_json ->> 'scanFrom' in ('eu_de', 'eu_ie', 'california', 'gb_london', 'au_sydney', 'sg_singapore')
                     then canonical_scan.scan_config_json ->> 'scanFrom'
                   else null
                 end
               ) as scan_from,
               case
                 when events.scan_from is not null then 'request'
-                when canonical_scan.scan_config_json ->> 'scanFrom' in ('eu_de', 'eu_ie', 'california') then 'canonical_scan'
+                when canonical_scan.scan_config_json ->> 'scanFrom' in ('eu_de', 'eu_ie', 'california', 'gb_london', 'au_sydney', 'sg_singapore') then 'canonical_scan'
                 else null
               end as perspective_provenance,
               events.scan_id, events.scan_decision, events.scan_status, events.outcome,

@@ -1,3 +1,4 @@
+import { fixedScannerRouteSchema, type FixedScannerRoute } from "@website-signal-risk-scanner/shared";
 import { matchesDirectQueryActionTarget } from "@website-signal-risk-scanner/shared/direct-action-target";
 import { storeFullSiteChoiceEvidence } from "@website-signal-risk-scanner/shared/full-site-privacy-artifact";
 import { createHash } from "node:crypto";
@@ -22,7 +23,7 @@ import {
   runLocalKlaroRejectReturn, type PostRefusalObserverInput, type PostAcceptActionRecipe, type PostAcceptObserverInput, type RunScanInput,
 } from "@certscore/scan-core";
 import { crawlDisplayUrl, crawlExclusion, getCrawlerProductToken, getCrawlerUserAgent, parseCrawlRobots, robotsAllows, type RobotsPolicy } from "@website-signal-risk-scanner/shared";
-import { buildLocalV2DagLambdaLaneRun } from "./handler";
+import { buildLocalV2DagLambdaLaneRun, verifyRuntimeFixedScannerRoute } from "./handler";
 import { isLocalKlaroFixtureHomepage, isLocalErgoVeritasHomepage, isLocalErgoVeritasHomepageReject, isScopedLocalOneTrustRejectReturn, isScopedLiveKlaroChoiceVisit, isScopedProductionKlaroReturn, localLiveKlaroAuditRejectEnabled, type ProductionKlaroReturnScope } from "@certscore/scan-core/public-network-guard";
 import { localOneTrustRejectCookie, runLocalOneTrustRejectReturn } from "@certscore/scan-core/local-onetrust-reject-return";
 import { runLocalKlaroIndividualSelection } from "@certscore/scan-core/local-klaro-individual-selection";
@@ -37,6 +38,7 @@ const jobIdentity = {
   attemptId: z.string().uuid(),
 };
 const jobCapture = {
+  fixedScannerRoute: fixedScannerRouteSchema.optional(),
   url: z.string().url(), finalUrl: z.string().url(), region: z.enum(["us-west-1", "eu-west-1", "eu-central-1"]),
   configurationHash: z.string().regex(/^[a-f0-9]{64}$/), profile: z.enum(["standard", "tiny"]),
   waitMode: z.enum(["fast", "full"]), deadline: z.number().int().positive(),
@@ -48,6 +50,7 @@ type CrossPageJob = z.infer<typeof crossPageJobSchema>;
 type Job = ChoiceJob | CrossPageJob;
 type Lane = ChoiceJob["lane"];
 type Grant = {
+  fixedScannerRoute?: FixedScannerRoute;
   scanId: string; pageId: string; attemptId: string; url: string; hosts: string[]; robots: RobotsPolicy;
   configurationHash: string; configuration: { profile: "standard" | "tiny"; waitMode: "fast" | "full"; }; region: string; bucket: string; artifactPrefix: string;
 };
@@ -174,6 +177,8 @@ export async function collectSitePrivacyLane(input: unknown, withdrawal?: {
     throw new Error("Unbound crawl lane configuration");
   const signal = AbortSignal.timeout(Math.max(1, Math.min(32_000, job.deadline - Date.now())));
   if (job.deadline <= Date.now()) throw new Error("Crawl lane deadline reached");
+  await verifyRuntimeFixedScannerRoute(job.fixedScannerRoute);
+  signal.throwIfAborted();
   await assertPublicNetworkUrl(job.finalUrl, { signal });
   const dir = await mkdtemp(join(tmpdir(), "crawl-choice-"));
   try {
@@ -617,6 +622,7 @@ export async function runPageWithPrivacy(grant: Grant, outDir: string, signal: A
         const job = schema.parse({
           profile: grant.configuration.profile, waitMode: grant.configuration.waitMode,
           contractVersion: FULL_SITE_PRIVACY_LANE, parentScanId: grant.scanId, pageId: grant.pageId, attemptId: grant.attemptId,
+          ...(grant.fixedScannerRoute ? { fixedScannerRoute: grant.fixedScannerRoute } : {}),
           region: grant.region, configurationHash: grant.configurationHash, url: grant.url, finalUrl, lane, deadline: productionPath ? Math.min(captureDeadline - 1_000, Date.now() + 52_000) : deadline
         });
         const result = local

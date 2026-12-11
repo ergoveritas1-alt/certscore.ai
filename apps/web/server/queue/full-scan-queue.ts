@@ -1,4 +1,4 @@
-import { normalizeScanFrom, type ScanFrom } from "@website-signal-risk-scanner/shared";
+import { isServerScanFrom, normalizeScanFrom, type ScanFrom } from "@website-signal-risk-scanner/shared";
 import { loadScannerHeartbeatSources, type WorkerHeartbeatRow } from "./repository";
 
 const SCANNER_HEARTBEAT_WINDOW_MS = 90_000;
@@ -41,7 +41,7 @@ function isResidentialGeoQueueEnabled() {
 }
 
 export function getResidentialGeoQueueUnavailableReason(scanFrom: ScanFrom) {
-  if (scanFrom === "default" || scanFrom === "eu_de" || scanFrom === "eu_ie" || scanFrom === "california" || isResidentialGeoQueueEnabled()) {
+  if (scanFrom === "default" || isServerScanFrom(scanFrom) || isResidentialGeoQueueEnabled()) {
     return null;
   }
 

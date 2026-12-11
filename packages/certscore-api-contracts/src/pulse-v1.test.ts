@@ -236,10 +236,10 @@ test("certscore_scan_site parameter guidance preserves economical intent-aligned
   );
   assert.equal(
     scanSite.inputSchema.scanFrom.description,
-    "Optional execution region for a newly queued scan: eu_de, eu_ie, california, or the service default when omitted."
+    "Optional outbound location for a newly queued scan. Omit to use the service default."
   );
   assert.deepEqual(mcpPulseFreshnessSchema.options, ["latest", "refresh"]);
-  assert.deepEqual(mcpScanFromSchema.options, ["eu_de", "eu_ie", "california"]);
+  assert.deepEqual(mcpScanFromSchema.options, ["eu_de", "eu_ie", "california", "gb_london", "au_sydney", "sg_singapore"]);
   assert.equal(scanSite.inputSchema.freshness.parse(undefined), undefined);
   assert.equal(scanSite.inputSchema.scanFrom.parse(undefined), undefined);
 });
@@ -247,7 +247,7 @@ test("certscore_scan_site parameter guidance preserves economical intent-aligned
 test("MCP scan inputs accept every API v2 scanner location", () => {
   const scanSite = certScoreMcpToolContracts.find((tool) => tool.name === "certscore_scan_site");
   assert.ok(scanSite);
-  for (const scanFrom of ["eu_de", "eu_ie", "california"] as const) {
+  for (const scanFrom of ["eu_de", "eu_ie", "california", "gb_london", "au_sydney", "sg_singapore"] as const) {
     assert.equal(scanSite.inputSchema.scanFrom.parse(scanFrom), scanFrom);
   }
 });
@@ -555,7 +555,7 @@ test("API v2 draft OpenAPI locks resource path and operation names", () => {
   assert.ok(document.paths["/api/v2/scans"]);
   assert.deepEqual(
     document.components.schemas.CreateScanRequest.properties.scanFrom.enum,
-    ["eu_de", "eu_ie", "california"]
+    ["eu_de", "eu_ie", "california", "gb_london", "au_sydney", "sg_singapore"]
   );
   assert.equal(
     document.components.schemas.Scan.properties.gpcResponse.$ref,

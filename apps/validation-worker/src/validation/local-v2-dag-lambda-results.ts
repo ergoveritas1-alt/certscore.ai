@@ -1,3 +1,4 @@
+import { readFixedScannerTargetFromScanConfig, verifiedScannerRouteSchema, verifiedScannerRouteMatchesJob, type VerifiedScannerRoute } from "@website-signal-risk-scanner/shared";
 import { parseCanonicalEvidenceArtifact } from "@certscore/contracts/dist/canonical-evidence-artifact.js";
 import {
   GetObjectCommand,
@@ -94,6 +95,7 @@ type LambdaTargetEnvironment = "local" | "production";
 type LambdaAwsRegion = "eu-central-1" | "eu-west-1" | "us-west-1";
 
 type ScannerRuntimeProvenance = {
+  verifiedRoute?: VerifiedScannerRoute;
   awsRegion: LambdaAwsRegion;
   dispatchVpcMode: "none" | "vpc";
   egressId?: string;
@@ -1259,9 +1261,11 @@ function parseScannerRuntimeProvenance(value: unknown): ScannerRuntimeProvenance
   }
   const imageDigest = stringValue(record.imageDigest);
   const publicIpHash = stringValue(record.publicIpHash);
+  const verifiedRoute = verifiedScannerRouteSchema.safeParse(record.verifiedRoute).data;
   return {
     awsRegion,
     dispatchVpcMode,
+    ...(verifiedRoute ? { verifiedRoute } : {}),
     ...(stringValue(record.egressId) ? { egressId: (stringValue(record.egressId) as string).slice(0, 128) } : {}),
     ...(stringValue(record.egressProvider)
       ? { egressProvider: (stringValue(record.egressProvider) as string).slice(0, 80) }
@@ -2020,6 +2024,16 @@ export async function recordLocalV2DagLambdaResult(
     throw new Error(`Cannot record Lambda result for unknown scan ${parsedMessage.scanId}.`);
   }
 
+  const fixedTarget = readFixedScannerTargetFromScanConfig(context.scanConfigJson);
+  if (parsedMessage.status === "completed" && fixedTarget &&
+      !verifiedScannerRouteMatchesJob(parsedMessage.scannerRuntimeProvenance?.verifiedRoute, fixedTarget.route)) {
+    parsedMessage = {
+      ...parsedMessage, status: "failed", artifactPointers: undefined, artifactMetadata: undefined,
+      scannerRuntimeProvenance: undefined, policyEvidence: undefined,
+      error: { code: "fixed_scanner_egress_unverified", message: "The scanner did not verify the selected outbound location." },
+    };
+    options = { ...options, artifactVerification: null };
+  }
   const lateResultRecoverable = parsedMessage.status === "completed" &&
     context.scanStatus === "failed" &&
     (parsedMessage.targetEnvironment === "local" || options.artifactVerification !== null && options.artifactVerification !== undefined) &&

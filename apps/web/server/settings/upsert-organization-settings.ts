@@ -1,5 +1,7 @@
 "use server";
 
+import { SERVER_SCAN_FROM_VALUES } from "@website-signal-risk-scanner/shared/scan-location";
+
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import { normalizeScanFrom } from "@website-signal-risk-scanner/shared";
@@ -7,7 +9,7 @@ import { getDashboardContext } from "../auth";
 import { upsertOrganizationSettings } from "./repository";
 
 const settingsSchema = z.object({
-  defaultScanFrom: z.enum(["eu_de", "eu_ie", "california"]).optional(),
+  defaultScanFrom: z.enum(SERVER_SCAN_FROM_VALUES).optional(),
   defaultScanFrequency: z.enum(["manual", "hourly", "daily", "weekly", "monthly"]).optional().or(z.literal(""))
 });
 

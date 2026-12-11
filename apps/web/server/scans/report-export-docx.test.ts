@@ -339,3 +339,13 @@ test("Word and PDF show request-bound evidence under the selected posture", asyn
     }
   }
 });
+
+test("Word identifies verified Sydney egress separately from Ireland and the regulatory focus", async () => {
+  const report = priorityReportFixture();
+  report.scan.scanFrom = "au_sydney";
+  report.scan.verifiedScanLocation = { outboundLocation: "Australia", executionRegion: "eu-west-1" };
+  const content = text(parts(await renderCanonicalReportDocx(report)).get("word/document.xml")!);
+  assert.match(content, /GDPR\/ePrivacy/);
+  assert.match(content, /Verified outbound: Australia/);
+  assert.match(content, /Execution: Ireland \(eu-west-1\)/);
+});

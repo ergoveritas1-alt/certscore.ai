@@ -1,3 +1,4 @@
+import type { ServerScanFrom } from "@website-signal-risk-scanner/shared/scan-location";
 import { apiV2CreateScanRequestSchema, pulseResponseSchema, pulseStatusSchema } from "@certscore/api-contracts";
 import { GET as pulseGET } from "../../v1/pulse/route";
 import {
@@ -23,7 +24,7 @@ function requestId(request: Request) {
   return request.headers.get("x-request-id") ?? crypto.randomUUID();
 }
 
-function pulseRequestFromV2(request: Request, body: { url: string; freshness?: "latest" | "refresh"; scanFrom?: "eu_de" | "eu_ie" | "california" }) {
+function pulseRequestFromV2(request: Request, body: { url: string; freshness?: "latest" | "refresh"; scanFrom?: ServerScanFrom }) {
   const sourceUrl = new URL(request.url);
   const pulseUrl = new URL("/api/v1/pulse", sourceUrl.origin);
   pulseUrl.searchParams.set("url", body.url);

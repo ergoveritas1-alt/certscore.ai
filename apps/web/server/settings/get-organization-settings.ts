@@ -1,15 +1,14 @@
 "use server";
 
+import { normalizeScanFrom, type ServerScanFrom } from "@website-signal-risk-scanner/shared/scan-location";
+
 import { loadOrganizationSettings } from "./repository";
 
-export type DefaultScanFromSetting = "eu_de" | "eu_ie" | "california";
+export type DefaultScanFromSetting = ServerScanFrom;
 
 function normalizeDefaultScanFrom(value: unknown): DefaultScanFromSetting {
-  if (value === "eu_de" || value === "eu_ie" || value === "california") {
-    return value;
-  }
-
-  return "eu_ie";
+  const normalized = normalizeScanFrom(value);
+  return normalized === "default" ? "eu_ie" : normalized;
 }
 
 export async function getOrganizationSettings(organizationId: string): Promise<{

@@ -4,7 +4,7 @@ export type PulseDetail = "tiny" | "quick" | "standard" | "full" | "summary" | "
 export type NormalizedPulseDetail = "tiny" | "standard" | "full" | "summary" | "evidence";
 export type PulseFormat = "json" | "markdown";
 export type FreshnessMode = "latest" | "refresh";
-export type ScanFrom = "eu_de" | "eu_ie" | "california";
+export type ScanFrom = "eu_de" | "eu_ie" | "california" | "gb_london" | "au_sydney" | "sg_singapore";
 export type ScanResultDisposition = "no_go";
 export interface AccessibilityAuditSummary {
   status: "completed" | "limited" | "failed" | "not_testable";
@@ -513,7 +513,7 @@ export interface ScanResource extends ScanCreationMetadata {
   resultDisposition?: ScanResultDisposition;
   noGo?: ScanNoGoResult;
   scanFrom?: ScanFrom;
-  scanExecution?: { mode: "local"; egressVerification: "unverified" | "verified_starting_page" };
+  verifiedScanLocation?: { outboundLocation: string; executionRegion: "eu-west-1" };
   createdAt?: string | null;
   startedAt?: string | null;
   completedAt?: string | null;

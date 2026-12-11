@@ -1,3 +1,4 @@
+import { fixedScannerOriginForJob, IRELAND_SCANNER_REGION, readFixedScannerTargetConfig, SCANNER_ORIGIN_LOCATIONS } from "@website-signal-risk-scanner/shared";
 import { normalizeScanFrom, type ScanFrom, type SharedScanConfig } from "@website-signal-risk-scanner/shared";
 
 export const LOCAL_V2_DAG_SCAN_PROCESSOR = "local-certscore-v2-dag-parallel-v1";
@@ -34,6 +35,7 @@ export const LOCAL_V2_DAG_LAMBDA_CONSERVATIVE_PRECONSENT_DEFAULTS = {
 } satisfies LocalV2DagLambdaDebugOverrides;
 
 export type LocalV2DagScanEnv = {
+  CERTSCORE_FIXED_SCANNER_TARGETS?: string;
   CERTSCORE_LOCAL_GPC_ADAPTIVE_ENABLED?: string;
   CERTSCORE_LOCAL_GPC_COMPARISON_5S_ENABLED?: string;
   CERTSCORE_LOCALHOST_FULL_SCAN_QUEUE_ENABLED?: string;
@@ -155,7 +157,14 @@ function lambdaRegionEnv(input: { env: LocalV2DagScanEnv; scanFrom?: ScanFrom })
   };
 }
 
+function usesFixedScannerTargets(env: LocalV2DagScanEnv, scanFrom: unknown) {
+  const origin = fixedScannerOriginForJob(scanFrom);
+  return env.CERTSCORE_FIXED_SCANNER_TARGETS !== undefined ||
+    origin === "gb_london" || origin === "au_sydney" || origin === "sg_singapore";
+}
+
 export function normalizeLocalV2DagRunViaLambda(value: unknown, env: LocalV2DagScanEnv = process.env, scanFrom?: ScanFrom) {
+  if (usesFixedScannerTargets(env, scanFrom)) return true;
   if (value === true || value === "true" || value === "1" || value === "on") {
     return true;
   }
@@ -183,17 +192,20 @@ export function getLocalV2DagLambdaConfiguration(
   options: { allowSimulatedLocalLambda?: boolean; forceSimulatedLocalLambda?: boolean } = {}
 ) {
   const missing: string[] = [];
-  const region = getLocalV2DagLambdaAwsRegionForScanFrom(scanFrom);
+  const fixed = usesFixedScannerTargets(env, scanFrom);
+  const fixedScannerTarget = fixed ? readFixedScannerTargetConfig(env.CERTSCORE_FIXED_SCANNER_TARGETS)
+    ?.find(target => target.route.origin === fixedScannerOriginForJob(scanFrom)) : undefined;
+  const region = fixed ? IRELAND_SCANNER_REGION : getLocalV2DagLambdaAwsRegionForScanFrom(scanFrom);
   const regionEnv = lambdaRegionEnv({ env, scanFrom });
-  const simulatedLocalLambda = options.forceSimulatedLocalLambda ||
-    (options.allowSimulatedLocalLambda === true && shouldUseLocalV2DagSimulatedLambda(env));
-  const enabled = simulatedLocalLambda ? true : regionEnv.enabled === "true";
-  const functionName = simulatedLocalLambda
+  const simulatedLocalLambda = !fixed && (options.forceSimulatedLocalLambda ||
+    (options.allowSimulatedLocalLambda === true && shouldUseLocalV2DagSimulatedLambda(env)));
+  const enabled = fixed ? Boolean(fixedScannerTarget) : simulatedLocalLambda || regionEnv.enabled === "true";
+  const functionName = fixed ? fixedScannerTarget?.functionName : simulatedLocalLambda
     ? compactEnvValue(regionEnv.functionName) ?? "local-v2-dag-lambda-simulator"
     : compactEnvValue(regionEnv.functionName);
-  const resultQueueUrl = simulatedLocalLambda ? null : compactEnvValue(regionEnv.resultQueueUrl);
+  const resultQueueUrl = fixed ? fixedScannerTarget?.resultQueueUrl : simulatedLocalLambda ? null : compactEnvValue(regionEnv.resultQueueUrl);
   const targetEnvironment = getLocalV2DagLambdaTargetEnvironment(env);
-  const vpcMode: LocalV2DagLambdaVpcMode = simulatedLocalLambda
+  const vpcMode: LocalV2DagLambdaVpcMode = fixed ? "vpc" : simulatedLocalLambda
     ? "none"
     : env.CERTSCORE_V2_DAG_LAMBDA_VPC_MODE === "none"
       ? "none"
@@ -202,7 +214,7 @@ export function getLocalV2DagLambdaConfiguration(
         : "none";
 
   if (!enabled) {
-    missing.push("CERTSCORE_V2_DAG_LAMBDA_ENABLED=true");
+    missing.push(fixed ? "Complete CERTSCORE_FIXED_SCANNER_TARGETS manifest" : "CERTSCORE_V2_DAG_LAMBDA_ENABLED=true");
   }
   if (!functionName) {
     missing.push("CERTSCORE_V2_DAG_LAMBDA_FUNCTION_NAME");
@@ -225,7 +237,7 @@ export function getLocalV2DagLambdaConfiguration(
       : env.CERTSCORE_POST_ACCEPT_WORKER_ROLLOUT_MODE === "all_eligible"
         ? "all_eligible"
         : "owned_canary";
-  const saleSharingOptOutEnabled = env.CERTSCORE_SALE_SHARING_OPT_OUT_ENABLED === "1" &&
+  const saleSharingOptOutEnabled = !fixed && env.CERTSCORE_SALE_SHARING_OPT_OUT_ENABLED === "1" &&
     env.CERTSCORE_V2_DAG_LAMBDA_ORCHESTRATION_MODE === "sharded";
 
   return {
@@ -233,13 +245,14 @@ export function getLocalV2DagLambdaConfiguration(
     contractVersion: LOCAL_V2_DAG_LAMBDA_DISPATCH_CONTRACT_VERSION,
     enabled,
     functionName,
+    fixedScannerTarget,
+    saleSharingOptOutEnabled,
     missing,
-    orchestrationMode: env.CERTSCORE_V2_DAG_LAMBDA_ORCHESTRATION_MODE === "sharded" ? "sharded" as const : "single" as const,
+    orchestrationMode: fixed || env.CERTSCORE_V2_DAG_LAMBDA_ORCHESTRATION_MODE === "sharded" ? "sharded" as const : "single" as const,
     postAcceptWorkerEnabled: postAcceptWorkerRolloutMode !== "off",
     postAcceptWorkerRolloutMode,
     postRefusalRejectWorkerEnabled: postRefusalRejectWorkerRolloutMode !== "off",
     postRefusalRejectWorkerRolloutMode,
-    saleSharingOptOutEnabled,
     resultQueueUrl: resultQueueUrl ?? (simulatedLocalLambda ? "local://certscore-v2-dag-lambda-simulated-results" : null),
     simulatedLocalLambda,
     targetEnvironment,
@@ -277,25 +290,30 @@ export function applyLocalV2DagScanConfig(
     scanFrom?: ScanFrom | null;
   } = {}
 ): SharedScanConfig {
+  const selected = options.scanFrom ?? config.scanFrom;
+  const fixed = usesFixedScannerTargets(env ?? process.env, selected);
   const shouldForceSimulatedLocalLambda =
-    options.runViaLambda === false &&
+    !fixed && options.runViaLambda === false &&
     shouldUseLocalV2DagScanTool(env) &&
     !shouldUseLocalhostFullScanQueue(env);
 
-  if (!shouldUseLocalV2DagScanTool(env) && options.runViaLambda !== true) {
+  if (!fixed && !shouldUseLocalV2DagScanTool(env) && options.runViaLambda !== true) {
     return config;
   }
 
   const profile = normalizeLocalV2DagScanProfile(options.profile);
   const lambdaConfig =
-    options.runViaLambda || shouldForceSimulatedLocalLambda
-      ? assertLocalV2DagLambdaConfigured(env, options.scanFrom ?? undefined, {
+    fixed || options.runViaLambda || shouldForceSimulatedLocalLambda
+      ? assertLocalV2DagLambdaConfigured(env, selected ?? undefined, {
           allowSimulatedLocalLambda: true,
           forceSimulatedLocalLambda: shouldForceSimulatedLocalLambda
         })
       : null;
   return {
     ...config,
+    ...(lambdaConfig?.fixedScannerTarget ? {
+      requestedGeo: { countryCode: SCANNER_ORIGIN_LOCATIONS[lambdaConfig.fixedScannerTarget.route.origin].countryCode, provider: "fixed-proxy" as const, regionCode: null },
+    } : {}),
     execution: {
       ...(config.execution ?? {}),
       v2DagParallel: {
@@ -330,6 +348,7 @@ export function applyLocalV2DagScanConfig(
               contractVersion: lambdaConfig.contractVersion,
               dispatchState: "pending_dispatch",
               functionName: lambdaConfig.functionName,
+              ...(lambdaConfig.fixedScannerTarget ? { fixedScannerTarget: lambdaConfig.fixedScannerTarget } : {}),
               debugOverrides: {
                 ...lambdaDebugOverridesForDispatch(options.lambdaDebugOverrides),
                 ...(shouldUseLocalV2DagScanTool(env) && lambdaConfig.targetEnvironment === "local" &&

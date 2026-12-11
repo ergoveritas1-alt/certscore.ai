@@ -1,7 +1,11 @@
+import { fixedScannerRouteSchema, sameFixedScannerRoute, type FixedScannerRoute } from "@website-signal-risk-scanner/shared";
+import { FIXED_SCANNER_EGRESS_FAILED } from "./fixed-scanner-egress.js";
 import { createOpenAiScreenshotSafetyClassifier } from "./screenshot-safety";
 import { InvokeCommand, LambdaClient } from "@aws-sdk/client-lambda";
 import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { randomUUID } from "node:crypto";
+import { request as requestHttps } from "node:https";
+import { Readable } from "node:stream";
 import { rm } from "node:fs/promises";
 import { z } from "zod";
 import {
@@ -43,6 +47,7 @@ const messageSchema = z
     pageId: z.string().uuid(),
     attemptId: z.string().uuid(),
     token: z.string().regex(/^[a-f0-9]{64}$/),
+    fixedScannerRoute: fixedScannerRouteSchema.optional(),
   })
   .strict();
 export async function dispatchFullSitePage(event: unknown) {
@@ -69,6 +74,43 @@ export async function dispatchFullSitePage(event: unknown) {
   return { status: "dispatched" };
 }
 
+function fetchPrivateFullSiteControl(url: URL, init: {
+  method: string;
+  headers: Record<string, string>;
+  body: string;
+  signal: AbortSignal;
+}) {
+  const endpoint = process.env.CERTSCORE_FIXED_FULL_SITE_CONTROL_ENDPOINT?.trim();
+  if (!endpoint || !/^vpce-[a-z0-9.-]+\.vpce\.amazonaws\.com$/.test(endpoint) ||
+      url.protocol !== "https:" || url.username || url.password || url.port || url.hash) {
+    throw new Error("The private full site control endpoint is unavailable.");
+  }
+  return new Promise<Response>((resolve, reject) => {
+    // Reach the private interface endpoint while authenticating the web service's
+    // original TLS certificate and preserving the application Host header.
+    const request = requestHttps({
+      hostname: endpoint,
+      servername: url.hostname,
+      port: 443,
+      path: url.pathname + url.search,
+      method: init.method,
+      headers: { ...init.headers, Host: url.host, "Content-Length": Buffer.byteLength(init.body) },
+      signal: init.signal,
+      agent: false,
+    }, response => {
+      const status = response.statusCode ?? 502;
+      if ([204, 205, 304].includes(status)) {
+        response.resume();
+        resolve(new Response(null, { status }));
+        return;
+      }
+      resolve(new Response(Readable.toWeb(response) as ReadableStream<Uint8Array>, { status }));
+    });
+    request.on("error", reject);
+    request.end(init.body);
+  });
+}
+
 export async function requestFullSiteControl(controlUrl: URL, message: z.infer<typeof messageSchema>, body: Record<string, unknown>, invocationDeadline: number) {
   const controlStartedAt = Date.now();
   const remainingMs = invocationDeadline - controlStartedAt;
@@ -83,14 +125,17 @@ export async function requestFullSiteControl(controlUrl: URL, message: z.infer<t
     try {
       const remaining = operationDeadline - Date.now();
       if (remaining <= 0) throw new Error("Inventory publication deadline reached.");
-      const response = await proxyFetch(controlUrl, {
+      const controlFetch = message.fixedScannerRoute ? fetchPrivateFullSiteControl : proxyFetch;
+      const options = {
         method: "POST",
         headers: { "Content-Type": "application/json", ...(body.operation === "claim"
           ? { "x-certscore-claim-deadline-ms": String(operationDeadline) } : {}) },
-        body: JSON.stringify({ ...message, ...body }),
+        body: JSON.stringify({ contractVersion: message.contractVersion, pageId: message.pageId,
+          attemptId: message.attemptId, token: message.token, ...body }),
         signal: AbortSignal.timeout(remaining),
-        redirect: "error",
-      });
+        redirect: "error" as const,
+      };
+      const response = await controlFetch(controlUrl, options);
       httpStatus = response.status;
       if (!response.ok) {
         retryable = [502, 503, 504].includes(response.status);
@@ -134,7 +179,11 @@ export async function runFullSitePage(event: unknown, options: { s3Client?: S3Cl
     throw new Error("Inventory worker requires the public network guard.");
   // The queue contains no URL, limits, or callback address. All are retrieved using the one-use persisted attempt credential.
   const origin =
-    process.env.CERTSCORE_FULL_SITE_CONTROL_ORIGIN ?? "https://certscore.ai";
+    message.fixedScannerRoute ? process.env.CERTSCORE_FIXED_FULL_SITE_CONTROL_ORIGIN :
+      process.env.CERTSCORE_FULL_SITE_CONTROL_ORIGIN ?? "https://certscore.ai";
+  if (!origin || (message.fixedScannerRoute && URL.parse(origin)?.protocol !== "https:")) {
+    throw new Error("The private full site control origin is unavailable.");
+  }
   if (
     new URL(origin).protocol !== "https:" &&
     process.env.NODE_TEST_CONTEXT === undefined
@@ -145,13 +194,20 @@ export async function runFullSitePage(event: unknown, options: { s3Client?: S3Cl
     if (options.control) return options.control(body);
     return requestFullSiteControl(controlUrl, message, body, invocationDeadline);
   }
+  const verifiedRoute = await (await import("./handler.js")).verifyRuntimeFixedScannerRoute(message.fixedScannerRoute)
+    .catch(error => {
+      if (message.fixedScannerRoute && error instanceof Error && error.message === FIXED_SCANNER_EGRESS_FAILED) return undefined;
+      throw error;
+    });
   const admitted = await control({
     operation: "claim",
     region: process.env.AWS_REGION,
+    ...(verifiedRoute ? { verifiedRoute } : {}),
   });
   if (!admitted.grant) return { status: "not_admitted" };
   const grant = admitted.grant as {
     pagePrivacy?: "crawl_page_privacy.v1";
+    fixedScannerRoute?: FixedScannerRoute;
     scanId: string;
     pageId: string;
     attemptId: string;
@@ -167,7 +223,8 @@ export async function runFullSitePage(event: unknown, options: { s3Client?: S3Cl
   if (
     grant.region !== process.env.AWS_REGION ||
     grant.pageId !== message.pageId ||
-    grant.attemptId !== message.attemptId
+    grant.attemptId !== message.attemptId ||
+    !sameFixedScannerRoute(grant.fixedScannerRoute, message.fixedScannerRoute)
   )
     throw new Error("Full site grant identity mismatch.");
   const outDir = `/tmp/full-site-${randomUUID()}`;

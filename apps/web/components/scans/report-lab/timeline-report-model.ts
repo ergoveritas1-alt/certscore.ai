@@ -1,3 +1,4 @@
+import { getVerifiedScanLocation } from "../../../lib/scans/scan-from";
 import { localScanOrigin, reportScanExecution } from "../../../lib/scans/report-scan-execution";
 import { readStartingPageWithdrawal, withdrawalFinding } from "../../../lib/scans/withdrawal-report";
 import { projectWithdrawalInventory } from "../../../lib/scans/withdrawal-inventory";
@@ -498,6 +499,7 @@ function buildReportIdentity(scanRecord: ScanDetailResponse): ShadowReportData["
     origin: execution ? localScanOrigin(execution, reportOriginLabel(scanRecord.scan.scanFromValue) ?? scanRecord.scan.scanFromLabel) : scanRecord.scan.scanFromLabel,
     execution,
     originCode: scanRecord.scan.scanFromValue || scanRecord.scan.scanFromLabel,
+    verifiedScanLocation: getVerifiedScanLocation(scanRecord.scan.scanConfigJson),
     reportUrl: `/scan/${encodeURIComponent(scanRecord.scan.id)}`,
     url: reportUrl(scanRecord),
     ...(documentOrigin ? { documentOrigin } : {}),

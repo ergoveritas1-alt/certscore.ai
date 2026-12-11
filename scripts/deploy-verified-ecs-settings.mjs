@@ -12,7 +12,7 @@ import { waitForStagedEcs } from './wait-for-staged-ecs.mjs';
 
 const receiptKey = 'CERTSCORE_AUDIT_PRIVACY_FORM_PROJECTION_ENABLED';
 
-export async function planVerifiedSettings(aws, { cluster, name, container, region, repository, sha, rollout, receipts, policyReceipts = 'preserve' }) {
+export async function planVerifiedSettings(aws, { cluster, name, container, region, repository, sha, rollout, receipts, policyReceipts = 'preserve', scannerManifest }) {
   const state = aws('ecs', 'describe-services', '--cluster', cluster, '--services', name);
   const currentArn = state.services?.[0]?.taskDefinition;
   if (!currentArn) throw new Error(`Missing task definition for ${name}.`);
@@ -46,6 +46,14 @@ export async function planVerifiedSettings(aws, { cluster, name, container, regi
     resolveAuditReceipts('preserve', current); // Validate the existing flag and secret binding before replacing it.
     target.environment = [...(target.environment ?? []).filter(e => e.name !== receiptKey),
       { name: receiptKey, value: resolveAuditReceipts(receipts, current) }];
+  }
+  if (scannerManifest !== undefined) {
+    if (container !== 'certscore-web' || rollout !== 'preserve' || receipts !== 'preserve' || policyReceipts !== 'preserve') {
+      throw new Error('Scanner cutover must be an isolated web settings change.');
+    }
+    const setting = 'CERTSCORE_FIXED_SCANNER_TARGETS';
+    target.environment = (target.environment ?? []).filter(entry => entry.name !== setting);
+    if (scannerManifest !== null) target.environment.push({ name: setting, value: scannerManifest });
   }
   const original = current.containerDefinitions.find(c => c.name === container);
   const sortedEnv = entries => [...(entries ?? [])].sort((a, b) => a.name.localeCompare(b.name));

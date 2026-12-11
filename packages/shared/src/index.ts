@@ -9,6 +9,7 @@ export * from "./api-read-rate-policy";
 export * from "./request-source-ip";
 export * from "./scan-config";
 export * from "./scan-location";
+export * from "./fixed-scanner-route";
 export * from "./scan-no-go-reasons";
 export * from "./runtime-visit-capture-limitation";
 export * from "./types/entities";

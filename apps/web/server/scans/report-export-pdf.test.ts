@@ -642,3 +642,14 @@ test("PDF executive page omits the highlights paragraph while retaining priority
     assert.deepEqual(report, before);
   }
 });
+
+test("PDF identifies verified Singapore egress separately from Ireland and the regulatory focus", async () => {
+  const { priorityReportFixture } = await import("./report-priority.fixture");
+  const report = priorityReportFixture();
+  report.scan.scanFrom = "sg_singapore";
+  report.scan.verifiedScanLocation = { outboundLocation: "Singapore", executionRegion: "eu-west-1" };
+  const content = visiblePdfText(renderCanonicalReportPdf(report).toString("latin1"));
+  assert.match(content, /GDPR\/ePrivacy/);
+  assert.match(content, /Verified outbound: Singapore/);
+  assert.match(content, /Execution: Ireland \(eu-west-1\)/);
+});

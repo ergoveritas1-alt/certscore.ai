@@ -1,3 +1,4 @@
+import { isServerScanFrom, normalizeScanFrom, formatScanFromLabel } from "@website-signal-risk-scanner/shared";
 import { privacyAuditEvidenceSchema, type ReportReviewFocus } from "@certscore/api-contracts";
 
 export const REVIEW_FOCUS_LABELS = { gdpr_eprivacy: "GDPR/ePrivacy", ccpa_cpra: "CCPA/CPRA" } as const;
@@ -5,7 +6,8 @@ function normalizedOrigin(value: unknown) {
   // Older retained report fixtures used display codes instead of API values.
   if (value === "EU-DE") return "eu_de";
   if (value === "EU-IR" || value === "EU-IE") return "eu_ie";
-  if (value === "CA") return "california";
+  if (value === "CA" || value === "us_ca") return "california";
+  if (value === "uk" || value === "eu") return normalizeScanFrom(value);
   return value;
 }
 export function resolveReportReviewFocus(value: unknown, scanFrom: unknown): ReportReviewFocus {
@@ -13,12 +15,8 @@ export function resolveReportReviewFocus(value: unknown, scanFrom: unknown): Rep
     : normalizedOrigin(scanFrom) === "california" ? "ccpa_cpra" : "gdpr_eprivacy";
 }
 export function reportOriginLabel(scanFrom: unknown) {
-  switch (normalizedOrigin(scanFrom)) {
-    case "california": return "California";
-    case "eu_de": return "Germany";
-    case "eu_ie": return "Ireland";
-    default: return null;
-  }
+  const origin = normalizedOrigin(scanFrom);
+  return isServerScanFrom(origin) ? formatScanFromLabel(origin) : null;
 }
 export function reviewFocusMismatchNote(focus: ReportReviewFocus, scanFrom: unknown, local = false, startingPageOnly = false): string | null {
   if (local) {

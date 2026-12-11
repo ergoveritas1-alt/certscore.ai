@@ -36,7 +36,7 @@ import {
   type AdminEvidenceResult,
   type AdminPolicyEvidenceDiagnostic,
 } from "../../../../lib/scans/admin-evidence-matrix";
-import { isScanNoGoSnapshotOutcome, resolveScanNoGoPresentation } from "@website-signal-risk-scanner/shared";
+import { formatScanFromLabel, isScanNoGoSnapshotOutcome, resolveScanNoGoPresentation } from "@website-signal-risk-scanner/shared";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -645,7 +645,7 @@ async function AdminMcpContent({ searchParams }: AdminMcpPageProps) {
                       <td className="px-2.5 py-1.5 font-medium text-slate-800">{invalidRequest ? null : <p>{scanElapsed(event.scan_elapsed_seconds)}</p>}<p className="text-[10px] text-slate-400">call {duration(event.duration_ms)}</p></td>
                       <td className="px-2.5 py-1.5"><span className={`inline-flex max-w-full truncate rounded-full px-1.5 py-0.5 text-[10px] font-semibold ring-1 ${sourceClass(event.source, event.source_attribution)}`}>{sourceLabel(event.source, event.source_attribution)}</span><McpDetailsPopup title="Caller attribution" trigger={formatLabel(event.caller_product)}><p>{sourceConfidenceLabel(event.source, event.attribution_confidence)}</p><p>Signals: {event.attribution_signals.join(", ") || "none"}</p><p>Ruleset: {event.attribution_ruleset_version}</p><p>Directory: {formatLabel(event.installation_origin)}</p></McpDetailsPopup></td>
                       <td className="px-2.5 py-1.5"><p className="truncate font-medium text-slate-700" title={invalidRequest ? "No scan started" : event.scan_outcome ?? "Not linked"}>{invalidRequest ? "No scan started" : formatLabel(event.scan_outcome ?? "Not linked")}</p><p className="mt-0.5 truncate text-[10px] text-slate-400">{invalidRequest ? "Invalid request" : `At call: ${formatLabel(event.scan_status ?? "not_recorded")}`}</p></td>
-                      <td className="px-2.5 py-1.5" title={event.scan_from ? formatLabel(event.scan_from) : "Scan location not recorded"}>{marker ? <span aria-label={formatLabel(event.scan_from)} className="inline-flex"><ScanFromMarker flag={"flag" in marker ? marker.flag : undefined} icon={"icon" in marker ? marker.icon : undefined} selected /></span> : "—"}</td>
+                      <td className="px-2.5 py-1.5" title={event.scan_from ? formatScanFromLabel(event.scan_from) : "Scan location not recorded"}>{marker ? <span aria-label={formatScanFromLabel(event.scan_from)} className="inline-flex items-center gap-1.5"><ScanFromMarker flag={"flag" in marker ? marker.flag : undefined} icon={"icon" in marker ? marker.icon : undefined} selected />{formatScanFromLabel(event.scan_from)}</span> : "—"}</td>
                       <td className="px-2.5 py-1.5"><span className="inline-flex max-w-full truncate whitespace-nowrap rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 ring-1 ring-slate-200">{freshnessLabel(event.freshness)}</span></td>
                       <td className="px-2.5 py-1.5 font-medium uppercase text-slate-700">{event.primary_language ?? "—"}</td>
                       <td className="truncate px-2.5 py-1.5 text-slate-700" title={event.industry ?? undefined}>{event.industry ?? "—"}</td>
