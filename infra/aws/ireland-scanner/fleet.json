@@ -11,12 +11,12 @@
     "Origin": {
       "Type": "String",
       "AllowedValues": [
-        "eu_ie",
-        "eu_de",
+        "eu-ie",
+        "eu-de",
         "california",
-        "gb_london",
-        "au_sydney",
-        "sg_singapore"
+        "gb-london",
+        "au-sydney",
+        "sg-singapore"
       ]
     },
     "ProxyHostname": {
@@ -86,32 +86,38 @@
   },
   "Mappings": {
     "Location": {
-      "eu_ie": {
+      "eu-ie": {
+        "Value": "eu_ie",
         "Locale": "en-IE",
         "Language": "en-IE,en;q=0.9",
         "Timezone": "Europe/Dublin"
       },
-      "eu_de": {
+      "eu-de": {
+        "Value": "eu_de",
         "Locale": "de-DE",
         "Language": "de-DE,de;q=0.9,en;q=0.8",
         "Timezone": "Europe/Berlin"
       },
       "california": {
+        "Value": "california",
         "Locale": "en-US",
         "Language": "en-US,en;q=0.9",
         "Timezone": "America/Los_Angeles"
       },
-      "gb_london": {
+      "gb-london": {
+        "Value": "gb_london",
         "Locale": "en-GB",
         "Language": "en-GB,en;q=0.9",
         "Timezone": "Europe/London"
       },
-      "au_sydney": {
+      "au-sydney": {
+        "Value": "au_sydney",
         "Locale": "en-AU",
         "Language": "en-AU,en;q=0.9",
         "Timezone": "Australia/Sydney"
       },
-      "sg_singapore": {
+      "sg-singapore": {
+        "Value": "sg_singapore",
         "Locale": "en-SG",
         "Language": "en-SG,en;q=0.9",
         "Timezone": "Asia/Singapore"
@@ -405,7 +411,13 @@
         "Environment": {
           "Variables": {
             "CERTSCORE_FIXED_SCANNER_ORIGIN": {
-              "Ref": "Origin"
+              "Fn::FindInMap": [
+                "Location",
+                {
+                  "Ref": "Origin"
+                },
+                "Value"
+              ]
             },
             "CERTSCORE_FIXED_FULL_SITE_CONTROL_ORIGIN": "https://certscore.ai",
             "CERTSCORE_FIXED_FULL_SITE_CONTROL_ENDPOINT": {
@@ -456,10 +468,22 @@
               "Ref": "VerifiedPublicIpHash"
             },
             "CERTSCORE_V2_DAG_LAMBDA_EGRESS_LABEL": {
-              "Ref": "Origin"
+              "Fn::FindInMap": [
+                "Location",
+                {
+                  "Ref": "Origin"
+                },
+                "Value"
+              ]
             },
             "CERTSCORE_V2_DAG_LAMBDA_EXPECTED_EGRESS_REGION": {
-              "Ref": "Origin"
+              "Fn::FindInMap": [
+                "Location",
+                {
+                  "Ref": "Origin"
+                },
+                "Value"
+              ]
             },
             "CERTSCORE_V2_DAG_LAMBDA_REQUIRE_REGIONAL_EGRESS": "true",
             "CERTSCORE_PUBLIC_NETWORK_GUARD_FORCE": "true",
@@ -569,7 +593,13 @@
         "Environment": {
           "Variables": {
             "CERTSCORE_FIXED_SCANNER_ORIGIN": {
-              "Ref": "Origin"
+              "Fn::FindInMap": [
+                "Location",
+                {
+                  "Ref": "Origin"
+                },
+                "Value"
+              ]
             },
             "CERTSCORE_FIXED_FULL_SITE_CONTROL_ORIGIN": "https://certscore.ai",
             "CERTSCORE_FIXED_FULL_SITE_CONTROL_ENDPOINT": {
@@ -620,10 +650,22 @@
               "Ref": "VerifiedPublicIpHash"
             },
             "CERTSCORE_V2_DAG_LAMBDA_EGRESS_LABEL": {
-              "Ref": "Origin"
+              "Fn::FindInMap": [
+                "Location",
+                {
+                  "Ref": "Origin"
+                },
+                "Value"
+              ]
             },
             "CERTSCORE_V2_DAG_LAMBDA_EXPECTED_EGRESS_REGION": {
-              "Ref": "Origin"
+              "Fn::FindInMap": [
+                "Location",
+                {
+                  "Ref": "Origin"
+                },
+                "Value"
+              ]
             },
             "CERTSCORE_V2_DAG_LAMBDA_REQUIRE_REGIONAL_EGRESS": "true",
             "CERTSCORE_PUBLIC_NETWORK_GUARD_FORCE": "true",
