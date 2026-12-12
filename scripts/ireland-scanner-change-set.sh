@@ -43,7 +43,11 @@ case "$mode" in
     fi
     [[ -f "$template" && -f "$parameters" ]]
     if description="$("${aws_cli[@]}" cloudformation describe-stacks --stack-name "$stack" --output json 2>&1)"; then
-      change_type=UPDATE
+      if jq -e '.Stacks[0].StackStatus == "REVIEW_IN_PROGRESS"' >/dev/null <<<"$description"; then
+        change_type=CREATE
+      else
+        change_type=UPDATE
+      fi
     elif [[ "$description" == *"does not exist"* ]]; then
       change_type=CREATE
     else
