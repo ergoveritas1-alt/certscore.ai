@@ -24,15 +24,23 @@ case "$mode" in
     template="${1:-}"
     parameters="${2:-}"
     case "$template" in
-      private-service|interface-link|regional-proxy|ireland-peer|california-return|california-proxy-listener|fleet|egress-probe|owned-fixture|discovery-access) ;;
+      peer-hub|peer-maintenance|peer-return|peer-fleet|peer-probe|private-service|interface-link|regional-proxy|ireland-peer|california-return|california-proxy-listener|fleet|egress-probe|owned-fixture|discovery-access) ;;
       *) echo "Use a checked-in scanner rollout template." >&2; exit 1 ;;
     esac
     capability=()
     case "$template" in
-      egress-probe|owned-fixture) capability=(--capabilities CAPABILITY_IAM) ;;
-      fleet|discovery-access) capability=(--capabilities CAPABILITY_NAMED_IAM) ;;
+      peer-probe|peer-maintenance|egress-probe|owned-fixture) capability=(--capabilities CAPABILITY_IAM) ;;
+      peer-hub|peer-fleet|fleet|discovery-access) capability=(--capabilities CAPABILITY_NAMED_IAM) ;;
     esac
-    template="$repository/infra/aws/ireland-scanner/$template.json"
+    if [[ "$template" == peer-* ]]; then
+      if [[ "$template" != peer-return && "$region" != eu-west-1 ]]; then exit 1; fi
+      generated=$(mktemp)
+      trap 'rm -f "$generated"' EXIT
+      node "$repository/scripts/ireland-peer-template.mjs" "$template" > "$generated"
+      template="$generated"
+    else
+      template="$repository/infra/aws/ireland-scanner/$template.json"
+    fi
     [[ -f "$template" && -f "$parameters" ]]
     if description="$("${aws_cli[@]}" cloudformation describe-stacks --stack-name "$stack" --output json 2>&1)"; then
       change_type=UPDATE

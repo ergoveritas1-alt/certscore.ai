@@ -5,7 +5,7 @@
     "IrelandVpc": { "Type": "AWS::EC2::VPC::Id" },
     "IrelandRouteTable": { "Type": "String", "AllowedPattern": "rtb-[a-f0-9]+" },
     "PeerVpc": { "Type": "String", "AllowedPattern": "vpc-[a-f0-9]+" },
-    "PeerRegion": { "Type": "String", "AllowedValues": ["us-west-1", "eu-west-2", "ap-southeast-2", "ap-southeast-1"] },
+    "PeerRegion": { "Type": "String", "AllowedValues": ["eu-west-1", "eu-central-1", "us-west-1", "eu-west-2", "ap-southeast-2", "ap-southeast-1"] },
     "ExtraProxyCidr": { "Type": "String", "Default": "", "AllowedPattern": "([0-9.]+/32)?" },
     "ProxyCidr": { "Type": "String", "AllowedPattern": "[0-9.]+/32" }
   },

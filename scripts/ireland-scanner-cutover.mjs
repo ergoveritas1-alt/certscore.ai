@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -23,12 +24,14 @@ function awsIn(region, ...args) {
   }
 }
 
-function checkFunction(name, route, expectedUri, inventory) {
+function checkFunction(name, route, expectedUri, inventory, subnet, peer) {
   const fn = awsIn(irelandRegion, 'lambda', 'get-function', '--function-name', name, '--query',
-    '{Image:Code.ResolvedImageUri,State:Configuration.State,Update:Configuration.LastUpdateStatus,Subnets:Configuration.VpcConfig.SubnetIds,Origin:Configuration.Environment.Variables.CERTSCORE_FIXED_SCANNER_ORIGIN,Ip:Configuration.Environment.Variables.CERTSCORE_V2_DAG_LAMBDA_EGRESS_PUBLIC_IP_HASH,Role:Configuration.Environment.Variables.CERTSCORE_FULL_SITE_INVENTORY_WORKER}');
+    '{Proxy:Configuration.Environment.Variables.CERTSCORE_V2_DAG_LAMBDA_PROXY_SERVER,Control:Configuration.Environment.Variables.CERTSCORE_FIXED_FULL_SITE_CONTROL_ENDPOINT,Image:Code.ResolvedImageUri,State:Configuration.State,Update:Configuration.LastUpdateStatus,Subnets:Configuration.VpcConfig.SubnetIds,Origin:Configuration.Environment.Variables.CERTSCORE_FIXED_SCANNER_ORIGIN,Ip:Configuration.Environment.Variables.CERTSCORE_V2_DAG_LAMBDA_EGRESS_PUBLIC_IP_HASH,Role:Configuration.Environment.Variables.CERTSCORE_FULL_SITE_INVENTORY_WORKER}');
   if (fn.Image !== expectedUri || fn.State !== 'Active' || fn.Update !== 'Successful' ||
       fn.Origin !== route.origin || fn.Ip !== route.expectedPublicIpHash ||
-      fn.Role !== (inventory ? '1' : '0') || fn.Subnets?.length !== 1 || fn.Subnets[0] !== 'subnet-0ea3b7c316d9b0013') {
+      fn.Role !== (inventory ? '1' : '0') || fn.Subnets?.length !== 1 || fn.Subnets[0] !== subnet ||
+      (peer && fn.Control !== 'lambda-control-v1') ||
+      !fn.Proxy || 'sha256:' + createHash('sha256').update(fn.Proxy).digest('hex') !== route.proxyUrlSha256) {
     throw new Error(`Unverified scanner function binding for ${route.origin}.`);
   }
 }
@@ -47,9 +50,15 @@ if (operation !== 'rollback') {
   if (manifest.some(target => !target.dispatchQueueUrl.includes(`/${account}/`) ||
       !target.resultQueueUrl.includes(`/${account}/`))) throw new Error('Unexpected dispatch or result queue account.');
   const imageUri = `${account}.dkr.ecr.${irelandRegion}.amazonaws.com/certscore-v2-dag-local-lambda@${scannerDigest}`;
+  const peer = manifest.some(t => t.functionName.startsWith('certscore-v2-dag-local-lambda-peer-'));
+  const subnet = peer ? awsIn(irelandRegion, 'cloudformation', 'describe-stacks', '--stack-name',
+    'certscore-ireland-network-peer-hub').Stacks[0].Outputs.find(o=>o.OutputKey==='PrivateSubnet')?.OutputValue : 'subnet-0ea3b7c316d9b0013';
+  if (!subnet) throw Error('Ireland subnet unverified');
   for (const target of manifest) {
-    checkFunction(target.functionName, target.route, imageUri, false);
-    checkFunction(`${target.functionName}-inventory`, target.route, imageUri, true);
+    if (peer && (target.functionName !== 'certscore-v2-dag-local-lambda-peer-'+target.route.origin.replaceAll('_','-') ||
+        !target.dispatchQueueUrl.endsWith('/'+target.functionName+'-dispatch.fifo'))) throw Error('Incorrect parallel queue');
+    checkFunction(target.functionName, target.route, imageUri, false, subnet, peer);
+    checkFunction(`${target.functionName}-inventory`, target.route, imageUri, true, subnet, peer);
   }
   if (operation === 'stage-canary') {
     const { batch, expiresAt, fixture, operator } = input;
@@ -59,6 +68,7 @@ if (operation !== 'rollback') {
         typeof operator !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(operator)) {
       throw new Error('Provide a short-lived owned fixture and a specific operator for the six canaries.');
     }
+    scannerManifest = undefined; // Keep the active fleet serving while testing the candidate.
     scannerCanary = JSON.stringify({ batch, expiresAt, fixture, operator, targets: manifest });
   } else {
     const receipt = JSON.parse(readFileSync(receiptPath, 'utf8'));
@@ -68,7 +78,7 @@ if (operation !== 'rollback') {
         new Set(receipt.canaries.map(result => result.scanId)).size !== 6 ||
         !manifest.every(({route}) => receipt.canaries.some(result => result.origin === route.origin &&
           result.ipHash === route.expectedPublicIpHash && result.completedPages === 2 &&
-          result.startingPageObserved === true && result.crawledPageObserved === true))) {
+          result.startingPageObserved === true && result.crawledPageObserved === true && (!peer || result.gpcObserved === true)))) {
       throw new Error('Six completed two-page canaries on the live web revision and Ireland image are required.');
     }
     const german = awsIn('eu-central-1', 'ec2', 'describe-addresses', '--allocation-ids', 'eipalloc-03325ebb49b9682ca',

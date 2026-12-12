@@ -74,13 +74,40 @@ export async function dispatchFullSitePage(event: unknown) {
   return { status: "dispatched" };
 }
 
+async function invokePageControl(body: string, deadline: number, signal: AbortSignal) {
+  const client = new LambdaClient({ region: "eu-west-1", maxAttempts: 1 });
+  try {
+    const result = await client.send(new InvokeCommand({
+      FunctionName: "certscore-v2-dag-local-page-control-v1",
+      InvocationType: "RequestResponse",
+      Payload: Buffer.from(JSON.stringify({body, deadline})),
+    }), {abortSignal: signal});
+    if (result.StatusCode !== 200 || result.FunctionError || !result.Payload)
+      throw new Error("Page control invocation failed.");
+    const reply = z.object({status: z.number().int().min(200).max(599), body: z.string()})
+      .strict().parse(JSON.parse(Buffer.from(result.Payload).toString()));
+    return new Response(reply.body || null, {status: reply.status});
+  } finally {
+    client.destroy();
+  }
+}
+
 function fetchPrivateFullSiteControl(url: URL, init: {
+  deadline: number;
   method: string;
   headers: Record<string, string>;
   body: string;
   signal: AbortSignal;
 }) {
   const endpoint = process.env.CERTSCORE_FIXED_FULL_SITE_CONTROL_ENDPOINT?.trim();
+  // Opt in only on the parallel fleet. Never fall through to direct HTTP.
+  if (endpoint === "lambda-control-v1") {
+    if (url.href !== "https://certscore.ai/api/internal/full-site/page" ||
+        process.env.AWS_REGION !== "eu-west-1" || init.method !== "POST") {
+      throw new Error("Unexpected full site control target.");
+    }
+    return invokePageControl(init.body, init.deadline, init.signal);
+  }
   if (!endpoint || !/^vpce-[a-z0-9.-]+\.vpce\.amazonaws\.com$/.test(endpoint) ||
       url.protocol !== "https:" || url.username || url.password || url.port || url.hash) {
     throw new Error("The private full site control endpoint is unavailable.");
@@ -127,6 +154,7 @@ export async function requestFullSiteControl(controlUrl: URL, message: z.infer<t
       if (remaining <= 0) throw new Error("Inventory publication deadline reached.");
       const controlFetch = message.fixedScannerRoute ? fetchPrivateFullSiteControl : proxyFetch;
       const options = {
+        deadline: operationDeadline,
         method: "POST",
         headers: { "Content-Type": "application/json", ...(body.operation === "claim"
           ? { "x-certscore-claim-deadline-ms": String(operationDeadline) } : {}) },
