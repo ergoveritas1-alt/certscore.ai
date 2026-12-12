@@ -8,6 +8,9 @@ test('parallel scanners use separate queues, per-proxy egress and only private A
   assert.doesNotMatch(JSON.stringify(hub),/InternetGateway|NatGateway|LoadBalancer|0\.0\.0\.0\/0/);
   assert.equal(hub.Resources.Control.Properties.VpcConfig,undefined);
   assert.equal(fleet.Parameters.Origin.AllowedValues.length,6);
+  const policy=fleet.Resources.ScannerQueuePolicy.Properties.PolicyDocument.Statement;
+  assert.equal(policy.length,1);
+  assert.ok(policy[0].Action.includes('sqs:ReceiveMessage'));
   assert.equal(fleet.Resources.ScannerGroup.Properties.SecurityGroupEgress.length,3);
   assert.match(JSON.stringify(fleet.Resources.DispatchQueue),/lambda-peer-/);
   for (const key of ['HomeFunction','InventoryFunction']){

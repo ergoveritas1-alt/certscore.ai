@@ -73,6 +73,10 @@ export function template(name){
   const t=JSON.parse(source('fleet.json').replaceAll('lambda-fixed-', 'lambda-peer-')
     .replaceAll('certscore-fixed-', 'certscore-peer-'));
   const r=t.Resources;
+  // AWSLambdaVPCAccessExecutionRole already grants log delivery. Keep the shared
+  // role under its 10 KiB inline policy limit while both fleets are active.
+  const policy=r.ScannerQueuePolicy.Properties.PolicyDocument;
+  policy.Statement=policy.Statement.filter(s => !s.Action.every(a=>a.startsWith('logs:')));
   delete r.IrelandProxyIngress;
   for(const k of ['ControlEndpointHostname','ControlEndpointGroup','ProxyEndpointGroup','IrelandProxyIngressGroup']) delete t.Parameters[k];
   delete t.Conditions.AllowIrelandProxy;
