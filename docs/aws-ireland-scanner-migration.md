@@ -72,3 +72,40 @@ Keep admissions on the existing fleet while testing. Require six distinct IPs an
 Use `scripts/ireland-retire-legacy-scanners.mjs` to plan, retire, and verify the old workers. The evidence directory holds the matched dead-letter and terminal scan records (`dlq.json`, `terminal.json`) and a read-only check for active legacy scans and crawls (`drain.json`). The script records the prior queue-trigger and concurrency settings before disabling them. Retain that record with the cutover evidence. The dead-letter messages remain under their existing SQS retention policy.
 
 Require fresh six-route verification before activation. Use `scripts/ireland-scanner-cutover.mjs` with the verified web SHA and Ireland scanner digest to apply the manifest. One Ireland Availability Zone is a shared outage boundary across all six origins.
+
+## Private peering transition
+
+Use the Ireland image workflow for a single immutable digest. The parallel network uses
+the generated `peer-hub`, six `ireland-peer` and `peer-return` pairs, six `peer-probe`
+checks, and six `peer-fleet` stacks. Use `scripts/ireland-scanner-change-set.sh` for
+the CloudFormation plans and reviewed additions. The hub needs one specific /32 per
+proxy. Keep the six Elastic IPs and the previous proxy source rules during validation.
+The control Lambda only sends claim and finish messages to the fixed CertScore.ai
+HTTPS route. Scanner workers have no direct public route. Regenerating a regional
+proxy from older bootstrap data requires restoring the new subnet ACL before traffic.
+
+For future scanner releases, update the active `certscore-ireland-fleet-next-<origin>`
+stacks with `peer-fleet` and the same verified Ireland digest. Check the active web
+manifest first. Do not promote the older fixed or regional stacks. The Ireland-only
+release guard stays enabled.
+
+1. Preserve the serving manifest when staging private tests. Require six distinct
+   completed two-page fixture reports with the matching outbound IP and GPC observed.
+   Before activation, keep the last known working web revision for rollback. Restore
+   that exact revision if needed. The original cutover script's rollback mode clears
+   fixed admission and is unsuitable for returning from peer to fixed.
+2. After activation, verify both running web tasks and repeat all six scans with
+   a new batch bound to the serving manifest. Clear the private test setting.
+3. Use `scripts/ireland-retire-fixed-network.py MODE DIRECTORY`. The evidence directory
+   must contain the candidate manifest, digest, before and after scan ID maps, verified
+   receipts, read-only database counts and legacy worker verification. Keep it private.
+   Audit first. After both batches pass and all old work drains, use pause, preview,
+   check, disconnect and providers in order. Wait for each CloudFormation update to
+   settle. Preserve endpoint security groups referenced by paused functions. Retain
+   queues, report data, logs and the public application load balancer.
+4. The interfaces and spares steps apply only to the listed older Lambda and SQS
+   endpoints and two spare California instances. Preserve the original interface
+   inventory and pause state. Never apply the superseded regional Terraform
+   configuration without reconciling the retired endpoints. Original test Lambdas
+   require network reprovisioning before reuse. Do not release rotation addresses.
+5. Verify the live manifest, routes, app health and empty error queues again after cleanup.
